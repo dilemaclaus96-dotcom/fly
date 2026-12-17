@@ -46,7 +46,16 @@ function getSdk(): CrazyGamesSdkApi | null {
 
 export function isCrazyGamesHosted(): boolean {
   const sdk = getSdk();
-  return Boolean(sdk && sdkReady && sdk.environment === 'crazygames');
+  return Boolean(sdk && sdkReady && sdk.environment !== 'disabled');
+}
+
+function canUseCrazyGamesAds(sdk: CrazyGamesSdkApi | null): sdk is CrazyGamesSdkApi {
+  return Boolean(
+    sdk &&
+      sdkReady &&
+      sdk.environment !== 'disabled' &&
+      typeof sdk.ad?.requestAd === 'function'
+  );
 }
 
 async function waitForSdkGlobal(timeoutMs = 2500): Promise<CrazyGamesSdkApi | null> {
@@ -148,7 +157,7 @@ export async function requestRewardedAd(
   await initCrazyGamesSdk();
   const sdk = getSdk();
 
-  if (sdkReady && sdk?.environment === 'crazygames' && typeof sdk.ad?.requestAd === 'function') {
+  if (canUseCrazyGamesAds(sdk)) {
     return new Promise<AdResult>((resolve) => {
       let settled = false;
       const finish = (res: AdResult) => {
@@ -217,7 +226,7 @@ export async function requestMidgameAd(
 ): Promise<void> {
   await initCrazyGamesSdk();
   const sdk = getSdk();
-  if (!sdkReady || sdk?.environment !== 'crazygames' || typeof sdk.ad?.requestAd !== 'function') {
+  if (!canUseCrazyGamesAds(sdk)) {
     return;
   }
 

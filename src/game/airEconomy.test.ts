@@ -784,15 +784,21 @@ test('Map 6 Sahara features clean sky visibility and open arches while Map 9 Vol
 test('combat pressure drains armor around halfway on jets 6-10 and lets skilled pilots finish while punishing passive flight', () => {
   const baseSave = createDefaultSave();
 
-  // 1. Tier 1 free Swift on Map 3: very slim chance without armor upgrades or newer plane
+  // 1. Tier 1 free Swift: survivable on Map 1 (losing base armor) while passive flight on Map 3 still gets shot down
   const swiftStats = computePlaneCombatStats('strizh_1', baseSave);
+  const swiftMap1Combat = computeCombatIntensityProfile(1, 1);
+  const swiftMap1Skilled = applyIncomingDamage(swiftStats.maxArmor, swiftStats.maxHp, swiftMap1Combat.expectedRawDamageRange[0]);
+  assert.equal(swiftMap1Skilled.destroyed, false, 'Starter Swift reaches finish on Map 1 when maneuvering');
+  assert.equal(swiftMap1Skilled.nextArmor, 0, 'Starter Swift still depletes base armor on Map 1 to motivate upgrades');
+  assert.ok(swiftMap1Combat.tierDamageMul < 0.8 && swiftMap1Combat.rivalCooldownMul > 1.25, 'Starter plane receives eased enemy damage & cadence');
+
   const swiftCombat = computeCombatIntensityProfile(1, 3);
   const swiftPassive = applyIncomingDamage(swiftStats.maxArmor, swiftStats.maxHp, swiftCombat.expectedRawDamageRange[1]);
   assert.equal(swiftPassive.destroyed, true, 'Passive starter plane on Map 3 gets shot down');
 
   const swiftSkilled = applyIncomingDamage(swiftStats.maxArmor, swiftStats.maxHp, swiftCombat.expectedRawDamageRange[0]);
   assert.equal(swiftSkilled.nextArmor, 0, 'Starter plane loses full base armor');
-  assert.equal(swiftSkilled.destroyed, false, 'Top maneuvering + boost still gives starter plane a slim finish chance');
+  assert.equal(swiftSkilled.destroyed, false, 'Top maneuvering + boost still gives starter plane a finish chance');
 
   // 2. Tier 3 Typhoon on Map 3: survives with maneuvers & boost, and Armor upgrades widen margin
   const typhoonStats = computePlaneCombatStats('typhoon_s', baseSave);

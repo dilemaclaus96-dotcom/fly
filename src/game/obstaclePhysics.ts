@@ -734,22 +734,48 @@ export function computeCombatIntensityProfile(
 ): CombatPressureSpec {
   const p = getMapDifficultyProfile(mapIndex);
   const pIdx = Math.max(1, Math.min(10, planeIndex));
-  const turretCooldownMul = Number((1 / (1 + (pIdx - 1) * 0.048)).toFixed(3));
-  const rivalCooldownMul = Number((1 / (1 + (pIdx - 1) * 0.042)).toFixed(3));
-  const rocketCooldownMul = Number((1 / (1 + (pIdx - 1) * 0.036)).toFixed(3));
-  const tierDamageMul = Number((1 + (pIdx - 1) * 0.042).toFixed(3));
-  const aimSpread = Number(Math.max(3.6, 6.8 - mapIndex * 0.24 - (pIdx - 1) * 0.1).toFixed(2));
+  const isStarter1 = pIdx === 1;
+  const isStarter2 = pIdx === 2;
+
+  // Starter prop planes (1-2) lack missiles & high speed: ease enemy fire rate and spread
+  // so skilled pilots can reach the finish line (still losing armor to motivate upgrading),
+  // while Planes 3..10 preserve their exact combat pressure.
+  const turretCooldownMul = Number(
+    (isStarter1 ? 1.35 : isStarter2 ? 1.22 : 1 / (1 + (pIdx - 1) * 0.048)).toFixed(3)
+  );
+  const rivalCooldownMul = Number(
+    (isStarter1 ? 1.38 : isStarter2 ? 1.24 : 1 / (1 + (pIdx - 1) * 0.042)).toFixed(3)
+  );
+  const rocketCooldownMul = Number(
+    (isStarter1 ? 1.48 : isStarter2 ? 1.3 : 1 / (1 + (pIdx - 1) * 0.036)).toFixed(3)
+  );
+  const tierDamageMul = Number(
+    (isStarter1 ? 0.72 : isStarter2 ? 0.8 : 1 + (pIdx - 1) * 0.042).toFixed(3)
+  );
+  const starterSpreadBonus = isStarter1 ? 1.4 : isStarter2 ? 0.9 : 0;
+  const aimSpread = Number(
+    Math.max(3.6, 6.8 + starterSpreadBonus - mapIndex * 0.24 - (pIdx - 1) * 0.1).toFixed(2)
+  );
   const burstCount = mapIndex >= 7 ? 2 : 1;
   const boltSpeed = 415 + Math.min(55, mapIndex * 4 + Math.round(pIdx * 1.5));
-  const globalFireGapSec = Number(Math.max(0.95, 1.48 - mapIndex * 0.045).toFixed(2));
+  const starterGapBonus = isStarter1 ? 0.4 : isStarter2 ? 0.24 : 0;
+  const globalFireGapSec = Number(
+    Math.max(0.95, 1.48 + starterGapBonus - mapIndex * 0.045).toFixed(2)
+  );
 
   // Full-race attrition:
   // - Planes 6..10 deplete base armor around halfway (~45-55%) and finish near critical HP only with maneuvers + boost.
-  // - Planes 3..5 survive with sharp dodging/upgrades; Planes 1..2 have slim odds without upgrades or a better jet.
-  const passiveScale = 0.94 + (pIdx - 1) * 0.044;
+  // - Planes 3..5 survive with sharp dodging/upgrades.
+  // - Planes 1..2 can realistically finish early tracks with broken armor & low HP when dodging well,
+  //   while passive flight on tougher tracks (Map 3+) still gets shot down.
+  const passiveScale = isStarter1
+    ? 0.88
+    : isStarter2
+    ? 0.92
+    : 0.94 + (pIdx - 1) * 0.044;
   const baseRaceThreat = 13.6 * p.enemyBurstDamage + 2.6 * p.enemyRocketDamage;
   const maxRaw = Math.round(baseRaceThreat * passiveScale);
-  const minRaw = Math.round(maxRaw * 0.6);
+  const minRaw = Math.round(maxRaw * (pIdx <= 2 ? 0.56 : 0.6));
 
   return {
     boltSpeed,
