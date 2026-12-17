@@ -1,0 +1,145 @@
+// Static Vite imports for studio PBR textures, biome sky domes, futuristic obstacle skins, and scenic 16:9 track previews
+import skyCanyonPanorama from '../assets/images/sky_canyon_panorama_1797380395844.jpg';
+import skySunsetOcean from '../assets/images/sky_sunset_ocean_1797429285584.jpg';
+import skyDramaticHd from '../assets/images/sky_storm_clouds_hd_1797450415213.jpg';
+import skyAuroraArctic from '../assets/images/sky_aurora_arctic_1797429952428.jpg';
+import skyVolcanoAsh from '../assets/images/sky_volcano_ash_1797429951615.jpg';
+import skyOrbitalSpace from '../assets/images/sky_orbital_space_1797429951050.jpg';
+
+import texCanyonRock from '../assets/images/tex_rock_cliff_seamless_1797450408199.jpg';
+import texAlpineMountain from '../assets/images/world_alpine_snow_tex_1797425835373.jpg';
+import texVolcanoBasalt from '../assets/images/tex_basalt_magma_seamless_1797450410202.jpg';
+import texGlacierIce from '../assets/images/tex_glacier_crystal_seamless_1797450409447.jpg';
+import texDesertSandstone from '../assets/images/tex_desert_sandstone_1797429955515.jpg';
+import texMetalAirbase from '../assets/images/tex_titanium_hull_seamless_1797450410356.jpg';
+import texCityFacade from '../assets/images/tex_cyber_tower_seamless_1797450412503.jpg';
+import texOceanWaves from '../assets/images/tex_ocean_waves_1797429285787.jpg';
+
+import texTimberLog from '../assets/images/tex_timber_log_seamless_1797455881821.jpg';
+import texAfricanMonument from '../assets/images/tex_african_monument_seamless_1797455882941.jpg';
+
+import obsMagmaTurbinePanel from '../assets/images/obs_magma_turbine_panel_1797454395423.jpg';
+import obsCyberHologrid from '../assets/images/obs_cyber_hologrid_1797454394111.jpg';
+import obsCryoPrisma from '../assets/images/obs_cryo_prisma_1797454393914.jpg';
+import obsOrbitalCarbonGold from '../assets/images/obs_orbital_carbon_gold_1797454393974.jpg';
+import obsStormZeppArmor from '../assets/images/obs_storm_zepp_armor_1797454395244.jpg';
+import obsCanyonSunBronze from '../assets/images/obs_canyon_sun_bronze_1797454396860.jpg';
+import obsFuturisticGatePanel from '../assets/images/obs_futuristic_gate_panel_1797464948472.jpg';
+import obsSolarBronzePanel from '../assets/images/obs_solar_bronze_panel_1797464946622.jpg';
+import obsHydroTurbineSteel from '../assets/images/obs_hydro_turbine_steel_1797464945957.jpg';
+import obsPagodaGoldLacquer from '../assets/images/obs_pagoda_gold_lacquer_1797464947576.jpg';
+
+import texJetFuselage from '../assets/images/jet_fuselage_albedo_1797425833201.jpg';
+import texJetStealthGold from '../assets/images/jet_stealth_gold_albedo_1797425835182.jpg';
+
+import texEarthOrbitWrap from '../assets/images/tex_earth_orbit_wrap_1797517953072.jpg';
+import texSatelliteSolarGold from '../assets/images/tex_satellite_solar_gold_1797517953297.jpg';
+import texVolcanoCalderaWrap from '../assets/images/tex_volcano_caldera_wrap_1797517953960.jpg';
+import texOrbitalGateHull from '../assets/images/tex_orbital_gate_hull_1797517954387.jpg';
+import texPagodaGateWrap from '../assets/images/tex_pagoda_gate_wrap_1797517958264.jpg';
+
+import mapCardCanyonDry from '../assets/images/map_card_canyon_dry_1797455881465.jpg';
+import mapCardAirbase from '../assets/images/map_card_airbase_1797448700261.jpg';
+import mapCardAlpine from '../assets/images/map_card_alpine_1797448702582.jpg';
+import mapCardSahara from '../assets/images/map_card_sahara_1797448700950.jpg';
+import mapCardEasternSunset from '../assets/images/map_card_eastern_sunset_1797455881522.jpg';
+import mapCardNeonCity from '../assets/images/map_card_neon_city_1797448703349.jpg';
+import mapCardStormSea from '../assets/images/map_card_storm_sea_1797448702373.jpg';
+import mapCardVolcanoLava from '../assets/images/map_card_volcano_lava_1797455881172.jpg';
+import trackThumbGlacier from '../assets/images/track_thumb_glacier_1797380396829.jpg';
+
+import type { MapId, PlaneId } from './airCatalog';
+
+export const AIR_ASSETS = {
+  skyCanyonPanorama,
+  skySunsetOcean,
+  skyDramaticHd,
+  skyAuroraArctic,
+  skyVolcanoAsh,
+  skyOrbitalSpace,
+  texCanyonRock,
+  texAlpineMountain,
+  texVolcanoBasalt,
+  texGlacierIce,
+  texDesertSandstone,
+  texMetalAirbase,
+  texCityFacade,
+  texOceanWaves,
+  texTimberLog,
+  texAfricanMonument,
+  obsMagmaTurbinePanel,
+  obsCyberHologrid,
+  obsCryoPrisma,
+  obsOrbitalCarbonGold,
+  obsStormZeppArmor,
+  obsCanyonSunBronze,
+  obsFuturisticGatePanel,
+  obsSolarBronzePanel,
+  obsHydroTurbineSteel,
+  obsPagodaGoldLacquer,
+  texJetFuselage,
+  texJetStealthGold,
+  texEarthOrbitWrap,
+  texSatelliteSolarGold,
+  texVolcanoCalderaWrap,
+  texOrbitalGateHull,
+  texPagodaGateWrap,
+} as const;
+
+// All 10 aircraft cards use the exact studio reference photos uploaded by the user (1..10)
+export const PLANE_CARD_ART: Record<PlaneId, { src: string; tintClass: string }> = {
+  strizh_1: {
+    src: './assets/aistudio/1_9f18f1c1.png',
+    tintClass: '',
+  },
+  korsar_2: {
+    src: './assets/aistudio/2_485590c7.webp',
+    tintClass: '',
+  },
+  typhoon_s: {
+    src: './assets/aistudio/3_743e1f5f.jpg',
+    tintClass: '',
+  },
+  yastreb_m: {
+    src: './assets/aistudio/4_4441021a.webp',
+    tintClass: '',
+  },
+  valkyrie_gt: {
+    src: './assets/aistudio/5_0c2d5a2d.webp',
+    tintClass: '',
+  },
+  buran_9: {
+    src: './assets/aistudio/6_d22ad9e6.webp',
+    tintClass: '',
+  },
+  phantom_x: {
+    src: './assets/aistudio/7_462ff35e.webp',
+    tintClass: '',
+  },
+  mirage_v: {
+    src: './assets/aistudio/8_34f6fb4b.webp',
+    tintClass: '',
+  },
+  thunder_s: {
+    src: './assets/aistudio/9_7cab4d2e.webp',
+    tintClass: '',
+  },
+  sokol_x_gold: {
+    src: './assets/aistudio/10_a5106d1a.webp',
+    tintClass: '',
+  },
+};
+
+// All 10 tracks display authentic scenic 16:9 aerial photographs matching each 3D world
+export const MAP_CARD_ART: Record<MapId, string> = {
+  canyon: mapCardCanyonDry,
+  emerald_bay: mapCardAirbase,
+  alpine: mapCardAlpine,
+  glacier: trackThumbGlacier,
+  sunset_city: mapCardEasternSunset,
+  sahara: mapCardSahara,
+  neon_city: mapCardNeonCity,
+  storm_sea: mapCardStormSea,
+  volcano: mapCardVolcanoLava,
+  stratosphere: skyOrbitalSpace,
+};

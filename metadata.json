@@ -1,0 +1,6 @@
+{
+  "name": "Что тебя бесит? — 3D Анимация",
+  "description": "Стилизованный 3D стоп-моушн мультфильм на 1 минуту 10 секунд в Three.js о 5 бытовых ситуациях, которые бесят человека и кота.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
