@@ -107,6 +107,7 @@ export function App() {
   const [rewardDoubled, setRewardDoubled] = useState(false);
   const toastTimerRef = useRef<number | null>(null);
   const adBusyRef = useRef(false);
+  const hasFinishedRaceRef = useRef(false);
 
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -135,6 +136,7 @@ export function App() {
 
   const handleRaceFinished = useCallback(
     (result: RaceFinishInput) => {
+      hasFinishedRaceRef.current = true;
       notifyGameplayStop();
       const evaluated = evaluateRaceFinish(saveRef.current, result);
       commitSave(evaluated.save);
@@ -423,7 +425,7 @@ export function App() {
 
   const handleStartRace = useCallback(async () => {
     if (adBusyRef.current) return;
-    if (modalKind !== 'none') {
+    if (modalKind !== 'none' || hasFinishedRaceRef.current) {
       await requestMidgameAd(
         () => audioRef.current?.setMuted(true),
         () => audioRef.current?.setMuted(saveRef.current.muted)

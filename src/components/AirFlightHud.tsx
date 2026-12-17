@@ -164,7 +164,7 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
 
   const armorPct = Math.min(100, Math.max(0, (hud.armor / Math.max(1, hud.maxArmor)) * 100));
   const hpPct = Math.min(100, Math.max(0, (hud.hp / Math.max(1, hud.maxHp)) * 100));
-  const missilesReady = hud.hasMissiles && hud.missiles > 0;
+  const missilesReady = hud.missiles > 0;
   const boostReady = hud.nitroPct >= 25 && !hud.boosting;
 
   return (
@@ -505,7 +505,7 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
               missilesReady ? 'text-white' : 'text-white/35'
             }`}
           >
-            {hud.hasMissiles ? hud.missiles : 0}
+            {hud.missiles}
           </span>
         </button>
 

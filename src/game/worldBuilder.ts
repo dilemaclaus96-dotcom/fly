@@ -15,6 +15,7 @@ export interface RingGateNode {
   group: THREE.Group;
   innerMesh: THREE.Object3D;
   passed: boolean;
+  kind?: 'coin' | 'missile';
 }
 
 export interface ObstacleNode {
@@ -2107,6 +2108,110 @@ export function buildRaceWorld(
       group,
       innerMesh: coinPivot,
       passed: false,
+      kind: 'coin',
+    });
+  }
+
+  // 7b. Collectible 3D In-Flight Missile Pickups (+1 live rocket per pickup, placed on challenging side/altitude lines!)
+  const missileTStops = [0.16, 0.34, 0.52, 0.7, 0.85];
+  const mBodyMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    emissive: 0x334155,
+    emissiveIntensity: 0.25,
+    metalness: 0.6,
+    roughness: 0.25,
+  });
+  const mNoseMat = new THREE.MeshStandardMaterial({
+    color: 0xf43f5e,
+    emissive: 0xe11d48,
+    emissiveIntensity: 0.55,
+    metalness: 0.35,
+    roughness: 0.3,
+  });
+  const mFinMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.45,
+    metalness: 0.5,
+    roughness: 0.3,
+  });
+  const mHaloMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+  const mInnerRingMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+  const mBodyGeo = new THREE.CylinderGeometry(0.68, 0.72, 5.4, 12);
+  const mNoseGeo = new THREE.ConeGeometry(0.68, 2.0, 12);
+  const mFinGeo = new THREE.BoxGeometry(2.6, 1.5, 0.22);
+  const mHaloGeo = new THREE.TorusGeometry(6.3, 0.28, 8, 26);
+  const mInnerRingGeo = new THREE.TorusGeometry(4.6, 0.16, 8, 22);
+
+  for (let mIdx = 0; mIdx < missileTStops.length; mIdx++) {
+    const t = missileTStops[mIdx];
+    const pt = spline.getPointAt(t);
+    const tan = spline.getTangentAt(t).normalize();
+    const right = new THREE.Vector3().crossVectors(tan, WORLD_UP).normalize();
+    const up = new THREE.Vector3().crossVectors(right, tan).normalize();
+
+    // Deliberately off-center & alternating elevation so grabbing a rocket takes skillful steering
+    const sideSign = (mIdx + map.index) % 2 === 0 ? 1 : -1;
+    let offX = sideSign * (15.5 + (mIdx % 3) * 2.4);
+    let offY = mIdx % 2 === 0 ? 6.4 : -5.4;
+
+    // Avoid overlapping directly inside any nearby obstacle solid geometry
+    for (const obs of obstacles) {
+      if (Math.abs(obs.spec.t - t) < 0.036) {
+        if (obs.spec.kind === 'arch' || obs.spec.kind === 'slit') {
+          offX = obs.spec.offsetX + sideSign * Math.min(6.5, obs.spec.gapRadius * 0.45);
+          offY = obs.spec.offsetY + (mIdx % 2 === 0 ? 3.5 : -3.5);
+        } else {
+          offX = obs.spec.offsetX >= 0 ? -17 : 17;
+          offY = 4.5;
+        }
+      }
+    }
+
+    const center = pt.clone().addScaledVector(right, offX).addScaledVector(up, offY);
+    const group = new THREE.Group();
+    group.position.copy(center);
+    group.lookAt(center.clone().add(tan));
+
+    const rocketPivot = new THREE.Group();
+    const rocketModel = new THREE.Group();
+    const bodyMesh = new THREE.Mesh(mBodyGeo, mBodyMat);
+    rocketModel.add(bodyMesh);
+
+    const noseMesh = new THREE.Mesh(mNoseGeo, mNoseMat);
+    noseMesh.position.y = 3.7;
+    rocketModel.add(noseMesh);
+
+    const finA = new THREE.Mesh(mFinGeo, mFinMat);
+    finA.position.y = -2.1;
+    rocketModel.add(finA);
+    const finB = new THREE.Mesh(mFinGeo, mFinMat);
+    finB.position.y = -2.1;
+    finB.rotation.y = Math.PI / 2;
+    rocketModel.add(finB);
+
+    // Tilt missile dramatically inside its pulsing crimson-gold pickup ring
+    rocketModel.rotation.z = -Math.PI * 0.22;
+    rocketPivot.add(rocketModel);
+
+    const outerHalo = new THREE.Mesh(mHaloGeo, mHaloMat);
+    rocketPivot.add(outerHalo);
+    const innerRing = new THREE.Mesh(mInnerRingGeo, mInnerRingMat);
+    innerRing.rotation.x = Math.PI * 0.35;
+    rocketPivot.add(innerRing);
+
+    group.add(rocketPivot);
+    worldGroup.add(group);
+
+    gates.push({
+      index: gateCount + mIdx,
+      t,
+      center,
+      radius: 8.6,
+      group,
+      innerMesh: rocketPivot,
+      passed: false,
+      kind: 'missile',
     });
   }
 

@@ -50,12 +50,7 @@ export function isCrazyGamesHosted(): boolean {
 }
 
 function canUseCrazyGamesAds(sdk: CrazyGamesSdkApi | null): sdk is CrazyGamesSdkApi {
-  return Boolean(
-    sdk &&
-      sdkReady &&
-      sdk.environment !== 'disabled' &&
-      typeof sdk.ad?.requestAd === 'function'
-  );
+  return Boolean(sdk && sdkReady && typeof sdk.ad?.requestAd === 'function');
 }
 
 async function waitForSdkGlobal(timeoutMs = 2500): Promise<CrazyGamesSdkApi | null> {
@@ -146,8 +141,8 @@ export function notifyHappyTime(): void {
 
 /**
  * Triggers a CrazyGames Rewarded Video Ad (with audio pause hooks).
- * Outside CrazyGames (local dev / QA preview), cleanly resolves a simulated reward preview
- * after a brief non-blocking delay so reward flows remain fully testable.
+ * Always invokes window.CrazyGames.SDK.ad.requestAd whenever the SDK is initialized;
+ * only falls back to a simulated reward preview when running on an external/disabled host.
  */
 export async function requestRewardedAd(
   onAdPauseAudio?: () => void,
@@ -158,6 +153,7 @@ export async function requestRewardedAd(
   const sdk = getSdk();
 
   if (canUseCrazyGamesAds(sdk)) {
+    const isExternalDisabled = sdk.environment === 'disabled';
     return new Promise<AdResult>((resolve) => {
       let settled = false;
       const finish = (res: AdResult) => {
@@ -181,7 +177,11 @@ export async function requestRewardedAd(
             }
           },
           adFinished: () => finish({ rewarded: true, simulated: false }),
-          adError: () =>
+          adError: () => {
+            if (isExternalDisabled) {
+              finish({ rewarded: true, simulated: true });
+              return;
+            }
             finish({
               rewarded: false,
               simulated: false,
@@ -189,9 +189,14 @@ export async function requestRewardedAd(
                 lang === 'en'
                   ? 'Ads are currently unavailable — try again later or disable ad blocker'
                   : 'Реклама сейчас недоступна — попробуйте чуть позже или отключите блокировщик',
-            }),
+            });
+          },
         });
       } catch {
+        if (isExternalDisabled) {
+          finish({ rewarded: true, simulated: true });
+          return;
+        }
         finish({
           rewarded: false,
           simulated: false,
@@ -201,7 +206,7 @@ export async function requestRewardedAd(
     });
   }
 
-  // Non-CrazyGames preview fallback so UI & rewards work cleanly during testing
+  // Offline / no-SDK preview fallback so UI & rewards remain testable
   try {
     onAdPauseAudio?.();
   } catch {

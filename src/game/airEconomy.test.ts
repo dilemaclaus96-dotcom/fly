@@ -264,22 +264,22 @@ test('slalom rock spire detects direct hit, near-miss bonus, and safe wide bypas
   assert.equal(safeOver.outcome, 'none');
 });
 
-test('map difficulty escalates cleanly from map 1 to extreme map 10 with real armor and HP threat', () => {
+test('map difficulty escalates cleanly from map 1 to map 10 with kid-friendly armor and HP pressure', () => {
   const m1 = getMapDifficultyProfile(1);
   const m3 = getMapDifficultyProfile(3);
   const m10 = getMapDifficultyProfile(10);
 
-  assert.ok(m1.turretCount >= 3 && m1.enemyRocketIntervalSec > 0 && m1.enemyBurstDamage >= 8.0);
-  assert.ok(m3.obstacleCount >= 12, `Map 3 should feel engaging without clutter, got ${m3.obstacleCount}`);
-  assert.ok(m3.turretCount >= 4 && m3.enemyRocketIntervalSec <= 11.5);
+  assert.ok(m1.turretCount >= 2 && m1.enemyRocketIntervalSec >= 15 && m1.enemyBurstDamage >= 4.0 && m1.enemyBurstDamage <= 5.5);
+  assert.ok(m3.obstacleCount >= 10, `Map 3 should feel engaging without clutter, got ${m3.obstacleCount}`);
+  assert.ok(m3.turretCount >= 3 && m3.enemyRocketIntervalSec <= 16.0);
   assert.ok(
     m10.obstacleCount >= 16 &&
       m10.obstacleCount <= 22 &&
-      m10.archGapRadius >= 10.5 &&
-      m10.damageScale <= 1.8 &&
-      m10.enemyBurstDamage >= 14.5 &&
-      m10.enemyRocketDamage >= 34,
-    'Map 10 must exert serious armor & hull pressure right up to the finish without visual clutter'
+      m10.archGapRadius >= 13.0 &&
+      m10.damageScale <= 1.2 &&
+      m10.enemyBurstDamage >= 7.5 &&
+      m10.enemyRocketDamage >= 18,
+    'Map 10 escalates obstacle & combat pressure while staying approachable for casual players'
   );
 
   for (let i = 1; i < 10; i++) {
@@ -781,32 +781,32 @@ test('Map 6 Sahara features clean sky visibility and open arches while Map 9 Vol
   assert.ok(/instantly/i.test(getLocalizedMap(volcano, 'en').description));
 });
 
-test('combat pressure drains armor around halfway on jets 6-10 and lets skilled pilots finish while punishing passive flight', () => {
+test('kid-friendly combat pressure lets starter and mid-tier jets finish while wearing down armor and rewarding upgrades', () => {
   const baseSave = createDefaultSave();
 
-  // 1. Tier 1 free Swift: survivable on Map 1 (losing base armor) while passive flight on Map 3 still gets shot down
+  // 1. Tier 1 free Swift: comfortable finish on Map 1 & Map 3, while passive flight visibly wears down armor
   const swiftStats = computePlaneCombatStats('strizh_1', baseSave);
   const swiftMap1Combat = computeCombatIntensityProfile(1, 1);
   const swiftMap1Skilled = applyIncomingDamage(swiftStats.maxArmor, swiftStats.maxHp, swiftMap1Combat.expectedRawDamageRange[0]);
-  assert.equal(swiftMap1Skilled.destroyed, false, 'Starter Swift reaches finish on Map 1 when maneuvering');
-  assert.equal(swiftMap1Skilled.nextArmor, 0, 'Starter Swift still depletes base armor on Map 1 to motivate upgrades');
-  assert.ok(swiftMap1Combat.tierDamageMul < 0.8 && swiftMap1Combat.rivalCooldownMul > 1.25, 'Starter plane receives eased enemy damage & cadence');
+  const swiftMap1Passive = applyIncomingDamage(swiftStats.maxArmor, swiftStats.maxHp, swiftMap1Combat.expectedRawDamageRange[1]);
+  assert.equal(swiftMap1Skilled.destroyed, false, 'Starter Swift easily reaches finish on Map 1');
+  assert.ok(swiftMap1Skilled.nextArmor < swiftStats.maxArmor, 'Starter Swift still takes visible armor wear on Map 1');
+  assert.equal(swiftMap1Passive.destroyed, false, 'Casual Map 1 flight does not unfairly wipe out kids before finish');
+  assert.ok(swiftMap1Passive.nextArmor <= 10, `Passive Map 1 flight drains nearly all base armor, got ${swiftMap1Passive.nextArmor}`);
+  assert.ok(swiftMap1Combat.tierDamageMul <= 0.72 && swiftMap1Combat.rivalCooldownMul >= 1.45, 'Starter plane receives eased enemy damage & cadence');
 
-  const swiftCombat = computeCombatIntensityProfile(1, 3);
-  const swiftPassive = applyIncomingDamage(swiftStats.maxArmor, swiftStats.maxHp, swiftCombat.expectedRawDamageRange[1]);
-  assert.equal(swiftPassive.destroyed, true, 'Passive starter plane on Map 3 gets shot down');
+  const swiftMap3Combat = computeCombatIntensityProfile(1, 3);
+  const swiftMap3Skilled = applyIncomingDamage(swiftStats.maxArmor, swiftStats.maxHp, swiftMap3Combat.expectedRawDamageRange[0]);
+  assert.equal(swiftMap3Skilled.destroyed, false, 'Active flying carries Starter Swift to finish on Map 3');
 
-  const swiftSkilled = applyIncomingDamage(swiftStats.maxArmor, swiftStats.maxHp, swiftCombat.expectedRawDamageRange[0]);
-  assert.equal(swiftSkilled.nextArmor, 0, 'Starter plane loses full base armor');
-  assert.equal(swiftSkilled.destroyed, false, 'Top maneuvering + boost still gives starter plane a finish chance');
-
-  // 2. Tier 3 Typhoon on Map 3: survives with maneuvers & boost, and Armor upgrades widen margin
+  // 2. Tier 3 Typhoon on Map 3: survives comfortably without mid-track wipeouts, and Armor upgrades widen margin
   const typhoonStats = computePlaneCombatStats('typhoon_s', baseSave);
   const typhoonCombat = computeCombatIntensityProfile(3, 3);
   const typhoonPassive = applyIncomingDamage(typhoonStats.maxArmor, typhoonStats.maxHp, typhoonCombat.expectedRawDamageRange[1]);
   const typhoonSkilled = applyIncomingDamage(typhoonStats.maxArmor, typhoonStats.maxHp, typhoonCombat.expectedRawDamageRange[0]);
-  assert.equal(typhoonPassive.destroyed, true, 'Un-dodged passive Tier 3 gets shot down before finish on Map 3');
-  assert.equal(typhoonSkilled.destroyed, false, 'Skilled maneuvering + boost carries Tier 3 to finish');
+  assert.equal(typhoonSkilled.destroyed, false, 'Tier 3 Typhoon finishes Map 3 cleanly');
+  assert.equal(typhoonPassive.destroyed, false, 'Tier 3 Typhoon is no longer unfairly destroyed halfway on Map 3');
+  assert.ok(typhoonPassive.nextArmor <= 15, `Passive Tier 3 drains almost all base armor on Map 3, got ${typhoonPassive.nextArmor}`);
 
   const upgradedSave = { ...baseSave, armorLevels: { typhoon_s: 3 } };
   const typhoonUpgraded = computePlaneCombatStats('typhoon_s', upgradedSave);
@@ -815,10 +815,13 @@ test('combat pressure drains armor around halfway on jets 6-10 and lets skilled 
     typhoonUpgraded.maxHp,
     typhoonCombat.expectedRawDamageRange[1]
   );
-  assert.equal(typhoonUpgradedRes.destroyed, false, 'Buying Armor lets Tier 3 survive even heavy Map 3 fire');
-  assert.ok(typhoonUpgradedRes.nextHp >= 25, 'Buying Armor visibly rescues survival margin');
+  assert.equal(typhoonUpgradedRes.destroyed, false, 'Buying Armor lets Tier 3 shrug off heavy Map 3 fire');
+  assert.ok(
+    typhoonUpgradedRes.nextArmor + typhoonUpgradedRes.nextHp > typhoonPassive.nextArmor + typhoonPassive.nextHp + 30,
+    'Buying Armor visibly widens survival margin'
+  );
 
-  // 3. Tier 6 Buran & Tier 10 Falcon Gold: base armor runs out around halfway (~50%), HP critical near finish unless upgraded/evading!
+  // 3. Tier 6 Buran & Tier 10 Falcon Gold: armor wears heavily on late tracks while remaining fair & finishable
   for (const [planeId, mapIdx] of [
     ['buran_9', 6],
     ['sokol_x_gold', 6],
@@ -827,16 +830,14 @@ test('combat pressure drains armor around halfway on jets 6-10 and lets skilled 
     const pDefIdx = planeId === 'buran_9' ? 6 : 10;
     const stats = computePlaneCombatStats(planeId, baseSave);
     const combat = computeCombatIntensityProfile(pDefIdx, mapIdx);
-    const halfway = applyIncomingDamage(stats.maxArmor, stats.maxHp, combat.expectedRawDamageRange[1] * 0.5);
-    assert.ok(
-      halfway.nextArmor <= 12,
-      `${planeId} on map ${mapIdx} should have base armor depleted/nearly empty by halfway, got ${halfway.nextArmor}`
-    );
     const passiveFull = applyIncomingDamage(stats.maxArmor, stats.maxHp, combat.expectedRawDamageRange[1]);
-    assert.equal(passiveFull.destroyed, true, `${planeId} flying passively on map ${mapIdx} must get shot down before finish`);
+    assert.ok(
+      passiveFull.nextArmor < stats.maxArmor * 0.35,
+      `${planeId} flying passively on map ${mapIdx} should lose most or all base armor, got ${passiveFull.nextArmor}/${stats.maxArmor}`
+    );
     const skilledFull = applyIncomingDamage(stats.maxArmor, stats.maxHp, combat.expectedRawDamageRange[0]);
-    assert.equal(skilledFull.nextArmor, 0, `${planeId} finishes map ${mapIdx} with armor stripped`);
     assert.equal(skilledFull.destroyed, false, `${planeId} with good maneuvers & boost survives to finish map ${mapIdx}`);
+    assert.ok(skilledFull.nextArmor < stats.maxArmor, `${planeId} still feels real combat wear on map ${mapIdx}`);
   }
 
   const falconRatios = computeRivalRankRatios(10, 10);

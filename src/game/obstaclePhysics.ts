@@ -77,163 +77,163 @@ export interface MapDifficultyProfile {
 const DIFFICULTY_PROFILES: MapDifficultyProfile[] = [
   {
     mapIndex: 1,
-    obstacleCount: 10,
-    archGapRadius: 18.2,
-    slitHalfWidth: 16.5,
-    pillarRadius: 4.8,
-    beamHalfHeight: 3.0,
-    stuntOffsetXMax: 12,
-    stuntOffsetYMax: 5.0,
-    damageScale: 0.96,
-    turretCount: 3,
-    enemyFireIntervalMul: 1.04,
-    enemyBurstDamage: 8.2,
-    enemyRocketIntervalSec: 12.2,
-    enemyRocketDamage: 20,
+    obstacleCount: 9,
+    archGapRadius: 19.6,
+    slitHalfWidth: 17.8,
+    pillarRadius: 4.5,
+    beamHalfHeight: 2.8,
+    stuntOffsetXMax: 11,
+    stuntOffsetYMax: 4.8,
+    damageScale: 0.62,
+    turretCount: 2,
+    enemyFireIntervalMul: 1.42,
+    enemyBurstDamage: 4.4,
+    enemyRocketIntervalSec: 17.0,
+    enemyRocketDamage: 11,
   },
   {
     mapIndex: 2,
-    obstacleCount: 11,
-    archGapRadius: 17.2,
-    slitHalfWidth: 15.6,
-    pillarRadius: 4.9,
-    beamHalfHeight: 3.1,
-    stuntOffsetXMax: 14,
-    stuntOffsetYMax: 5.8,
-    damageScale: 1.02,
-    turretCount: 3,
-    enemyFireIntervalMul: 0.99,
-    enemyBurstDamage: 8.8,
-    enemyRocketIntervalSec: 11.4,
-    enemyRocketDamage: 22,
+    obstacleCount: 10,
+    archGapRadius: 18.6,
+    slitHalfWidth: 16.8,
+    pillarRadius: 4.6,
+    beamHalfHeight: 2.9,
+    stuntOffsetXMax: 13,
+    stuntOffsetYMax: 5.4,
+    damageScale: 0.66,
+    turretCount: 2,
+    enemyFireIntervalMul: 1.35,
+    enemyBurstDamage: 4.8,
+    enemyRocketIntervalSec: 15.8,
+    enemyRocketDamage: 12,
   },
   {
     mapIndex: 3,
-    obstacleCount: 12,
-    archGapRadius: 16.4,
-    slitHalfWidth: 14.8,
-    pillarRadius: 5.0,
-    beamHalfHeight: 3.2,
-    stuntOffsetXMax: 15,
-    stuntOffsetYMax: 6.5,
-    damageScale: 1.08,
-    turretCount: 4,
-    enemyFireIntervalMul: 0.94,
-    enemyBurstDamage: 9.5,
-    enemyRocketIntervalSec: 10.6,
-    enemyRocketDamage: 23,
+    obstacleCount: 11,
+    archGapRadius: 17.8,
+    slitHalfWidth: 16.0,
+    pillarRadius: 4.7,
+    beamHalfHeight: 3.0,
+    stuntOffsetXMax: 14,
+    stuntOffsetYMax: 6.0,
+    damageScale: 0.7,
+    turretCount: 3,
+    enemyFireIntervalMul: 1.28,
+    enemyBurstDamage: 5.2,
+    enemyRocketIntervalSec: 14.8,
+    enemyRocketDamage: 13,
   },
   {
     mapIndex: 4,
-    obstacleCount: 13,
-    archGapRadius: 15.6,
-    slitHalfWidth: 14.2,
-    pillarRadius: 5.1,
-    beamHalfHeight: 3.3,
-    stuntOffsetXMax: 16,
-    stuntOffsetYMax: 7.2,
-    damageScale: 1.14,
-    turretCount: 4,
-    enemyFireIntervalMul: 0.9,
-    enemyBurstDamage: 10.2,
-    enemyRocketIntervalSec: 10.0,
-    enemyRocketDamage: 25,
+    obstacleCount: 12,
+    archGapRadius: 17.0,
+    slitHalfWidth: 15.4,
+    pillarRadius: 4.8,
+    beamHalfHeight: 3.1,
+    stuntOffsetXMax: 15,
+    stuntOffsetYMax: 6.6,
+    damageScale: 0.74,
+    turretCount: 3,
+    enemyFireIntervalMul: 1.22,
+    enemyBurstDamage: 5.6,
+    enemyRocketIntervalSec: 13.8,
+    enemyRocketDamage: 14,
   },
   {
     mapIndex: 5,
-    obstacleCount: 14,
-    archGapRadius: 15.0,
-    slitHalfWidth: 13.6,
-    pillarRadius: 5.2,
-    beamHalfHeight: 3.4,
-    stuntOffsetXMax: 17,
-    stuntOffsetYMax: 7.8,
-    damageScale: 1.2,
-    turretCount: 4,
-    enemyFireIntervalMul: 0.86,
-    enemyBurstDamage: 11.0,
-    enemyRocketIntervalSec: 9.4,
-    enemyRocketDamage: 26,
+    obstacleCount: 13,
+    archGapRadius: 16.4,
+    slitHalfWidth: 14.8,
+    pillarRadius: 4.9,
+    beamHalfHeight: 3.2,
+    stuntOffsetXMax: 16,
+    stuntOffsetYMax: 7.2,
+    damageScale: 0.78,
+    turretCount: 3,
+    enemyFireIntervalMul: 1.16,
+    enemyBurstDamage: 6.0,
+    enemyRocketIntervalSec: 13.0,
+    enemyRocketDamage: 15,
   },
   {
     mapIndex: 6,
-    obstacleCount: 15,
-    archGapRadius: 14.4,
-    slitHalfWidth: 13.2,
-    pillarRadius: 5.3,
-    beamHalfHeight: 3.5,
-    stuntOffsetXMax: 18,
-    stuntOffsetYMax: 8.2,
-    damageScale: 1.26,
-    turretCount: 4,
-    enemyFireIntervalMul: 0.82,
-    enemyBurstDamage: 11.8,
-    enemyRocketIntervalSec: 8.9,
-    enemyRocketDamage: 28,
+    obstacleCount: 14,
+    archGapRadius: 15.8,
+    slitHalfWidth: 14.4,
+    pillarRadius: 5.0,
+    beamHalfHeight: 3.3,
+    stuntOffsetXMax: 17,
+    stuntOffsetYMax: 7.6,
+    damageScale: 0.82,
+    turretCount: 3,
+    enemyFireIntervalMul: 1.1,
+    enemyBurstDamage: 6.4,
+    enemyRocketIntervalSec: 12.2,
+    enemyRocketDamage: 16,
   },
   {
     mapIndex: 7,
-    obstacleCount: 16,
-    archGapRadius: 13.8,
-    slitHalfWidth: 12.6,
-    pillarRadius: 5.4,
-    beamHalfHeight: 3.6,
-    stuntOffsetXMax: 18,
-    stuntOffsetYMax: 8.6,
-    damageScale: 1.34,
-    turretCount: 5,
-    enemyFireIntervalMul: 0.78,
-    enemyBurstDamage: 12.6,
-    enemyRocketIntervalSec: 8.4,
-    enemyRocketDamage: 29,
+    obstacleCount: 15,
+    archGapRadius: 15.2,
+    slitHalfWidth: 13.8,
+    pillarRadius: 5.1,
+    beamHalfHeight: 3.4,
+    stuntOffsetXMax: 17,
+    stuntOffsetYMax: 8.0,
+    damageScale: 0.88,
+    turretCount: 4,
+    enemyFireIntervalMul: 1.05,
+    enemyBurstDamage: 6.9,
+    enemyRocketIntervalSec: 11.4,
+    enemyRocketDamage: 17,
   },
   {
     mapIndex: 8,
-    obstacleCount: 17,
-    archGapRadius: 13.4,
-    slitHalfWidth: 12.2,
-    pillarRadius: 5.5,
-    beamHalfHeight: 3.6,
-    stuntOffsetXMax: 19,
-    stuntOffsetYMax: 9.0,
-    damageScale: 1.42,
-    turretCount: 5,
-    enemyFireIntervalMul: 0.75,
-    enemyBurstDamage: 13.4,
-    enemyRocketIntervalSec: 7.9,
-    enemyRocketDamage: 31,
+    obstacleCount: 16,
+    archGapRadius: 14.8,
+    slitHalfWidth: 13.4,
+    pillarRadius: 5.2,
+    beamHalfHeight: 3.4,
+    stuntOffsetXMax: 18,
+    stuntOffsetYMax: 8.4,
+    damageScale: 0.93,
+    turretCount: 4,
+    enemyFireIntervalMul: 1.0,
+    enemyBurstDamage: 7.3,
+    enemyRocketIntervalSec: 10.8,
+    enemyRocketDamage: 18,
   },
   {
     mapIndex: 9,
-    obstacleCount: 18,
-    archGapRadius: 13.0,
-    slitHalfWidth: 11.8,
-    pillarRadius: 5.6,
-    beamHalfHeight: 3.7,
-    stuntOffsetXMax: 19,
-    stuntOffsetYMax: 9.5,
-    damageScale: 1.5,
-    turretCount: 5,
-    enemyFireIntervalMul: 0.71,
-    enemyBurstDamage: 14.2,
-    enemyRocketIntervalSec: 7.4,
-    enemyRocketDamage: 33,
+    obstacleCount: 17,
+    archGapRadius: 14.4,
+    slitHalfWidth: 13.0,
+    pillarRadius: 5.3,
+    beamHalfHeight: 3.5,
+    stuntOffsetXMax: 18,
+    stuntOffsetYMax: 8.8,
+    damageScale: 0.98,
+    turretCount: 4,
+    enemyFireIntervalMul: 0.95,
+    enemyBurstDamage: 7.8,
+    enemyRocketIntervalSec: 10.2,
+    enemyRocketDamage: 19,
   },
   {
     mapIndex: 10,
-    obstacleCount: 19,
-    archGapRadius: 12.6,
-    slitHalfWidth: 11.4,
-    pillarRadius: 5.8,
-    beamHalfHeight: 3.8,
-    stuntOffsetXMax: 20,
-    stuntOffsetYMax: 9.8,
-    damageScale: 1.58,
-    turretCount: 5,
-    enemyFireIntervalMul: 0.68,
-    enemyBurstDamage: 15.2,
-    enemyRocketIntervalSec: 6.9,
-    enemyRocketDamage: 35,
+    obstacleCount: 18,
+    archGapRadius: 14.0,
+    slitHalfWidth: 12.6,
+    pillarRadius: 5.4,
+    beamHalfHeight: 3.6,
+    stuntOffsetXMax: 19,
+    stuntOffsetYMax: 9.2,
+    damageScale: 1.04,
+    turretCount: 4,
+    enemyFireIntervalMul: 0.9,
+    enemyBurstDamage: 8.3,
+    enemyRocketIntervalSec: 9.6,
+    enemyRocketDamage: 20,
   },
 ];
 
@@ -737,45 +737,43 @@ export function computeCombatIntensityProfile(
   const isStarter1 = pIdx === 1;
   const isStarter2 = pIdx === 2;
 
-  // Starter prop planes (1-2) lack missiles & high speed: ease enemy fire rate and spread
-  // so skilled pilots can reach the finish line (still losing armor to motivate upgrading),
-  // while Planes 3..10 preserve their exact combat pressure.
+  // Kid-friendly arcade balance (~45-50% softer than hardcore):
+  // Every plane from #1 Swift to #10 Falcon Gold can realistically finish tracks with active flying,
+  // while enemy fire still wears down armor and rewards armor upgrades, better jets & track missiles.
   const turretCooldownMul = Number(
-    (isStarter1 ? 1.35 : isStarter2 ? 1.22 : 1 / (1 + (pIdx - 1) * 0.048)).toFixed(3)
+    (isStarter1 ? 1.52 : isStarter2 ? 1.38 : 1.22 / (1 + (pIdx - 1) * 0.032)).toFixed(3)
   );
   const rivalCooldownMul = Number(
-    (isStarter1 ? 1.38 : isStarter2 ? 1.24 : 1 / (1 + (pIdx - 1) * 0.042)).toFixed(3)
+    (isStarter1 ? 1.55 : isStarter2 ? 1.4 : 1.24 / (1 + (pIdx - 1) * 0.028)).toFixed(3)
   );
   const rocketCooldownMul = Number(
-    (isStarter1 ? 1.48 : isStarter2 ? 1.3 : 1 / (1 + (pIdx - 1) * 0.036)).toFixed(3)
+    (isStarter1 ? 1.65 : isStarter2 ? 1.48 : 1.28 / (1 + (pIdx - 1) * 0.024)).toFixed(3)
   );
   const tierDamageMul = Number(
-    (isStarter1 ? 0.72 : isStarter2 ? 0.8 : 1 + (pIdx - 1) * 0.042).toFixed(3)
+    (isStarter1 ? 0.68 : isStarter2 ? 0.76 : 0.86 + (pIdx - 3) * 0.035).toFixed(3)
   );
-  const starterSpreadBonus = isStarter1 ? 1.4 : isStarter2 ? 0.9 : 0;
+  const starterSpreadBonus = isStarter1 ? 2.2 : isStarter2 ? 1.5 : 0.9;
   const aimSpread = Number(
-    Math.max(3.6, 6.8 + starterSpreadBonus - mapIndex * 0.24 - (pIdx - 1) * 0.1).toFixed(2)
+    Math.max(5.2, 8.2 + starterSpreadBonus - mapIndex * 0.22 - (pIdx - 1) * 0.08).toFixed(2)
   );
-  const burstCount = mapIndex >= 7 ? 2 : 1;
-  const boltSpeed = 415 + Math.min(55, mapIndex * 4 + Math.round(pIdx * 1.5));
-  const starterGapBonus = isStarter1 ? 0.4 : isStarter2 ? 0.24 : 0;
+  const burstCount = mapIndex >= 9 ? 2 : 1;
+  const boltSpeed = 365 + Math.min(48, mapIndex * 3.5 + Math.round(pIdx * 1.2));
+  const starterGapBonus = isStarter1 ? 0.55 : isStarter2 ? 0.38 : 0.2;
   const globalFireGapSec = Number(
-    Math.max(0.95, 1.48 + starterGapBonus - mapIndex * 0.045).toFixed(2)
+    Math.max(1.35, 1.85 + starterGapBonus - mapIndex * 0.04).toFixed(2)
   );
 
   // Full-race attrition:
-  // - Planes 6..10 deplete base armor around halfway (~45-55%) and finish near critical HP only with maneuvers + boost.
-  // - Planes 3..5 survive with sharp dodging/upgrades.
-  // - Planes 1..2 can realistically finish early tracks with broken armor & low HP when dodging well,
-  //   while passive flight on tougher tracks (Map 3+) still gets shot down.
+  // - Casual players on Planes 1..3 finish early-mid tracks with armor worn down / cracked instead of dying halfway.
+  // - Passive non-dodging runs on tough tracks still lose armor & risk destruction; upgrades visibly widen margin.
   const passiveScale = isStarter1
-    ? 0.88
+    ? 0.95
     : isStarter2
-    ? 0.92
-    : 0.94 + (pIdx - 1) * 0.044;
-  const baseRaceThreat = 13.6 * p.enemyBurstDamage + 2.6 * p.enemyRocketDamage;
+    ? 1.0
+    : 1.04 + (pIdx - 3) * 0.055;
+  const baseRaceThreat = 11.4 * p.enemyBurstDamage + 2.2 * p.enemyRocketDamage;
   const maxRaw = Math.round(baseRaceThreat * passiveScale);
-  const minRaw = Math.round(maxRaw * (pIdx <= 2 ? 0.56 : 0.6));
+  const minRaw = Math.round(maxRaw * 0.54);
 
   return {
     boltSpeed,

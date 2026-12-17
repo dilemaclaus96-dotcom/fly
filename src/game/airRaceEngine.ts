@@ -1343,18 +1343,19 @@ export class AirRaceEngine {
   public fireMissileAction(): void {
     if (this.mode !== 'playing') return;
     const t = getEngineStrings(this.lang);
-    if (!this.stats.hasMissiles || this.stats.salvoSize === 0) {
-      this.showBanner(t.missilesFromTyphoon, 'rose', 1.35);
-      return;
-    }
     if (this.raceMissiles <= 0) {
-      this.showBanner(t.missilesEmpty, 'rose', 1.4);
+      this.showBanner(
+        !this.stats.hasMissiles ? t.missilesFromTyphoon : t.missilesEmpty,
+        'rose',
+        1.4
+      );
       return;
     }
     if (this.missileCooldown > 0) return;
 
-    // Planes 3-5 fire 1 missile per press; Planes 6-10 launch a TWIN SALVO (2 missiles simultaneously)!
-    const launchCount = Math.min(this.stats.salvoSize, this.raceMissiles);
+    // Planes 1-2 fire collected track missiles ×1; Planes 3-5 fire ×1; Planes 6-10 launch TWIN SALVO ×2!
+    const effectiveSalvo = Math.max(1, this.stats.salvoSize);
+    const launchCount = Math.min(effectiveSalvo, this.raceMissiles);
     this.missileCooldown = launchCount >= 2 ? 0.85 : 0.7;
     this.audio.playMissileLaunch();
 
@@ -2095,8 +2096,9 @@ export class AirRaceEngine {
     // 4. Missile Target Lock (Zero autocannon — missiles only on planes 3..10!)
     const prevLockId = this.lockedTarget?.id ?? null;
     const lockRes = this.findBestLockTarget();
-    this.lockedTarget = this.stats.hasMissiles ? lockRes.rival : null;
-    this.lockedDistM = this.stats.hasMissiles ? lockRes.distM : 0;
+    const canLock = this.stats.hasMissiles || this.raceMissiles > 0;
+    this.lockedTarget = canLock ? lockRes.rival : null;
+    this.lockedDistM = canLock ? lockRes.distM : 0;
     if (this.lockedTarget && this.lockedTarget.id !== prevLockId) {
       this.audio.playTargetLock();
     }
@@ -2151,13 +2153,28 @@ export class AirRaceEngine {
         if (dist <= g.radius * 1.45) {
           g.passed = true;
           g.group.visible = false;
-          this.ringsPassed++;
-          this.nitroPct = Math.min(100, this.nitroPct + 10);
-          this.flowBonusKmh = Math.min(36, this.flowBonusKmh + 9);
-          this.speedKmh = Math.min(this.stats.boostSpeedKmh + 14, this.speedKmh + 16);
-          this.audio.playRingPass();
-          this.showBanner(getEngineStrings(this.lang).coinPickup, 'gold', 0.85);
-          this.emitHud();
+          if (g.kind === 'missile') {
+            const maxInFlight = Math.max(3, this.stats.missileCarryCap);
+            if (this.raceMissiles < maxInFlight) {
+              this.raceMissiles++;
+              if (this.playerRig && this.playerRig.missileMeshes[this.raceMissiles - 1]) {
+                this.playerRig.missileMeshes[this.raceMissiles - 1].visible = true;
+              }
+            }
+            this.nitroPct = Math.min(100, this.nitroPct + 12);
+            this.audio.playTargetLock();
+            this.audio.playRingPass();
+            this.showBanner(getEngineStrings(this.lang).missilePickup, 'rose', 1.15);
+            this.emitHud();
+          } else {
+            this.ringsPassed++;
+            this.nitroPct = Math.min(100, this.nitroPct + 10);
+            this.flowBonusKmh = Math.min(36, this.flowBonusKmh + 9);
+            this.speedKmh = Math.min(this.stats.boostSpeedKmh + 14, this.speedKmh + 16);
+            this.audio.playRingPass();
+            this.showBanner(getEngineStrings(this.lang).coinPickup, 'gold', 0.85);
+            this.emitHud();
+          }
         }
       } else if (this.playerT > g.t + 0.012) {
         g.passed = true;
@@ -2305,7 +2322,7 @@ export class AirRaceEngine {
         // Rival AI fires ONLY FORWARD when chasing behind the player (calibrated intensity across all 10 tracks)
         const profile = getMapDifficultyProfile(this.mapDef.index);
         const combat = computeCombatIntensityProfile(this.planeDef.index, this.mapDef.index);
-        const startGraceClear = this.elapsedSec >= 4.5 && this.playerT >= 0.07;
+        const startGraceClear = this.elapsedSec >= 6.5 && this.playerT >= 0.1;
         r.fireCooldown -= dt;
         if (
           r.fireCooldown <= 0 &&
@@ -2387,7 +2404,7 @@ export class AirRaceEngine {
     }
 
     // Telegraphed Enemy Homing Missile Attacks (Maps 1..10): chasing rivals OR forward AA defense turrets lock on!
-    if (!freezeAtStart && pPos && this.mode === 'playing' && this.elapsedSec >= 6.0 && this.playerT >= 0.10) {
+    if (!freezeAtStart && pPos && this.mode === 'playing' && this.elapsedSec >= 9.0 && this.playerT >= 0.14) {
       const profile = getMapDifficultyProfile(this.mapDef.index);
       const combat = computeCombatIntensityProfile(this.planeDef.index, this.mapDef.index);
       if (profile.enemyRocketIntervalSec > 0) {
@@ -2467,7 +2484,7 @@ export class AirRaceEngine {
 
   private updateTurrets(dt: number): void {
     if (!this.playerRig || this.mode !== 'playing') return;
-    if (this.elapsedSec < 4.5 || this.playerT < 0.07) return;
+    if (this.elapsedSec < 6.5 || this.playerT < 0.1) return;
     const pPos = this.playerRig.root.position;
     const profile = getMapDifficultyProfile(this.mapDef.index);
     const combat = computeCombatIntensityProfile(this.planeDef.index, this.mapDef.index);
