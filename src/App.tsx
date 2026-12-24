@@ -5,7 +5,6 @@ import { HangarDrawer } from './components/HangarDrawer';
 import { RaceResultModal } from './components/RaceResultModal';
 import { AirAudioEngine } from './game/airAudio';
 import {
-  FLYS_STORE_PACKS,
   getMapById,
   getPlaneById,
   MapId,
@@ -18,6 +17,8 @@ import {
   evaluateRaceFinish,
   getCrashRecommendation,
   grantAdBonusFlys,
+  isMapUnlocked,
+  isPlaneUnlockedByMissions,
   loadPilotSave,
   PilotSave,
   purchaseFlysPack,
@@ -43,13 +44,13 @@ import {
   notifyLoadingStop,
   requestMidgameAd,
   requestRewardedAd,
+  subscribeCrazyGamesAudioMute,
 } from './game/crazyGamesSdk';
 
 type ModalKind = 'none' | 'paused' | 'result';
 
 const INITIAL_HUD: AirHudSnapshot = {
   mode: 'hangar',
-  cameraView: 'chase',
   mouseCursorX: 0,
   mouseCursorY: 0,
   mouseSteerActive: false,
@@ -82,8 +83,20 @@ const INITIAL_HUD: AirHudSnapshot = {
   incomingAlert: false,
   sunGlare: 0,
   underwaterMode: false,
+  missionCurrent: 0,
+  missionTarget: 8,
+  missionCompleted: false,
+  stuntsPassed: 0,
+  nearMisses: 0,
+  barrelRolls: 0,
+  boostTimeSec: 0,
+  obstacleHits: 0,
+  missilesCollected: 0,
   eventBanner: null,
   eventTone: 'gold',
+  upcomingHint: null,
+  takedownSeq: 0,
+  takedownBadgeActive: false,
 };
 
 export function App() {
@@ -104,6 +117,7 @@ export function App() {
   const [engineError, setEngineError] = useState<string | null>(null);
   const [adPendingId, setAdPendingId] = useState<string | null>(null);
   const [adRewardPending, setAdRewardPending] = useState(false);
+  const [midgamePending, setMidgamePending] = useState(false);
   const [rewardDoubled, setRewardDoubled] = useState(false);
   const toastTimerRef = useRef<number | null>(null);
   const adBusyRef = useRef(false);
@@ -144,11 +158,20 @@ export function App() {
       setLastPayout(evaluated.payout);
       setRewardDoubled(false);
       setModalKind('result');
+      const curLang = saveRef.current.lang;
+      const strings = getUiStrings(curLang);
+      if (evaluated.payout.newlyUnlockedPlaneIds.length > 0) {
+        const pn = getLocalizedPlane(getPlaneById(evaluated.payout.newlyUnlockedPlaneIds[0]), curLang).name;
+        showToast(strings.unlockedPlaneBanner(pn));
+      } else if (evaluated.payout.newlyUnlockedMapId) {
+        const mn = getLocalizedMap(getMapById(evaluated.payout.newlyUnlockedMapId), curLang).name;
+        showToast(strings.unlockedTrackBanner(mn));
+      }
       if (result.survived && result.reachedFinish && result.placement <= 3) {
         notifyHappyTime();
       }
     },
-    [commitSave]
+    [commitSave, showToast]
   );
 
   const raceFinishedRef = useRef(handleRaceFinished);
@@ -166,17 +189,32 @@ export function App() {
     const container = mountRef.current;
     if (!container) return;
 
-    notifyLoadingStart();
     void initCrazyGamesSdk();
+    notifyLoadingStart();
 
     const audio = new AirAudioEngine();
     audio.setMuted(saveRef.current.muted);
+    audio.setMusicMuted(saveRef.current.musicMuted);
     audioRef.current = audio;
+    const unsubPlatformMute = subscribeCrazyGamesAudioMute((muted) => {
+      audio.setPlatformMuted(muted);
+    });
 
     const initSave = saveRef.current;
-    const initMap = getMapById(initSave.selectedMapId);
-    const initPlane = getPlaneById(initSave.selectedPlaneId);
-    const initStats = computePlaneCombatStats(initSave.selectedPlaneId, initSave);
+    const params = new URLSearchParams(window.location.search);
+    const previewPlaneParam = params.get('previewPlane') as PlaneId | null;
+    const previewMapParam = params.get('previewMap') as MapId | null;
+    const initPlaneId = previewPlaneParam ? getPlaneById(previewPlaneParam).id : initSave.selectedPlaneId;
+    const initMapId = previewMapParam ? getMapById(previewMapParam).id : initSave.selectedMapId;
+    if (previewPlaneParam && initPlaneId !== previewPlaneId) {
+      setPreviewPlaneId(initPlaneId);
+    }
+    if (previewMapParam && initMapId !== previewMapId) {
+      setPreviewMapId(initMapId);
+    }
+    const initMap = getMapById(initMapId);
+    const initPlane = getPlaneById(initPlaneId);
+    const initStats = computePlaneCombatStats(initPlaneId, initSave);
 
     let engine: AirRaceEngine | null = null;
     try {
@@ -198,10 +236,46 @@ export function App() {
       setEngineError(null);
       notifyLoadingStop();
 
-      const params = new URLSearchParams(window.location.search);
+      const previewPodiumRank = Number(params.get('previewPodium'));
       if (params.get('autostart') === '1') {
         engine.startRace(initSave.ammo, initSave.missileStock);
         notifyGameplayStart();
+      } else if (previewPodiumRank === 1 || previewPodiumRank === 2 || previewPodiumRank === 3) {
+        const podiumPrize = initMap.podiumFlys[previewPodiumRank - 1];
+        const podiumPhase = params.get('podiumPhase');
+        const initialElapsedSec = podiumPhase === 'reveal' ? 4.6 : podiumPhase === 'burst' ? 8.8 : 0.0;
+        engine.showPodiumPreview(previewPodiumRank, initialElapsedSec);
+        setLastFinish({
+          mapId: initMap.id,
+          planeId: initPlane.id,
+          placement: previewPodiumRank,
+          finishTimeSec: 46.4 + previewPodiumRank * 0.9,
+          survived: true,
+          reachedFinish: true,
+          kills: 2,
+          ringsPassed: 18,
+          coinsCollected: 18,
+          ammoUsed: 0,
+          missilesUsed: 2,
+        });
+        setLastPayout({
+          podiumFlys: podiumPrize,
+          finishFlys: 0,
+          killFlys: 80,
+          coinFlys: 180,
+          ringFlys: 180,
+          missionBonusFlys: initMap.mission.bonusFlys,
+          missionCompleted: true,
+          missionNewlyCompleted: true,
+          missionCurrent: initMap.mission.target,
+          missionTarget: initMap.mission.target,
+          newlyUnlockedMapId: null,
+          newlyUnlockedPlaneIds: [],
+          totalFlys: podiumPrize + 260 + initMap.mission.bonusFlys,
+          isNewRecord: previewPodiumRank === 1,
+        });
+        hasFinishedRaceRef.current = true;
+        setModalKind('result');
       } else if (params.get('previewResult') === '1') {
         setLastFinish({
           mapId: initMap.id,
@@ -218,12 +292,21 @@ export function App() {
         });
         setLastPayout({
           podiumFlys: 0,
+          finishFlys: 45,
           killFlys: 0,
           coinFlys: 140,
           ringFlys: 140,
-          totalFlys: 140,
+          missionBonusFlys: 0,
+          missionCompleted: false,
+          missionNewlyCompleted: false,
+          missionCurrent: 4,
+          missionTarget: initMap.mission.target,
+          newlyUnlockedMapId: null,
+          newlyUnlockedPlaneIds: [],
+          totalFlys: 185,
           isNewRecord: false,
         });
+        hasFinishedRaceRef.current = true;
         setModalKind('result');
       } else if (params.get('previewCrash') === '1') {
         setLastFinish({
@@ -241,12 +324,21 @@ export function App() {
         });
         setLastPayout({
           podiumFlys: 0,
+          finishFlys: 0,
           killFlys: 0,
           coinFlys: 80,
           ringFlys: 80,
+          missionBonusFlys: 0,
+          missionCompleted: false,
+          missionNewlyCompleted: false,
+          missionCurrent: 3,
+          missionTarget: initMap.mission.target,
+          newlyUnlockedMapId: null,
+          newlyUnlockedPlaneIds: [],
           totalFlys: 80,
           isNewRecord: false,
         });
+        hasFinishedRaceRef.current = true;
         setModalKind('result');
       }
     } catch (err) {
@@ -257,6 +349,7 @@ export function App() {
     }
 
     return () => {
+      unsubPlatformMute();
       notifyGameplayStop();
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
       engine?.dispose();
@@ -279,7 +372,8 @@ export function App() {
 
   useEffect(() => {
     audioRef.current?.setMuted(save.muted);
-  }, [save.muted]);
+    audioRef.current?.setMusicMuted(save.musicMuted);
+  }, [save.muted, save.musicMuted]);
 
   // Mirror state to document.body.dataset.state
   useEffect(() => {
@@ -304,30 +398,34 @@ export function App() {
   const handleBuyPlane = useCallback(
     (id: PlaneId) => {
       const curLang = saveRef.current.lang;
-      const strings = getUiStrings(curLang);
       const res = buyPlaneWithFlys(saveRef.current, id, curLang);
       if (!res.ok) {
-        showToast(`${res.reason ?? strings.notEnoughFlys} — ${strings.getFlysInBonuses}`);
-        setStoreOpen(true);
+        if (res.reason) showToast(res.reason);
+        setHangarStep('maps');
         return;
       }
       commitSave(res.save);
       setPreviewPlaneId(id);
       audioRef.current?.playPurchaseFanfare();
       const locName = getLocalizedPlane(getPlaneById(id), curLang).name;
-      showToast(strings.planeUnlockedToast(locName));
+      showToast(getUiStrings(curLang).planeUnlockedToast(locName));
     },
     [commitSave, showToast]
   );
 
   const handleSelectMap = useCallback(
     (id: MapId) => {
-      setPreviewMapId(id);
       const cur = saveRef.current;
+      if (!isMapUnlocked(cur, id)) {
+        const prevIdx = Math.max(1, getMapById(id).index - 1);
+        showToast(getUiStrings(cur.lang).missionLockedTrack(prevIdx));
+        return;
+      }
+      setPreviewMapId(id);
       const nextOwnedMaps = cur.ownedMaps.includes(id) ? cur.ownedMaps : [...cur.ownedMaps, id];
       commitSave({ ...cur, ownedMaps: nextOwnedMaps, selectedMapId: id });
     },
-    [commitSave]
+    [commitSave, showToast]
   );
 
   const handleBuyMissiles = useCallback(() => {
@@ -367,8 +465,8 @@ export function App() {
       const strings = getUiStrings(curLang);
       try {
         const adRes = await requestRewardedAd(
-          () => audioRef.current?.setMuted(true),
-          () => audioRef.current?.setMuted(saveRef.current.muted),
+          () => audioRef.current?.setAdMuted(true),
+          () => audioRef.current?.setAdMuted(false),
           curLang
         );
         if (!adRes.rewarded) {
@@ -379,13 +477,16 @@ export function App() {
         if (!res.ok) return;
         commitSave(res.save);
         audioRef.current?.playPurchaseFanfare();
-        const pack = FLYS_STORE_PACKS.find((p) => p.id === packId);
         const locale = getNumberLocale(saveRef.current.lang);
-        showToast(
-          pack
-            ? strings.adPackCreditedToast(pack.flysGrant.toLocaleString(locale))
-            : strings.bonusCreditedToast
-        );
+        if (res.completed) {
+          showToast(
+            res.flysGranted > 0
+              ? strings.adPackCreditedToast(res.flysGranted.toLocaleString(locale))
+              : strings.bonusCreditedToast
+          );
+        } else {
+          showToast(strings.adPackProgressToast(res.watched, res.required));
+        }
       } finally {
         adBusyRef.current = false;
         setAdPendingId(null);
@@ -402,8 +503,8 @@ export function App() {
     const strings = getUiStrings(curLang);
     try {
       const adRes = await requestRewardedAd(
-        () => audioRef.current?.setMuted(true),
-        () => audioRef.current?.setMuted(saveRef.current.muted),
+        () => audioRef.current?.setAdMuted(true),
+        () => audioRef.current?.setAdMuted(false),
         curLang
       );
       if (!adRes.rewarded) {
@@ -423,23 +524,37 @@ export function App() {
     }
   }, [commitSave, lastPayout, rewardDoubled, showToast]);
 
+  const runMidgameBreakIfNeeded = useCallback(async (shouldTrigger: boolean) => {
+    if (!shouldTrigger) return;
+    adBusyRef.current = true;
+    setMidgamePending(true);
+    try {
+      await requestMidgameAd(
+        () => audioRef.current?.setAdMuted(true),
+        () => audioRef.current?.setAdMuted(false)
+      );
+    } finally {
+      adBusyRef.current = false;
+      setMidgamePending(false);
+    }
+  }, []);
+
   const handleStartRace = useCallback(async () => {
     if (adBusyRef.current) return;
-    if (modalKind !== 'none' || hasFinishedRaceRef.current) {
-      await requestMidgameAd(
-        () => audioRef.current?.setMuted(true),
-        () => audioRef.current?.setMuted(saveRef.current.muted)
-      );
-    }
+    const shouldShowMidgame = modalKind !== 'none' || hasFinishedRaceRef.current;
+    await runMidgameBreakIfNeeded(shouldShowMidgame);
+    hasFinishedRaceRef.current = false;
 
     const cur = saveRef.current;
-    const launchPlaneId = cur.ownedPlanes.includes(previewPlaneId)
+    const launchPlaneId = isPlaneUnlockedByMissions(cur, previewPlaneId)
       ? previewPlaneId
       : cur.selectedPlaneId;
     if (launchPlaneId !== previewPlaneId) setPreviewPlaneId(launchPlaneId);
+    const launchMapId = isMapUnlocked(cur, previewMapId) ? previewMapId : cur.selectedMapId;
+    if (launchMapId !== previewMapId) setPreviewMapId(launchMapId);
 
     const plane = getPlaneById(launchPlaneId);
-    const map = getMapById(previewMapId);
+    const map = getMapById(launchMapId);
     const stats = computePlaneCombatStats(launchPlaneId, cur);
 
     setRewardDoubled(false);
@@ -448,7 +563,7 @@ export function App() {
     setModalKind('none');
     engineRef.current?.startRace(cur.ammo, cur.missileStock);
     notifyGameplayStart();
-  }, [modalKind, previewMapId, previewPlaneId]);
+  }, [modalKind, previewMapId, previewPlaneId, runMidgameBreakIfNeeded]);
 
   const handlePause = useCallback(() => {
     if (hud.mode === 'playing' || hud.mode === 'countdown') {
@@ -459,29 +574,39 @@ export function App() {
   }, [hud.mode]);
 
   const handleResume = useCallback(() => {
+    if (adBusyRef.current) return;
     setModalKind('none');
     engineRef.current?.setMode('playing');
     notifyGameplayStart();
   }, []);
 
-  const handleReturnHangar = useCallback(() => {
+  const handleReturnHangar = useCallback(async () => {
+    if (adBusyRef.current) return;
     notifyGameplayStop();
+    if (modalKind === 'result') {
+      await runMidgameBreakIfNeeded(true);
+      hasFinishedRaceRef.current = false;
+    }
     setModalKind('none');
     setStoreOpen(false);
     engineRef.current?.setMode('hangar');
-  }, []);
+  }, [modalKind, runMidgameBreakIfNeeded]);
 
-  const handleOpenHangarStep = useCallback((step: 'planes' | 'tuning') => {
-    notifyGameplayStop();
-    setHangarStep(step);
-    setModalKind('none');
-    setStoreOpen(false);
-    engineRef.current?.setMode('hangar');
-  }, []);
-
-  const handleToggleMute = useCallback(() => {
-    commitSave({ ...saveRef.current, muted: !saveRef.current.muted });
-  }, [commitSave]);
+  const handleOpenHangarStep = useCallback(
+    async (step: 'planes' | 'tuning') => {
+      if (adBusyRef.current) return;
+      notifyGameplayStop();
+      if (modalKind === 'result') {
+        await runMidgameBreakIfNeeded(true);
+        hasFinishedRaceRef.current = false;
+      }
+      setHangarStep(step);
+      setModalKind('none');
+      setStoreOpen(false);
+      engineRef.current?.setMode('hangar');
+    },
+    [modalKind, runMidgameBreakIfNeeded]
+  );
 
   const handleChangeLang = useCallback(
     (nextLang: AppLang) => {
@@ -491,18 +616,40 @@ export function App() {
     [commitSave]
   );
 
+  const handleToggleSound = useCallback(
+    (enabled: boolean) => {
+      const nextMuted = !enabled;
+      if (saveRef.current.muted === nextMuted) return;
+      audioRef.current?.setMuted(nextMuted);
+      commitSave({ ...saveRef.current, muted: nextMuted });
+    },
+    [commitSave]
+  );
+
+  const handleToggleMusic = useCallback(
+    (enabled: boolean) => {
+      const nextMusicMuted = !enabled;
+      if (saveRef.current.musicMuted === nextMusicMuted) return;
+      audioRef.current?.setMusicMuted(nextMusicMuted);
+      commitSave({ ...saveRef.current, musicMuted: nextMusicMuted });
+    },
+    [commitSave]
+  );
+
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
-      if (e.code === 'KeyM') {
-        handleToggleMute();
-        return;
-      }
-      if (e.code === 'Escape' || e.code === 'KeyP') {
-        if (storeOpen) setStoreOpen(false);
-        else if (modalKind === 'paused') handleResume();
-        else if (hud.mode === 'playing' || hud.mode === 'countdown') handlePause();
+      if (e.code === 'Tab') {
+        if (storeOpen || modalKind === 'paused' || hud.mode === 'playing' || hud.mode === 'countdown') {
+          e.preventDefault();
+          if (document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur();
+          }
+          if (storeOpen) setStoreOpen(false);
+          else if (modalKind === 'paused') handleResume();
+          else if (hud.mode === 'playing' || hud.mode === 'countdown') handlePause();
+        }
         return;
       }
       if (e.code === 'Enter' && hud.mode === 'hangar' && !storeOpen && modalKind === 'none') {
@@ -518,7 +665,6 @@ export function App() {
     handlePause,
     handleResume,
     handleStartRace,
-    handleToggleMute,
     hud.mode,
     modalKind,
     previewPlaneId,
@@ -570,8 +716,11 @@ export function App() {
           onUpgradeArmor={handleUpgradeArmor}
           onOpenStore={() => setStoreOpen(true)}
           onStartRace={handleStartRace}
-          onToggleMute={handleToggleMute}
           onChangeLang={handleChangeLang}
+          soundEnabled={!save.muted}
+          musicEnabled={!save.musicMuted}
+          onToggleSound={handleToggleSound}
+          onToggleMusic={handleToggleMusic}
         />
       )}
 
@@ -580,9 +729,9 @@ export function App() {
         <AirFlightHud
           hud={hud}
           plane={activePlane}
+          map={activeMap}
           lang={lang}
           onPause={handlePause}
-          onToggleCamera={() => engineRef.current?.toggleCameraView()}
           onTouchSteer={(x, y) => engineRef.current?.setTouchSteer(x, y)}
           onTriggerBoost={() => engineRef.current?.triggerBoostAction()}
           onFireMissile={() => engineRef.current?.fireMissileAction()}
@@ -613,7 +762,12 @@ export function App() {
           payout={lastPayout ?? undefined}
           recommendation={crashRecommendation}
           adRewardPending={adRewardPending}
+          adActionBusy={adRewardPending || midgamePending}
           rewardDoubled={rewardDoubled}
+          soundEnabled={!save.muted}
+          musicEnabled={!save.musicMuted}
+          onToggleSound={handleToggleSound}
+          onToggleMusic={handleToggleMusic}
           onDoubleRewardAd={handleDoubleRewardAd}
           onOpenHangarStep={handleOpenHangarStep}
           onResume={handleResume}

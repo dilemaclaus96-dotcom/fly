@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Globe,
   Lock,
+  Music,
   Play,
   Plus,
   Rocket,
@@ -14,12 +15,15 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { MAP_CARD_ART, PLANE_CARD_ART } from '../game/airAssets';
+import { getMapCardArt, PLANE_CARD_ART } from '../game/airAssets';
 import { MapDef, MapId, MAPS, PlaneDef, PlaneId, PLANES } from '../game/airCatalog';
 import {
   ComputedCombatStats,
   getArmorUpgradeCostFlys,
+  getCompletedMissionCount,
   getMaxMissileStockForPlane,
+  isMapUnlocked,
+  isPlaneUnlockedByMissions,
   MAX_ARMOR_LEVEL,
   MAX_MISSILE_STOCK,
   MISSILE_PACK_COST_FLYS,
@@ -29,6 +33,7 @@ import {
 import {
   AppLang,
   getLocalizedMap,
+  getLocalizedMission,
   getLocalizedPlane,
   getNumberLocale,
   getUiStrings,
@@ -53,8 +58,11 @@ interface AirTitleScreenProps {
   onUpgradeArmor: () => void;
   onOpenStore: () => void;
   onStartRace: () => void;
-  onToggleMute: () => void;
   onChangeLang: (lang: AppLang) => void;
+  soundEnabled: boolean;
+  musicEnabled: boolean;
+  onToggleSound: (enabled: boolean) => void;
+  onToggleMusic: (enabled: boolean) => void;
 }
 
 function getDifficultyColorClass(index: number): string {
@@ -73,95 +81,103 @@ interface PlaneCardRarityTheme {
 }
 
 function getPlaneCardRarityTheme(index: number, active: boolean): PlaneCardRarityTheme {
-  const activeRing = active ? ' ring-1 ring-white/90 -translate-y-0.5' : '';
+  const activeRing = active
+    ? ' relative z-10 scale-[1.03] -translate-y-1 !border-2 !border-white shadow-[inset_0_0_8px_rgba(255,255,255,0.28)]'
+    : ' opacity-[0.88] hover:opacity-100 hover:-translate-y-0.5';
 
   if (index <= 2) {
     return {
       cardClass: active
-        ? 'border-[#f05a28] bg-[#29232c] shadow-[0_0_16px_rgba(240,90,40,0.34)]' + activeRing
-        : 'border-[#f5ede0]/12 bg-[#1f1d27] hover:border-[#f5ede0]/30',
-      topBarClass: active ? 'bg-[#f05a28]' : 'bg-transparent',
-      nameClass: 'text-[#f6f3ee]',
+        ? 'border-white bg-[#232632]' + activeRing
+        : 'border-[#f5ede0]/16 bg-[#1f1d27] hover:border-[#f5ede0]/40' + activeRing,
+      topBarClass: active ? 'bg-white/95' : 'bg-transparent',
+      nameClass: active ? 'text-white' : 'text-[#f6f3ee]',
       rocketClass: 'text-white/25',
     };
   }
   if (index === 3) {
     return {
       cardClass:
-        'border-sky-400/45 bg-gradient-to-b from-[#1e2734] to-[#1a1922] shadow-[0_0_12px_rgba(56,189,248,0.18)] hover:border-sky-300/80' +
+        'border-sky-400/45 bg-gradient-to-b from-[#1e2734] to-[#1a1922] hover:border-sky-300/80' +
         activeRing,
-      topBarClass: 'bg-sky-400/85',
-      nameClass: 'text-[#f6f3ee]',
+      topBarClass: active ? 'bg-white/95' : 'bg-sky-400/85',
+      nameClass: active ? 'text-white' : 'text-[#f6f3ee]',
       rocketClass: 'text-sky-400',
     };
   }
   if (index === 4) {
     return {
       cardClass:
-        'border-cyan-400/55 bg-gradient-to-b from-[#1b2b36] to-[#1a1a23] shadow-[0_0_15px_rgba(34,211,238,0.24)] hover:border-cyan-300/90' +
+        'border-cyan-400/55 bg-gradient-to-b from-[#1b2b36] to-[#1a1a23] hover:border-cyan-300/90' +
         activeRing,
-      topBarClass: 'bg-cyan-400/90',
-      nameClass: 'text-cyan-50',
+      topBarClass: active ? 'bg-white/95' : 'bg-cyan-400/90',
+      nameClass: active ? 'text-white' : 'text-cyan-50',
       rocketClass: 'text-cyan-300',
     };
   }
   if (index === 5) {
     return {
       cardClass:
-        'border-blue-400/60 bg-gradient-to-b from-[#202a42] to-[#1a1a24] shadow-[0_0_18px_rgba(59,130,246,0.28)] hover:border-blue-300' +
+        'border-blue-400/60 bg-gradient-to-b from-[#202a42] to-[#1a1a24] hover:border-blue-300' +
         activeRing,
-      topBarClass: 'bg-blue-400',
-      nameClass: 'text-blue-50',
+      topBarClass: active ? 'bg-white/95' : 'bg-blue-400',
+      nameClass: active ? 'text-white' : 'text-blue-50',
       rocketClass: 'text-sky-300',
     };
   }
   if (index === 6) {
     return {
       cardClass:
-        'border-orange-500/70 bg-gradient-to-b from-[#2f201c] to-[#1c1a22] shadow-[0_0_20px_rgba(249,115,22,0.34)] hover:border-orange-400' +
+        'border-orange-500/70 bg-gradient-to-b from-[#2f201c] to-[#1c1a22] hover:border-orange-400' +
         activeRing,
-      topBarClass: 'bg-gradient-to-r from-rose-500 via-orange-400 to-rose-500',
-      nameClass: 'text-orange-50',
+      topBarClass: active ? 'bg-white/95' : 'bg-gradient-to-r from-rose-500 via-orange-400 to-rose-500',
+      nameClass: active ? 'text-white' : 'text-orange-50',
       rocketClass: 'text-orange-400',
     };
   }
   if (index === 7) {
     return {
       cardClass:
-        'border-amber-400/75 bg-gradient-to-b from-[#312516] to-[#1c1a22] shadow-[0_0_22px_rgba(245,158,11,0.40)] hover:border-amber-300' +
+        'border-sky-300/60 bg-gradient-to-b from-[#252c39] to-[#1a1c24] hover:border-sky-200' +
         activeRing,
-      topBarClass: 'bg-gradient-to-r from-orange-400 via-amber-300 to-orange-400',
-      nameClass: 'text-amber-50',
-      rocketClass: 'text-amber-400',
+      topBarClass: active ? 'bg-white/95' : 'bg-gradient-to-r from-slate-400 via-sky-300 to-slate-400',
+      nameClass: active ? 'text-white' : 'text-sky-50',
+      rocketClass: 'text-sky-300',
     };
   }
   if (index === 8) {
     return {
       cardClass:
-        'border-[#f5c249]/85 bg-gradient-to-b from-[#372a14] via-[#221d18] to-[#1a191f] shadow-[0_0_25px_rgba(245,194,73,0.48)] hover:border-[#fde047]' +
+        'border-[#eab308]/85 bg-gradient-to-b from-[#221f1c] to-[#18181e] hover:border-[#facc15]' +
         activeRing,
-      topBarClass: 'bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-500',
-      nameClass: 'text-[#fef08a]',
-      rocketClass: 'text-[#fbbf24]',
+      topBarClass: active
+        ? 'bg-white/95'
+        : 'bg-gradient-to-r from-[#ca8a04] via-[#facc15] to-[#ca8a04]',
+      nameClass: active ? 'text-white' : 'text-[#fde68a]',
+      rocketClass: 'text-[#facc15]',
     };
   }
   if (index === 9) {
     return {
       cardClass:
-        'border-[#fbbf24]/95 bg-gradient-to-b from-[#402e10] via-[#261f14] to-[#1b191d] shadow-[0_0_28px_rgba(251,191,36,0.58)] hover:border-[#fef08a]' +
+        'border-[#facc15] bg-gradient-to-b from-[#262118] to-[#19181d] hover:border-[#fef08a]' +
         activeRing,
-      topBarClass: 'bg-gradient-to-r from-amber-400 via-yellow-200 to-amber-400',
-      nameClass: 'text-[#fde68a]',
+      topBarClass: active
+        ? 'bg-white/95'
+        : 'bg-gradient-to-r from-[#f59e0b] via-[#fde047] to-[#f59e0b]',
+      nameClass: active ? 'text-white' : 'text-[#fef08a]',
       rocketClass: 'text-[#fde047]',
     };
   }
   return {
     cardClass:
-      'border-[#fde047] bg-gradient-to-b from-[#4c360b] via-[#2c210d] to-[#191612] shadow-[0_0_32px_rgba(253,224,71,0.72)] hover:brightness-110' +
+      'border-2 border-[#fef08a] bg-gradient-to-b from-[#2d2414] to-[#1a1714] hover:border-[#ffffff]' +
       activeRing,
-    topBarClass: 'bg-gradient-to-r from-[#f59e0b] via-[#fef9c3] to-[#f59e0b]',
-    nameClass: 'text-[#fef08a]',
-    rocketClass: 'text-[#fef08a]',
+    topBarClass: active
+      ? 'bg-white/95'
+      : 'bg-gradient-to-r from-[#f59e0b] via-[#fef9c3] to-[#f59e0b]',
+    nameClass: active ? 'text-white' : 'text-[#fefce8]',
+    rocketClass: 'text-[#fef9c3]',
   };
 }
 
@@ -181,11 +197,15 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
   onStartRace,
   activeStep,
   onStepChange,
-  onToggleMute,
   onChangeLang,
+  soundEnabled,
+  musicEnabled,
+  onToggleSound,
+  onToggleMusic,
 }) => {
   const [internalStep, setInternalStep] = useState<MenuStep>('planes');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [activeChapter, setActiveChapter] = useState<1 | 2 | 3>(selectedMap.chapter);
 
   const step = activeStep ?? internalStep;
   const setStep = (next: MenuStep) => {
@@ -197,6 +217,8 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
   const numLocale = getNumberLocale(lang);
   const locSelectedPlane = getLocalizedPlane(selectedPlane, lang);
   const locSelectedMap = getLocalizedMap(selectedMap, lang);
+  const completedMissionsCount = getCompletedMissionCount(save);
+  const chapterMaps = MAPS.filter((m) => m.chapter === activeChapter);
 
   const isOwned = save.ownedPlanes.includes(selectedPlane.id);
   const armorLevel = save.armorLevels[selectedPlane.id] ?? 0;
@@ -286,8 +308,80 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                 <span className="font-mono-num text-[10px] text-sky-400">HANGAR</span>
               </div>
 
-              {/* Language Switcher: RU / EN */}
+              {/* Sound (SFX & Engine) Toggle */}
               <div className="hud-chamfer-sm mb-2 flex items-center justify-between border border-[#f5ede0]/12 bg-[#202330] px-3 py-2 text-xs font-semibold text-[#f6f3ee]">
+                <span className="flex items-center gap-2">
+                  {soundEnabled ? (
+                    <Volume2 className="h-4 w-4 text-emerald-400" />
+                  ) : (
+                    <VolumeX className="h-4 w-4 text-rose-400" />
+                  )}
+                  <span>{ui.sound}</span>
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    data-sound-on="true"
+                    onClick={() => onToggleSound(true)}
+                    className={`hud-chamfer-sm font-mono-num cursor-pointer px-2 py-0.5 text-[11px] font-bold transition ${
+                      soundEnabled
+                        ? 'bg-emerald-500 text-[#07150e]'
+                        : 'bg-[#121621] text-[#9aa3b2] hover:text-white'
+                    }`}
+                  >
+                    {ui.soundOn}
+                  </button>
+                  <button
+                    type="button"
+                    data-sound-off="true"
+                    onClick={() => onToggleSound(false)}
+                    className={`hud-chamfer-sm font-mono-num cursor-pointer px-2 py-0.5 text-[11px] font-bold transition ${
+                      !soundEnabled
+                        ? 'bg-rose-500 text-white'
+                        : 'bg-[#121621] text-[#9aa3b2] hover:text-white'
+                    }`}
+                  >
+                    {ui.soundOff}
+                  </button>
+                </div>
+              </div>
+
+              {/* Music Toggle */}
+              <div className="hud-chamfer-sm mb-2 flex items-center justify-between border border-[#f5ede0]/12 bg-[#202330] px-3 py-2 text-xs font-semibold text-[#f6f3ee]">
+                <span className="flex items-center gap-2">
+                  <Music className={`h-4 w-4 ${musicEnabled ? 'text-[#f5c249]' : 'text-[#6e7787]'}`} />
+                  <span>{ui.music}</span>
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    data-music-on="true"
+                    onClick={() => onToggleMusic(true)}
+                    className={`hud-chamfer-sm font-mono-num cursor-pointer px-2 py-0.5 text-[11px] font-bold transition ${
+                      musicEnabled
+                        ? 'bg-emerald-500 text-[#07150e]'
+                        : 'bg-[#121621] text-[#9aa3b2] hover:text-white'
+                    }`}
+                  >
+                    {ui.soundOn}
+                  </button>
+                  <button
+                    type="button"
+                    data-music-off="true"
+                    onClick={() => onToggleMusic(false)}
+                    className={`hud-chamfer-sm font-mono-num cursor-pointer px-2 py-0.5 text-[11px] font-bold transition ${
+                      !musicEnabled
+                        ? 'bg-rose-500 text-white'
+                        : 'bg-[#121621] text-[#9aa3b2] hover:text-white'
+                    }`}
+                  >
+                    {ui.soundOff}
+                  </button>
+                </div>
+              </div>
+
+              {/* Language Switcher: RU / EN */}
+              <div className="hud-chamfer-sm flex items-center justify-between border border-[#f5ede0]/12 bg-[#202330] px-3 py-2 text-xs font-semibold text-[#f6f3ee]">
                 <span className="flex items-center gap-2">
                   <Globe className="h-4 w-4 text-sky-400" />
                   <span>{ui.language}</span>
@@ -319,30 +413,6 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                   </button>
                 </div>
               </div>
-
-              {/* Sound Toggle */}
-              <button
-                type="button"
-                data-toggle-mute="true"
-                onClick={onToggleMute}
-                className="hud-chamfer-sm flex w-full cursor-pointer items-center justify-between border border-[#f5ede0]/12 bg-[#25222d] px-3 py-2 text-xs font-semibold text-[#f6f3ee] transition hover:border-white/25"
-              >
-                <span className="flex items-center gap-2">
-                  {save.muted ? (
-                    <VolumeX className="h-4 w-4 text-rose-400" />
-                  ) : (
-                    <Volume2 className="h-4 w-4 text-sky-400" />
-                  )}
-                  <span>{ui.sound}</span>
-                </span>
-                <span
-                  className={`font-mono-num text-[11px] font-bold ${
-                    save.muted ? 'text-rose-400' : 'text-emerald-400'
-                  }`}
-                >
-                  {save.muted ? ui.soundOff : ui.soundOn}
-                </span>
-              </button>
             </div>
           )}
         </div>
@@ -356,65 +426,167 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* STEP 2 OVERLAY: ALL 10 SCENIC TRACKS — 100% FREE                      */}
+      {/* STEP 2 OVERLAY: 30 MISSION TRACKS (3 OPEN, SEQUENTIAL UNLOCKS)        */}
       {/* ===================================================================== */}
       {step === 'maps' ? (
         <div className="hud-grid-bg pointer-events-auto fixed inset-0 z-20 flex flex-col justify-between bg-[#0e1017]/92 px-4 pt-16 pb-4 sm:px-6">
           <div className="mx-auto flex w-full max-w-[1380px] flex-1 flex-col justify-center">
-            <div className="mb-3 flex items-baseline justify-between border-b border-white/10 pb-2">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
               <div className="flex items-center gap-2.5">
                 <span className="h-4 w-1 bg-[#f05a28]" />
                 <h2 className="font-racing text-lg font-bold uppercase tracking-[0.09em] text-[#f6f3ee] sm:text-xl">
                   {ui.selectTrackTitle}
                 </h2>
+                <span className="hud-chamfer-sm font-mono-num border border-emerald-400/35 bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                  {ui.missionsProgress(completedMissionsCount, MAPS.length)}
+                </span>
               </div>
-              <span className="font-mono-num text-xs font-bold text-emerald-400">
-                {ui.allTracksFreeBadge}
-              </span>
+
+              <div
+                className="hud-chamfer-sm flex items-center gap-1.5 border border-sky-400/25 bg-[#0b1220]/95 p-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.55)]"
+                role="tablist"
+                aria-label="Chapters"
+              >
+                {([1, 2, 3] as const).map((ch, idx) => {
+                  const chMaps = MAPS.filter((m) => m.chapter === ch);
+                  const chDone = chMaps.filter((m) => Boolean(save.completedMissions?.[m.id])).length;
+                  const isActiveCh = activeChapter === ch;
+                  const nextUnlocked =
+                    idx < 2 &&
+                    MAPS.some(
+                      (m) => m.chapter === (ch + 1) && isMapUnlocked(save, m.id)
+                    );
+                  return (
+                    <React.Fragment key={ch}>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={isActiveCh}
+                        data-chapter-tab={ch}
+                        onClick={() => setActiveChapter(ch)}
+                        className={`hud-chamfer-sm font-racing flex cursor-pointer items-center gap-2 border px-4 py-1.5 text-xs font-bold uppercase tracking-[0.08em] transition duration-150 ${
+                          isActiveCh
+                            ? 'scale-[1.03] border-[#fde047] bg-gradient-to-r from-[#f05a28] via-[#fb923c] to-[#f05a28] text-white shadow-[0_0_20px_rgba(240,90,40,0.65)]'
+                            : 'border-sky-400/55 bg-gradient-to-b from-[#24385c] to-[#17233a] text-white shadow-[0_2px_12px_rgba(56,189,248,0.22),inset_0_1px_0_rgba(255,255,255,0.18)] hover:-translate-y-0.5 hover:border-sky-300 hover:from-[#2d4672] hover:to-[#1d2e4c] hover:shadow-[0_0_18px_rgba(56,189,248,0.42)] active:translate-y-0'
+                        }`}
+                      >
+                        <span>{ui.chapterLabel(ch)}</span>
+                        <span
+                          className={`font-mono-num rounded-xs border px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                            isActiveCh
+                              ? 'border-black/25 bg-black/30 text-[#fef08a]'
+                              : chDone === chMaps.length
+                              ? 'border-emerald-400/50 bg-emerald-500/25 text-emerald-200'
+                              : 'border-sky-300/45 bg-sky-500/22 text-sky-100'
+                          }`}
+                        >
+                          {chDone}/{chMaps.length}
+                        </span>
+                      </button>
+                      {idx < 2 ? (
+                        <span
+                          aria-hidden="true"
+                          data-chapter-arrow={`${ch}-${ch + 1}`}
+                          className={`flex items-center px-0.5 transition ${
+                            nextUnlocked
+                              ? 'text-[#fbbf24] drop-shadow-[0_0_8px_rgba(251,191,36,0.75)]'
+                              : 'text-sky-300/75'
+                          }`}
+                        >
+                          <ChevronRight className="h-4 w-4 stroke-[2.75]" />
+                        </span>
+                      ) : null}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-              {MAPS.map((map) => {
+              {chapterMaps.map((map) => {
                 const active = map.id === selectedMap.id;
-                const artSrc = MAP_CARD_ART[map.id];
+                const unlocked = isMapUnlocked(save, map.id);
+                const missionDone = Boolean(save.completedMissions?.[map.id]);
+                const artSrc = getMapCardArt(map);
                 const locMap = getLocalizedMap(map, lang);
+                const locMission = getLocalizedMission(map, lang);
                 return (
                   <button
                     key={map.id}
                     type="button"
                     data-map-card={map.id}
-                    data-map-owned="true"
+                    data-map-owned={unlocked ? 'true' : 'false'}
+                    data-map-done={missionDone ? 'true' : 'false'}
                     onClick={() => onSelectMap(map.id)}
                     className={`hud-chamfer group relative flex cursor-pointer flex-col overflow-hidden border text-left transition ${
-                      active
+                      !unlocked
+                        ? 'border-white/10 bg-[#12151e]/85 opacity-80 hover:border-amber-400/35'
+                        : active
                         ? 'border-[#f05a28] bg-[#1e2330] shadow-[0_0_20px_rgba(240,90,40,0.32)]'
+                        : missionDone
+                        ? 'border-emerald-400/40 bg-[#141c20]/95 hover:border-emerald-300/70'
                         : 'border-white/14 bg-[#151822]/95 hover:border-sky-400/50'
                     }`}
                   >
                     <div
                       className={`absolute inset-x-0 top-0 z-10 h-[2px] ${
-                        active ? 'bg-[#f05a28]' : 'bg-sky-400/35'
+                        !unlocked
+                          ? 'bg-white/10'
+                          : active
+                          ? 'bg-[#f05a28]'
+                          : missionDone
+                          ? 'bg-emerald-400'
+                          : 'bg-sky-400/35'
                       }`}
                     />
                     <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#15131a]">
                       <img
                         src={artSrc}
                         alt={locMap.name}
-                        className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                        className={`h-full w-full object-cover transition duration-300 ${
+                          unlocked
+                            ? 'group-hover:scale-105 contrast-[1.05] saturate-[1.08]'
+                            : 'grayscale-[0.55] brightness-[0.62]'
+                        }`}
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-[#1c1a23] via-transparent to-black/25" />
 
                       <span
                         className={`font-mono-num absolute top-1.5 left-1.5 rounded-xs border px-1.5 py-0.5 text-[10px] font-bold ${getDifficultyColorClass(
-                          map.index
+                          map.difficultyTier
                         )}`}
                       >
-                        {ui.levelShort} {map.index} · {locMap.difficultyLabel}
+                        {ui.levelShort}{map.index} · {locMap.difficultyLabel}
                       </span>
 
-                      <span className="font-mono-num absolute top-1.5 right-1.5 inline-flex items-center gap-1 rounded-xs bg-[#18161e]/90 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">
-                        {active ? <Check className="h-3 w-3" /> : ui.freeBadge}
+                      <span
+                        className={`font-mono-num absolute top-1.5 right-1.5 inline-flex items-center gap-1 rounded-xs px-1.5 py-0.5 text-[10px] font-bold ${
+                          !unlocked
+                            ? 'bg-black/80 text-amber-300'
+                            : missionDone
+                            ? 'bg-emerald-950/90 text-emerald-300'
+                            : 'bg-[#18161e]/90 text-sky-300'
+                        }`}
+                      >
+                        {!unlocked ? (
+                          <Lock className="h-3 w-3" />
+                        ) : missionDone ? (
+                          <>
+                            <Check className="h-3 w-3" />
+                            <span>{ui.missionDone}</span>
+                          </>
+                        ) : (
+                          ui.freeBadge
+                        )}
                       </span>
+
+                      {!unlocked && (
+                        <div className="absolute inset-0 flex items-center justify-center bg-black/30">
+                          <span className="hud-chamfer-sm border border-amber-400/50 bg-[#121015]/92 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-200">
+                            {ui.missionLockedTrack(map.index - 1)}
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-col gap-0.5 px-2.5 py-2">
@@ -422,9 +594,12 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                         <span className="font-racing truncate text-xs font-bold uppercase text-[#f6f3ee]">
                           {locMap.name}
                         </span>
-                        <span className="font-mono-num shrink-0 text-[10px] font-semibold text-[#a9a4b3]">
-                          {locMap.durationLabel}
+                        <span className="font-mono-num shrink-0 text-[10px] font-semibold text-[#fde047]">
+                          {ui.missionRewardShort(map.mission.bonusFlys)}
                         </span>
+                      </div>
+                      <div className="truncate text-[10px] font-semibold text-sky-200/90">
+                        {locMission.desc}
                       </div>
                       <div className="flex items-center justify-between text-[10px] text-[#a9a4b3]">
                         <span className="truncate">{locMap.regionTag}</span>
@@ -487,7 +662,10 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
             <button
               type="button"
               data-next-tuning="true"
-              onClick={() => setStep('tuning')}
+              onClick={() => {
+                if (!isOwned) onSelectPlane(save.selectedPlaneId);
+                setStep('tuning');
+              }}
               className="btn-chamfer font-racing flex cursor-pointer items-center gap-1.5 bg-[#f05a28] px-5 py-2 text-xs font-bold uppercase tracking-[0.08em] text-white shadow-[0_0_20px_rgba(240,90,40,0.35)] transition hover:bg-[#ff703d]"
             >
               <span>{ui.nextTuning}</span>
@@ -583,10 +761,8 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                               : 'text-white/40'
                           }
                         >
-                          {selectedPlane.salvoSize === 2
-                            ? `×2 (${stats.missileCarryCap} ${ui.pcsUnit})`
-                            : selectedPlane.salvoSize === 1
-                            ? `×1 (${stats.missileCarryCap} ${ui.pcsUnit})`
+                          {selectedPlane.hasMissiles
+                            ? `${stats.missileCarryCap} ${ui.pcsUnit} (×${selectedPlane.salvoSize})`
                             : ui.noMissiles}
                         </strong>
                       </span>
@@ -623,14 +799,21 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                       <button
                         type="button"
                         data-buy-plane="true"
-                        onClick={() => onBuyPlane(selectedPlane.id)}
-                        className="btn-chamfer font-racing flex cursor-pointer items-center gap-1.5 border border-[#fde047] bg-gradient-to-r from-[#f59e0b] via-[#fbbf24] to-[#fde047] px-5 py-2 text-xs font-bold uppercase tracking-[0.06em] text-[#1f1404] shadow-[0_0_20px_rgba(251,191,36,0.45)] transition hover:brightness-110"
+                        onClick={() => {
+                          onBuyPlane(selectedPlane.id);
+                          onSelectPlane(save.selectedPlaneId);
+                          setStep('maps');
+                        }}
+                        className="btn-chamfer font-racing flex cursor-pointer items-center gap-1.5 border border-sky-400/70 bg-sky-500/20 px-4 py-2 text-xs font-bold uppercase tracking-[0.06em] text-sky-100 shadow-[0_0_16px_rgba(56,189,248,0.28)] transition hover:bg-sky-500/30"
                       >
-                        <Lock className="h-3.5 w-3.5" />
+                        <Lock className="h-3.5 w-3.5 text-amber-300" />
                         <span>
-                          {ui.buyBtn} · {selectedPlane.priceFlys.toLocaleString(numLocale)}
+                          {ui.missionLockedPlaneBtn(
+                            completedMissionsCount,
+                            selectedPlane.unlockMissionsRequired ?? 0
+                          )}
                         </span>
-                        <FlysCoin size="xs" />
+                        <ChevronRight className="h-3.5 w-3.5" />
                       </button>
                     )}
                   </div>
@@ -639,44 +822,71 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                 {/* Row 2: All 10 Aircraft Visible Simultaneously on Screen */}
                 <div className="grid grid-cols-2 gap-1.5 py-1.5 sm:grid-cols-5 lg:grid-cols-10">
                   {PLANES.map((plane) => {
-                    const owned = save.ownedPlanes.includes(plane.id);
+                    const owned = isPlaneUnlockedByMissions(save, plane.id);
                     const active = plane.id === selectedPlane.id;
                     const art = PLANE_CARD_ART[plane.id];
                     const rarity = getPlaneCardRarityTheme(plane.index, active);
                     const locPlane = getLocalizedPlane(plane, lang);
+                    const reqMissions = plane.unlockMissionsRequired ?? 0;
 
+                    const glowWrapClass = [
+                      active ? 'plane-active-white' : '',
+                      plane.index === 10
+                        ? 'plane-glow-falcon'
+                        : plane.index === 9
+                        ? 'plane-glow-striker'
+                        : plane.index === 8
+                        ? 'plane-glow-mirage'
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ');
                     return (
-                      <button
-                        key={plane.id}
-                        type="button"
-                        data-plane-card={plane.id}
-                        data-plane-tier={plane.index}
-                        onClick={() => onSelectPlane(plane.id)}
-                        className={`hud-chamfer group relative flex min-w-0 cursor-pointer flex-col overflow-hidden border text-left transition duration-200 ${rarity.cardClass}`}
-                      >
-                        <div className={`absolute inset-x-0 top-0 z-10 h-[2.5px] ${rarity.topBarClass}`} />
+                      <div key={plane.id} className={`min-w-0 flex ${glowWrapClass}`}>
+                        <button
+                          type="button"
+                          data-plane-card={plane.id}
+                          data-plane-tier={plane.index}
+                          data-plane-owned={owned ? 'true' : 'false'}
+                          data-plane-active={active ? 'true' : 'false'}
+                          aria-pressed={active}
+                          onClick={() => onSelectPlane(plane.id)}
+                          className={`hud-chamfer group relative flex w-full min-w-0 cursor-pointer flex-col overflow-hidden border text-left transition duration-200 ${rarity.cardClass}`}
+                          data-gold-glow={
+                            plane.index === 8
+                              ? '1'
+                              : plane.index === 9
+                              ? '2'
+                              : plane.index === 10
+                              ? '3'
+                              : '0'
+                          }
+                        >
+                          <div className={`absolute inset-x-0 top-0 z-10 ${active ? 'h-[3px]' : 'h-[2px]'} ${rarity.topBarClass}`} />
 
-                        <div className="relative h-[54px] w-full overflow-hidden bg-[#eef2f6] xl:h-[62px]">
-                          <img
-                            src={art.src}
-                            alt={locPlane.name}
-                            className="h-full w-full object-cover object-center transition duration-300 group-hover:scale-105"
-                          />
+                          <div className="relative h-[54px] w-full overflow-hidden bg-[#eef2f6] xl:h-[62px]">
+                            <img
+                              src={art.src}
+                              alt={locPlane.name}
+                              className={`h-full w-full object-cover object-center transition duration-300 group-hover:scale-105 ${
+                                owned || plane.index >= 8
+                                  ? ''
+                                  : 'grayscale-[0.35] brightness-95'
+                              }`}
+                            />
                           <span
                             className={`font-mono-num absolute top-1 right-1 inline-flex items-center gap-0.5 rounded-xs px-1 py-0.5 text-[9px] font-bold ${
                               owned
                                 ? 'bg-[#18161e]/88 text-emerald-400'
-                                : plane.index >= 8
-                                ? 'bg-[#261b08]/92 text-[#fde047]'
-                                : 'bg-[#18161e]/88 text-[#fde047]'
+                                : 'bg-[#14161e]/92 text-amber-300'
                             }`}
                           >
                             {owned ? (
                               <Check className="inline h-2.5 w-2.5" />
                             ) : (
                               <>
-                                <span>{plane.priceFlys}</span>
-                                <FlysCoin size="xs" />
+                                <Lock className="h-2.5 w-2.5" />
+                                <span>{reqMissions}</span>
                               </>
                             )}
                           </span>
@@ -708,7 +918,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                                 }
                               >
                                 <Rocket className="h-2.5 w-2.5 xl:h-3 xl:w-3" />
-                                <span>×{plane.salvoSize}</span>
+                                <span>{plane.baseMissileCapacity}</span>
                               </span>
                             ) : (
                               <span
@@ -723,8 +933,9 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                               </span>
                             )}
                           </div>
-                        </div>
-                      </button>
+                          </div>
+                        </button>
+                      </div>
                     );
                   })}
                 </div>

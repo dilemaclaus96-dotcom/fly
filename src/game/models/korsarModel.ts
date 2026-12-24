@@ -4,6 +4,7 @@ import { PLANE_CARD_ART } from '../airAssets';
 import {
   blendReferencePhotoDetail,
   createCanopyGlassMaterial,
+  createSculptedPilot,
   createSculptedPropBladeGeometry,
   drawUsStarAndBar,
   FuselageStation,
@@ -270,12 +271,9 @@ export function buildKorsarRig(isSoftwareGl: boolean): AircraftRig {
     if (bz === -0.88) bow.rotation.x = -0.32;
     canopyGroup.add(bow);
   }
-  const pilotHead = new THREE.Mesh(
-    new THREE.SphereGeometry(0.105, 10, 8),
-    new THREE.MeshStandardMaterial({ color: 0x423326, roughness: 0.78 })
-  );
-  pilotHead.position.set(0, 0.66, -0.45);
-  canopyGroup.add(pilotHead);
+  const pilot = createSculptedPilot({ style: 'vintage_bearded', scale: 1.05, seatColor: 0x2c3324 });
+  pilot.position.set(0, 0.50, -0.42);
+  canopyGroup.add(pilot);
   root.add(canopyGroup);
 
   const { cockpitFrame, cockpitAnchor } = makeDefaultCockpitFrame(0x3a402e);
@@ -329,10 +327,18 @@ export function buildKorsarRig(isSoftwareGl: boolean): AircraftRig {
     boom.position.set(bx, 0, 0);
     root.add(boom);
 
-    // Chin intake scoop under nose of each boom
-    const chin = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.24), darkMetalMat);
-    chin.position.set(bx, -0.34, -2.28);
-    root.add(chin);
+    // Smooth rounded aerodynamic chin intake cowling under nose of each boom
+    const chinCowl = new THREE.Mesh(new THREE.CapsuleGeometry(0.175, 0.48, 8, 16), oliveSolidMat);
+    chinCowl.rotation.x = Math.PI / 2;
+    chinCowl.scale.set(1.18, 1.0, 0.74);
+    chinCowl.position.set(bx, -0.34, -2.06);
+    root.add(chinCowl);
+
+    const chinThroat = new THREE.Mesh(new THREE.CircleGeometry(0.135, 16), darkMetalMat);
+    chinThroat.scale.set(1.22, 0.72, 1.0);
+    chinThroat.rotation.y = Math.PI;
+    chinThroat.position.set(bx, -0.34, -2.47);
+    root.add(chinThroat);
 
     // Side cooling radiator pods aft of wing on each boom (iconic P-38 silhouette!)
     for (const rSide of [-1, 1]) {
@@ -341,6 +347,24 @@ export function buildKorsarRig(isSoftwareGl: boolean): AircraftRig {
       pod.position.set(bx + rSide * 0.36, 0.02, 1.35);
       root.add(pod);
     }
+
+    // Iconic P-38 boom top turbosupercharger exhaust shroud + dorsal aerial wire to each fin
+    const turboShroud = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.62, 12), darkMetalMat);
+    turboShroud.rotation.x = Math.PI / 2;
+    turboShroud.scale.set(1.0, 0.55, 1.0);
+    turboShroud.position.set(bx, 0.38, 0.88);
+    root.add(turboShroud);
+
+    const mastTip = new THREE.Vector3(0, 0.94, 0.32);
+    const finTip = new THREE.Vector3(bx, 1.36, 3.28);
+    const wireV = finTip.clone().sub(mastTip);
+    const boomWire = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.004, 0.004, wireV.length(), 4),
+      darkMetalMat
+    );
+    boomWire.position.copy(mastTip).add(finTip).multiplyScalar(0.5);
+    boomWire.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), wireV.normalize());
+    root.add(boomWire);
 
     // Yellow-Tipped Vertical Tail Fin on each boom
     const vFin = new THREE.Mesh(finGeo, tailMat);
@@ -376,6 +400,23 @@ export function buildKorsarRig(isSoftwareGl: boolean): AircraftRig {
     propellers.push(propHub);
   }
 
+  // Pod dorsal radio mast + beacon & port wing pitot probe
+  const podMast = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.024, 0.52, 8), oliveSolidMat);
+  podMast.position.set(0, 0.68, 0.30);
+  podMast.rotation.x = 0.16;
+  root.add(podMast);
+  const podBeacon = new THREE.Mesh(
+    new THREE.SphereGeometry(0.04, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xff3b30 })
+  );
+  podBeacon.position.set(0, 0.44, 0.62);
+  root.add(podBeacon);
+
+  const p38Pitot = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.016, 0.62, 6), darkMetalMat);
+  p38Pitot.rotation.x = Math.PI / 2;
+  p38Pitot.position.set(-3.35, 0.16, -1.24);
+  root.add(p38Pitot);
+
   // 3. Long Straight-Tapered High-Aspect P-38 Main Wings + Cross-Boom Tailplane
   const rightWingGeo = loftAirfoilWing({
     spanStart: 0.46,
@@ -396,6 +437,14 @@ export function buildKorsarRig(isSoftwareGl: boolean): AircraftRig {
   const leftWing = new THREE.Mesh(mirrorGeometryX(rightWingGeo), wingMat);
   leftWing.position.set(0, 0.04, 0);
   root.add(rightWing, leftWing);
+
+  // Fowler flap track fairings beneath P-38 main wing
+  for (const fx of [-3.2, -1.1, 1.1, 3.2]) {
+    const fTrack = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.48, 4, 8), oliveSolidMat);
+    fTrack.rotation.x = Math.PI / 2;
+    fTrack.position.set(fx, -0.02 + (Math.abs(fx) / 5.1) * 0.26, 0.44);
+    root.add(fTrack);
+  }
 
   // Horizontal stabilizer spanning cleanly between both booms
   const crossTailGeo = loftAirfoilWing({

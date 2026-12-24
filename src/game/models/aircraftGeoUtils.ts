@@ -59,9 +59,41 @@ export function loftFuselage(
       const b = (s + 1) * ringVerts + r;
       const c = (s + 1) * ringVerts + (r + 1);
       const d = s * ringVerts + (r + 1);
-      indices.push(a, d, b);
-      indices.push(b, d, c);
+      // Outward CCW winding: (b - a) x (d - a) = (+Z) x (+X) = +Y at top (theta=0)
+      indices.push(a, b, d);
+      indices.push(b, c, d);
     }
+  }
+
+  // Close nose (front, -Z) and tail (rear, +Z) bulkheads with separate cap vertices
+  // so no open holes exist and sharp bulkhead edges keep clean normals.
+  const appendCap = (stationIdx: number, facingPositiveZ: boolean) => {
+    const st = stations[stationIdx];
+    if (Math.max(st.rx, st.ryTop, st.ryBot) <= 0.001) return;
+    const centerIdx = positions.length / 3;
+    positions.push(0, st.cy, st.z);
+    uvs.push(st.u, 0.5);
+
+    const rimStart = positions.length / 3;
+    const srcRingOffset = stationIdx * ringVerts;
+    for (let r = 0; r <= radSegs; r++) {
+      const srcIdx = (srcRingOffset + r) * 3;
+      const srcUv = (srcRingOffset + r) * 2;
+      positions.push(positions[srcIdx], positions[srcIdx + 1], positions[srcIdx + 2]);
+      uvs.push(uvs[srcUv], uvs[srcUv + 1]);
+    }
+    for (let r = 0; r < radSegs; r++) {
+      if (facingPositiveZ) {
+        indices.push(centerIdx, rimStart + r + 1, rimStart + r);
+      } else {
+        indices.push(centerIdx, rimStart + r, rimStart + r + 1);
+      }
+    }
+  };
+
+  if (stations.length >= 2) {
+    appendCap(0, false);
+    appendCap(stations.length - 1, true);
   }
 
   const geo = new THREE.BufferGeometry();
@@ -228,6 +260,45 @@ export function loftAirfoilWing(opts: WingLoftOptions): THREE.BufferGeometry {
     }
   }
 
+  // Close root (-X) and tip (+X) airfoil sections with separate cap vertices
+  const appendWingCap = (stationIdx: number, facingPositiveX: boolean) => {
+    const srcOffset = stationIdx * profLen;
+    let sumX = 0;
+    let sumY = 0;
+    let sumZ = 0;
+    let sumU = 0;
+    let sumV = 0;
+    const uniqueCount = Math.max(1, profLen - 1);
+    for (let p = 0; p < uniqueCount; p++) {
+      sumX += positions[(srcOffset + p) * 3];
+      sumY += positions[(srcOffset + p) * 3 + 1];
+      sumZ += positions[(srcOffset + p) * 3 + 2];
+      sumU += uvs[(srcOffset + p) * 2];
+      sumV += uvs[(srcOffset + p) * 2 + 1];
+    }
+    const centerIdx = positions.length / 3;
+    positions.push(sumX / uniqueCount, sumY / uniqueCount, sumZ / uniqueCount);
+    uvs.push(sumU / uniqueCount, sumV / uniqueCount);
+
+    const rimStart = positions.length / 3;
+    for (let p = 0; p < profLen; p++) {
+      const si = (srcOffset + p) * 3;
+      const su = (srcOffset + p) * 2;
+      positions.push(positions[si], positions[si + 1], positions[si + 2]);
+      uvs.push(uvs[su], uvs[su + 1]);
+    }
+    for (let p = 0; p < profLen - 1; p++) {
+      if (facingPositiveX) {
+        indices.push(centerIdx, rimStart + p, rimStart + p + 1);
+      } else {
+        indices.push(centerIdx, rimStart + p + 1, rimStart + p);
+      }
+    }
+  };
+
+  appendWingCap(0, false);
+  appendWingCap(spanStations, true);
+
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
@@ -255,6 +326,203 @@ export function mirrorGeometryX(src: THREE.BufferGeometry): THREE.BufferGeometry
   }
   geo.computeVertexNormals();
   return geo;
+}
+
+export interface AngledIntakeOptions {
+  /** Inner fuselage-hug X coordinate (right side, > 0) */
+  innerX: number;
+  /** Outer cheek width from innerX */
+  width: number;
+  /** Vertical half-height at mouth */
+  halfHeight: number;
+  /** Center Y coordinate */
+  centerY: number;
+  /** Leading top-inner lip Z coordinate (most forward, negative) */
+  frontZ: number;
+  /** Rear blend Z coordinate (positive) */
+  rearZ: number;
+  /** How far back the bottom lip rakes relative to top lip (>0 creates sharp overhanging wedge!) */
+  bottomRakeZ: number;
+  /** How far back the outer lip sweeps relative to inner lip (>0 creates razor-sharp angled outer edge!) */
+  outerSweepZ: number;
+  /** Inward cant of upper cheek edge (positive tapers top narrower than mid, negative flares top wider) */
+  topCantX?: number;
+  /** Inward cant of lower cheek edge */
+  botCantX?: number;
+}
+
+/**
+ * Sculpts a razor-sharp, swept, forward-raked supersonic fighter engine intake (right side +X)
+ * with chamfered stealth/supersonic chines, an aggressive angled overhang lip, a recessed dark
+ * raked turbine mouth, and an internal shock-splitter ramp. Mirror cleanly with mirrorGeometryX.
+ */
+export function createAngledSupersonicIntake(opts: AngledIntakeOptions): {
+  shellGeo: THREE.BufferGeometry;
+  throatGeo: THREE.BufferGeometry;
+  rampGeo: THREE.BufferGeometry;
+} {
+  const {
+    innerX,
+    width,
+    halfHeight,
+    centerY,
+    frontZ,
+    rearZ,
+    bottomRakeZ,
+    outerSweepZ,
+    topCantX = 0.08,
+    botCantX = 0.14,
+  } = opts;
+
+  // 8-point chamfered trapezoidal cross-section (clockwise in XY: Top -> Outer -> Bottom -> Inner)
+  // Each point defines (uX in 0..1 across width, uY in -1..1 across height, frontZOffset)
+  interface RingPt {
+    rx: number; // local X relative to innerX
+    ry: number; // local Y relative to centerY
+    dzFront: number; // extra +Z rake at the sharp leading mouth
+  }
+
+  const chW = width * 0.16;
+  const chH = halfHeight * 0.24;
+  const baseProfile: RingPt[] = [
+    // 0: Top-inner corner (sharpest forward splitter point!)
+    { rx: 0, ry: halfHeight, dzFront: 0 },
+    // 1: Top-outer chamfer start
+    { rx: width - topCantX - chW, ry: halfHeight, dzFront: outerSweepZ * 0.72 },
+    // 2: Outer-upper chine
+    { rx: width, ry: halfHeight - chH, dzFront: outerSweepZ },
+    // 3: Outer-lower chine (swept back by both outerSweepZ and bottomRakeZ!)
+    { rx: width - botCantX * 0.45, ry: -halfHeight + chH, dzFront: outerSweepZ + bottomRakeZ * 0.78 },
+    // 4: Bottom-outer chamfer
+    { rx: width - botCantX - chW, ry: -halfHeight, dzFront: outerSweepZ * 0.65 + bottomRakeZ },
+    // 5: Bottom-inner corner (raked back sharply for supersonic shock overhang!)
+    { rx: 0, ry: -halfHeight, dzFront: bottomRakeZ },
+    // 6: Inner-lower fuselage blend
+    { rx: -0.08, ry: -halfHeight * 0.55, dzFront: bottomRakeZ * 0.68 },
+    // 7: Inner-upper fuselage blend
+    { rx: -0.08, ry: halfHeight * 0.55, dzFront: bottomRakeZ * 0.15 },
+  ];
+
+  // Longitudinal stations from razor-thin leading lip (s=0) -> sleek flared trunk -> tapered rear fairing (s=4)
+  const stationSpecs = [
+    { fracZ: 0.0, scaleW: 0.94, scaleH: 0.96, rakeWeight: 1.0, insetY: 0.03 },
+    { fracZ: 0.09, scaleW: 1.03, scaleH: 1.02, rakeWeight: 0.78, insetY: 0.0 },
+    { fracZ: 0.36, scaleW: 1.04, scaleH: 1.0, rakeWeight: 0.35, insetY: 0.0 },
+    { fracZ: 0.76, scaleW: 0.88, scaleH: 0.84, rakeWeight: 0.08, insetY: -0.02 },
+    { fracZ: 1.0, scaleW: 0.58, scaleH: 0.56, rakeWeight: 0.0, insetY: -0.04 },
+  ];
+
+  const ringLen = baseProfile.length;
+  const ringVerts = ringLen + 1;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let s = 0; s < stationSpecs.length; s++) {
+    const st = stationSpecs[s];
+    const baseZ = THREE.MathUtils.lerp(frontZ, rearZ, st.fracZ);
+    for (let r = 0; r <= ringLen; r++) {
+      const pt = baseProfile[r % ringLen];
+      const x = innerX + pt.rx * st.scaleW;
+      const y = centerY + st.insetY + pt.ry * st.scaleH;
+      const z = baseZ + pt.dzFront * st.rakeWeight;
+      positions.push(x, y, z);
+      uvs.push(st.fracZ, r / ringLen);
+    }
+  }
+
+  // Outward CCW winding: (a, b, d) and (b, c, d) yields (b-a) x (d-a) pointing strictly outward
+  for (let s = 0; s < stationSpecs.length - 1; s++) {
+    for (let r = 0; r < ringLen; r++) {
+      const a = s * ringVerts + r;
+      const b = (s + 1) * ringVerts + r;
+      const c = (s + 1) * ringVerts + (r + 1);
+      const d = s * ringVerts + (r + 1);
+      indices.push(a, b, d);
+      indices.push(b, c, d);
+    }
+  }
+
+  // Close rear cap cleanly so no open backface shows from behind
+  const rearCenterIdx = positions.length / 3;
+  positions.push(innerX + width * 0.28, centerY - 0.04, rearZ);
+  uvs.push(1, 0.5);
+  const lastRowStart = (stationSpecs.length - 1) * ringVerts;
+  for (let r = 0; r < ringLen; r++) {
+    indices.push(rearCenterIdx, lastRowStart + r + 1, lastRowStart + r);
+  }
+
+  // Subtle sharp inner intake bezel wall (connects razor mouth lip inward to dark recessed throat)
+  const lipInwardStart = positions.length / 3;
+  const throatDepth = 0.24;
+  for (let r = 0; r <= ringLen; r++) {
+    const pt = baseProfile[r % ringLen];
+    const insetScale = 0.84;
+    const x = innerX + 0.05 + pt.rx * insetScale;
+    const y = centerY + pt.ry * insetScale;
+    const z = frontZ + throatDepth + pt.dzFront * 0.94;
+    positions.push(x, y, z);
+    uvs.push(0.02, r / ringLen);
+  }
+  for (let r = 0; r < ringLen; r++) {
+    const a = r; // s=0 razor lip
+    const b = lipInwardStart + r;
+    const c = lipInwardStart + r + 1;
+    const d = r + 1;
+    // Flip winding because this bezel faces inward/forward
+    indices.push(a, d, b);
+    indices.push(b, d, c);
+  }
+
+  const shellGeo = new THREE.BufferGeometry();
+  shellGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  shellGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  shellGeo.setIndex(indices);
+  shellGeo.computeVertexNormals();
+
+  // Dark recessed throat face tilted at the exact supersonic rake & sweep angle (facing -Z forward!)
+  const tPos: number[] = [];
+  const tIdx: number[] = [];
+  const throatCenter = [
+    innerX + width * 0.44,
+    centerY,
+    frontZ + throatDepth + (bottomRakeZ + outerSweepZ) * 0.45,
+  ];
+  tPos.push(throatCenter[0], throatCenter[1], throatCenter[2]);
+  for (let r = 0; r < ringLen; r++) {
+    const pt = baseProfile[r];
+    tPos.push(
+      innerX + 0.04 + pt.rx * 0.85,
+      centerY + pt.ry * 0.85,
+      frontZ + throatDepth + pt.dzFront * 0.94
+    );
+  }
+  for (let r = 0; r < ringLen; r++) {
+    const cur = 1 + r;
+    const next = 1 + ((r + 1) % ringLen);
+    // Facing -Z (forward)
+    tIdx.push(0, cur, next);
+  }
+  const throatGeo = new THREE.BufferGeometry();
+  throatGeo.setAttribute('position', new THREE.Float32BufferAttribute(tPos, 3));
+  throatGeo.setIndex(tIdx);
+  throatGeo.computeVertexNormals();
+
+  // Sharp internal supersonic shock-splitter wedge tucked under the jutting upper lip!
+  const rPositions = new Float32Array([
+    // Top leading razor edge (matches upper intake lip)
+    innerX + 0.04, centerY + halfHeight * 0.92, frontZ + 0.04,
+    innerX + (width - topCantX - chW) * 0.92, centerY + halfHeight * 0.92, frontZ + outerSweepZ * 0.72 + 0.04,
+    // Slanted rear throat edge dropping down at ~26 deg inside the duct
+    innerX + (width - topCantX - chW) * 0.88, centerY + halfHeight * 0.34, frontZ + outerSweepZ * 0.72 + 0.56,
+    innerX + 0.04, centerY + halfHeight * 0.34, frontZ + 0.56,
+  ]);
+  const rampGeo = new THREE.BufferGeometry();
+  rampGeo.setAttribute('position', new THREE.BufferAttribute(rPositions, 3));
+  rampGeo.setIndex([0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]);
+  rampGeo.computeVertexNormals();
+
+  return { shellGeo, throatGeo, rampGeo };
 }
 
 /**
@@ -300,10 +568,36 @@ export function createSculptedPropBladeGeometry(lengthScale = 1.0): THREE.Buffer
       const b = (s + 1) * row + r;
       const c = (s + 1) * row + (r + 1);
       const d = s * row + (r + 1);
-      indices.push(a, d, b);
-      indices.push(b, d, c);
+      // Outward CCW winding: (b - a) x (d - a) = (+Y) x (+Z) = +X at a=0
+      indices.push(a, b, d);
+      indices.push(b, c, d);
     }
   }
+
+  // Close blade root (-Y) and tip (+Y) caps
+  const appendBladeCap = (stationIdx: number, facingPositiveY: boolean) => {
+    const st = stations[stationIdx];
+    const centerIdx = positions.length / 3;
+    positions.push(0, st.y * lengthScale, 0);
+    uvs.push(0.5, stationIdx / (stations.length - 1));
+    const rimStart = positions.length / 3;
+    const srcOffset = stationIdx * row;
+    for (let r = 0; r <= ringSegs; r++) {
+      const si = (srcOffset + r) * 3;
+      const su = (srcOffset + r) * 2;
+      positions.push(positions[si], positions[si + 1], positions[si + 2]);
+      uvs.push(uvs[su], uvs[su + 1]);
+    }
+    for (let r = 0; r < ringSegs; r++) {
+      if (facingPositiveY) {
+        indices.push(centerIdx, rimStart + r + 1, rimStart + r);
+      } else {
+        indices.push(centerIdx, rimStart + r, rimStart + r + 1);
+      }
+    }
+  };
+  appendBladeCap(0, false);
+  appendBladeCap(stations.length - 1, true);
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -342,52 +636,330 @@ export function createCanopyGlassMaterial(
   });
 }
 
-export function createTacticalMissile(finHex = 0x334155): THREE.Group {
+export interface PlaneMissileStyleSpec {
+  bodyHex: number;
+  noseHex: number;
+  bandHex: number;
+  band2Hex: number;
+  finHex: number;
+  finTrimHex?: number;
+  metalness: number;
+  roughness: number;
+  radialSegs: number;
+  radius: number;
+  length: number;
+  noseLen: number;
+  xCruciform: boolean;
+  stealthChined?: boolean;
+  goldGlowTip?: boolean;
+}
+
+const PLANE_MISSILE_STYLES: Record<string, PlaneMissileStyleSpec> = {
+  // Falcon Gold (X-99 GOLD): Powerful, angular obsidian-black & burnished-gold stealth hyper-dart
+  sokol_x_gold: {
+    bodyHex: 0x161923,
+    noseHex: 0xe5c07b,
+    bandHex: 0xf5c249,
+    band2Hex: 0xd4a64a,
+    finHex: 0x11151e,
+    finTrimHex: 0xe5c07b,
+    metalness: 0.86,
+    roughness: 0.24,
+    radialSegs: 6,
+    radius: 0.088,
+    length: 2.08,
+    noseLen: 0.48,
+    xCruciform: true,
+    stealthChined: true,
+    goldGlowTip: true,
+  },
+  // Striker (YF-23X): Faceted gunmetal-titanium stealth interceptor dart with brass collars
+  thunder_s: {
+    bodyHex: 0x2d343f,
+    noseHex: 0x161a22,
+    bandHex: 0xc89b42,
+    band2Hex: 0x475569,
+    finHex: 0x1f252e,
+    finTrimHex: 0xc89b42,
+    metalness: 0.8,
+    roughness: 0.3,
+    radialSegs: 6,
+    radius: 0.084,
+    length: 2.02,
+    noseLen: 0.45,
+    xCruciform: true,
+    stealthChined: true,
+  },
+  // Mirage (M-2000V): Sleek white-silver supersonic needle with cobalt-blue aero delta fins
+  mirage_v: {
+    bodyHex: 0xdce4ee,
+    noseHex: 0x17202b,
+    bandHex: 0x2563eb,
+    band2Hex: 0x93c5fd,
+    finHex: 0x2563eb,
+    finTrimHex: 0xe2e8f0,
+    metalness: 0.48,
+    roughness: 0.26,
+    radialSegs: 12,
+    radius: 0.068,
+    length: 1.98,
+    noseLen: 0.44,
+    xCruciform: false,
+  },
+  // Phantom (F-22X): Low-observable matte stealth gray fuselage + brushed amber-gold seeker collar
+  phantom_x: {
+    bodyHex: 0x5c6572,
+    noseHex: 0x2c333d,
+    bandHex: 0xd4a64a,
+    band2Hex: 0x3b424d,
+    finHex: 0x282e38,
+    finTrimHex: 0xd4a64a,
+    metalness: 0.65,
+    roughness: 0.36,
+    radialSegs: 8,
+    radius: 0.074,
+    length: 1.92,
+    noseLen: 0.42,
+    xCruciform: true,
+    stealthChined: true,
+  },
+  // Buran (F-15EX): Preserved crisp light-silver tactical air-to-air missile with red fins
+  buran_9: {
+    bodyHex: 0xe2e8f0,
+    noseHex: 0xcbd5e1,
+    bandHex: 0xeab308,
+    band2Hex: 0xdc2626,
+    finHex: 0xdc2626,
+    metalness: 0.38,
+    roughness: 0.34,
+    radialSegs: 10,
+    radius: 0.07,
+    length: 1.88,
+    noseLen: 0.38,
+    xCruciform: false,
+  },
+  // Valkyrie (SU-47): Arctic ice-steel interceptor missile with deep navy fins & crimson band
+  valkyrie_gt: {
+    bodyHex: 0x9bb2c7,
+    noseHex: 0xe2e8f0,
+    bandHex: 0xc81e1e,
+    band2Hex: 0x335370,
+    finHex: 0x314d68,
+    finTrimHex: 0x9bb2c7,
+    metalness: 0.56,
+    roughness: 0.3,
+    radialSegs: 10,
+    radius: 0.072,
+    length: 1.92,
+    noseLen: 0.4,
+    xCruciform: true,
+  },
+  // Hawk (MIG-31): Heavy long-range Mach-6 titanium missile with black radome & crimson chevron ring
+  yastreb_m: {
+    bodyHex: 0xb2bcc7,
+    noseHex: 0x1a2029,
+    bandHex: 0xdc2626,
+    band2Hex: 0x262b33,
+    finHex: 0x262b33,
+    finTrimHex: 0xdc2626,
+    metalness: 0.52,
+    roughness: 0.32,
+    radialSegs: 10,
+    radius: 0.084,
+    length: 2.04,
+    noseLen: 0.44,
+    xCruciform: false,
+  },
+  // Typhoon (SU-35S): Crisp sky-slate Flanker missile with Flanker-blue collar & red seeker ring
+  typhoon_s: {
+    bodyHex: 0xdbe7f2,
+    noseHex: 0xf8fafc,
+    bandHex: 0x3b82f6,
+    band2Hex: 0xdc2626,
+    finHex: 0x334155,
+    finTrimHex: 0x3b82f6,
+    metalness: 0.42,
+    roughness: 0.32,
+    radialSegs: 10,
+    radius: 0.072,
+    length: 1.88,
+    noseLen: 0.38,
+    xCruciform: false,
+  },
+};
+
+function createSweptDeltaFinGeo(chordFront: number, chordRear: number, span: number, thick: number): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0);
+  shape.lineTo(chordFront, 0);
+  shape.lineTo(chordFront - chordRear * 0.22, span);
+  shape.lineTo(chordFront * 0.52, span);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: thick,
+    bevelEnabled: false,
+  });
+  geo.center();
+  return geo;
+}
+
+export function createPlaneMatchedMissile(planeId?: string, scale = 1.0): THREE.Group {
+  const spec: PlaneMissileStyleSpec =
+    (planeId && PLANE_MISSILE_STYLES[planeId]) || PLANE_MISSILE_STYLES.buran_9;
+
   const g = new THREE.Group();
   const bodyMat = new THREE.MeshStandardMaterial({
-    color: 0xe2e8f0,
-    metalness: 0.35,
-    roughness: 0.36,
+    color: spec.bodyHex,
+    metalness: spec.metalness,
+    roughness: spec.roughness,
   });
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 1.85, 10), bodyMat);
+
+  const body = new THREE.Mesh(
+    new THREE.CylinderGeometry(spec.radius, spec.radius * 0.96, spec.length, spec.radialSegs),
+    bodyMat
+  );
   body.rotation.x = Math.PI / 2;
+  if (spec.stealthChined) {
+    body.scale.set(1.14, 1.0, 0.88);
+  }
   g.add(body);
 
+  // Nose radome / faceted warhead cone
+  const noseMat = new THREE.MeshStandardMaterial({
+    color: spec.noseHex,
+    metalness: Math.min(0.92, spec.metalness + 0.08),
+    roughness: Math.max(0.16, spec.roughness - 0.08),
+  });
   const nose = new THREE.Mesh(
-    new THREE.ConeGeometry(0.068, 0.36, 10),
-    new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.4, roughness: 0.3 })
+    new THREE.ConeGeometry(spec.radius, spec.noseLen, spec.radialSegs),
+    noseMat
   );
   nose.rotation.x = -Math.PI / 2;
-  nose.position.z = -1.1;
+  if (spec.stealthChined) {
+    nose.scale.set(1.14, 1.0, 0.88);
+  }
+  nose.position.z = -(spec.length * 0.5 + spec.noseLen * 0.5);
   g.add(nose);
 
-  const warheadBand = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.071, 0.071, 0.12, 10),
-    new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.3, roughness: 0.4 })
-  );
-  warheadBand.rotation.x = Math.PI / 2;
-  warheadBand.position.z = -0.62;
-  g.add(warheadBand);
+  // Optional glowing seeker dome tip on stealth hyper-missiles (e.g. Falcon Gold)
+  if (spec.goldGlowTip) {
+    const tip = new THREE.Mesh(
+      new THREE.OctahedronGeometry(spec.radius * 0.34, 0),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    tip.position.z = -(spec.length * 0.5 + spec.noseLen + 0.02);
+    g.add(tip);
+  }
 
-  const redBand = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.071, 0.071, 0.08, 10),
-    new THREE.MeshStandardMaterial({ color: 0xdc2626, metalness: 0.2, roughness: 0.4 })
-  );
-  redBand.rotation.x = Math.PI / 2;
-  redBand.position.z = -0.22;
-  g.add(redBand);
+  // Dual tactical warhead / motor collars
+  const bandMat = new THREE.MeshStandardMaterial({
+    color: spec.bandHex,
+    metalness: 0.72,
+    roughness: 0.24,
+  });
+  const band2Mat = new THREE.MeshStandardMaterial({
+    color: spec.band2Hex,
+    metalness: 0.6,
+    roughness: 0.3,
+  });
 
-  const finMat = new THREE.MeshStandardMaterial({ color: finHex, metalness: 0.5, roughness: 0.38 });
-  const rearH = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.018, 0.26), finMat);
-  rearH.position.z = 0.72;
-  const rearV = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.36, 0.26), finMat);
-  rearV.position.z = 0.72;
-  const midH = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.016, 0.18), finMat);
-  midH.position.z = -0.58;
-  const midV = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.24, 0.18), finMat);
-  midV.position.z = -0.58;
-  g.add(rearH, rearV, midH, midV);
+  const band1 = new THREE.Mesh(
+    new THREE.CylinderGeometry(spec.radius * 1.045, spec.radius * 1.045, 0.13, spec.radialSegs),
+    bandMat
+  );
+  band1.rotation.x = Math.PI / 2;
+  band1.position.z = -spec.length * 0.34;
+  if (spec.stealthChined) band1.scale.set(1.14, 1.0, 0.88);
+  g.add(band1);
+
+  const band2 = new THREE.Mesh(
+    new THREE.CylinderGeometry(spec.radius * 1.04, spec.radius * 1.04, 0.09, spec.radialSegs),
+    band2Mat
+  );
+  band2.rotation.x = Math.PI / 2;
+  band2.position.z = -spec.length * 0.12;
+  if (spec.stealthChined) band2.scale.set(1.14, 1.0, 0.88);
+  g.add(band2);
+
+  // Sculpted swept delta rear & forward aero fins
+  const finMat = new THREE.MeshStandardMaterial({
+    color: spec.finHex,
+    metalness: 0.72,
+    roughness: 0.28,
+  });
+  const trimMat = spec.finTrimHex
+    ? new THREE.MeshStandardMaterial({
+        color: spec.finTrimHex,
+        metalness: 0.82,
+        roughness: 0.22,
+      })
+    : finMat;
+
+  const finCluster = new THREE.Group();
+  const rearFinGeo = createSweptDeltaFinGeo(0.32, 0.16, 0.17, 0.016);
+  const foreFinGeo = createSweptDeltaFinGeo(0.2, 0.1, 0.11, 0.014);
+
+  for (let i = 0; i < 4; i++) {
+    const angle = (i * Math.PI) / 2;
+    const arm = new THREE.Group();
+    arm.rotation.z = angle;
+
+    const rFin = new THREE.Mesh(rearFinGeo, finMat);
+    rFin.rotation.y = Math.PI / 2;
+    rFin.position.set(0, spec.radius * 0.92 + 0.08, spec.length * 0.38);
+    arm.add(rFin);
+
+    if (spec.finTrimHex) {
+      const tipStrip = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.025, 0.16), trimMat);
+      tipStrip.position.set(0, spec.radius * 0.92 + 0.165, spec.length * 0.4);
+      arm.add(tipStrip);
+    }
+
+    const fFin = new THREE.Mesh(foreFinGeo, trimMat);
+    fFin.rotation.y = Math.PI / 2;
+    fFin.position.set(0, spec.radius * 0.92 + 0.048, -spec.length * 0.28);
+    arm.add(fFin);
+
+    finCluster.add(arm);
+  }
+  if (spec.xCruciform) {
+    finCluster.rotation.z = Math.PI / 4;
+  }
+  g.add(finCluster);
+
+  // Recessed metallic rocket motor nozzle at rear
+  const nozzleRing = new THREE.Mesh(
+    new THREE.CylinderGeometry(spec.radius * 0.72, spec.radius * 0.92, 0.12, spec.radialSegs),
+    new THREE.MeshStandardMaterial({ color: 0x222731, metalness: 0.85, roughness: 0.3 })
+  );
+  nozzleRing.rotation.x = Math.PI / 2;
+  nozzleRing.position.z = spec.length * 0.5 + 0.05;
+  g.add(nozzleRing);
+
+  const nozzleCore = new THREE.Mesh(
+    new THREE.CircleGeometry(spec.radius * 0.58, 10),
+    new THREE.MeshBasicMaterial({
+      color: spec.goldGlowTip ? 0xfbbf24 : 0xf97316,
+      side: THREE.DoubleSide,
+    })
+  );
+  nozzleCore.position.z = spec.length * 0.5 + 0.112;
+  g.add(nozzleCore);
+
+  if (scale !== 1.0) {
+    g.scale.setScalar(scale);
+  }
   return g;
+}
+
+export function createTacticalMissile(finHex = 0x334155): THREE.Group {
+  if (finHex === 0xd4b26a) {
+    return createPlaneMatchedMissile('sokol_x_gold');
+  }
+  if (finHex === 0xdc2626) {
+    return createPlaneMatchedMissile('buran_9');
+  }
+  return createPlaneMatchedMissile('typhoon_s');
 }
 
 export function createJetExhaustNozzle(
@@ -413,20 +985,43 @@ export function createJetExhaustNozzle(
   });
 
   if (flatStealth) {
-    const housing = new THREE.Mesh(
-      new THREE.BoxGeometry(radius * 2.1, radius * 0.92, 0.76),
-      darkNozzleMat
-    );
-    g.add(housing);
-
-    const lipTop = new THREE.Mesh(
-      new THREE.BoxGeometry(radius * 2.18, radius * 0.12, 0.42),
+    // Sleek rounded-oval flattened stealth nozzle shroud (NO square BoxGeometry blocks!)
+    const shroud = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 0.98, radius * 1.14, 0.86, 16),
       titaniumMat
     );
-    lipTop.position.set(0, radius * 0.48, 0.32);
-    const lipBot = lipTop.clone();
-    lipBot.position.y = -radius * 0.48;
-    g.add(lipTop, lipBot);
+    shroud.rotation.x = Math.PI / 2;
+    shroud.scale.set(1.48, 0.72, 1.0);
+    g.add(shroud);
+
+    // Chamfered outer titanium stealth rim forming smooth rounded exhaust edges
+    const rim = new THREE.Mesh(
+      new THREE.TorusGeometry(radius * 0.94, radius * 0.14, 10, 20),
+      titaniumMat
+    );
+    rim.scale.set(1.44, 0.68, 0.88);
+    rim.position.z = 0.41;
+    g.add(rim);
+
+    // Recessed pitch-black internal nozzle cavity ("дырка") so flame visibly emerges from inside!
+    const innerCavity = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 0.86, radius * 0.90, 0.72, 16),
+      darkNozzleMat
+    );
+    innerCavity.rotation.x = Math.PI / 2;
+    innerCavity.scale.set(1.38, 0.62, 1.0);
+    innerCavity.position.z = 0.14;
+    g.add(innerCavity);
+
+    const deepHoleMat = new THREE.MeshStandardMaterial({
+      color: 0x05070b,
+      roughness: 0.96,
+      metalness: 0.1,
+    });
+    const holeBacking = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.82, 16), deepHoleMat);
+    holeBacking.scale.set(1.35, 0.60, 1.0);
+    holeBacking.position.z = 0.28;
+    g.add(holeBacking);
   } else {
     const shroud = new THREE.Mesh(
       new THREE.CylinderGeometry(radius * 1.12, radius * 1.24, 0.78, 20),
@@ -447,34 +1042,316 @@ export function createJetExhaustNozzle(
   const flameMat = new THREE.MeshBasicMaterial({
     color: flameColorHex,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.82,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const midFlameMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(flameColorHex).lerp(new THREE.Color(0xfff7ed), 0.45),
+    transparent: true,
+    opacity: 0.86,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
   const coreMat = new THREE.MeshBasicMaterial({
-    color: 0xfff7ed,
+    color: 0xfffdf5,
     transparent: true,
-    opacity: 0.95,
+    opacity: 0.96,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const shockMat = new THREE.MeshBasicMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0.78,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
 
+  // Outer volumetric afterburner plume group driven as a single animated unit
   const flame = new THREE.Mesh(
-    new THREE.ConeGeometry(radius * (flatStealth ? 0.62 : 0.72), 2.8, 14),
+    new THREE.ConeGeometry(radius * (flatStealth ? 0.64 : 0.76), 3.15, 16),
     flameMat
   );
   flame.rotation.x = Math.PI / 2;
-  if (flatStealth) flame.scale.set(1.45, 0.65, 1.0);
-  flame.position.z = 2.05;
+  if (flatStealth) flame.scale.set(1.34, 0.56, 1.0);
+  flame.position.z = flatStealth ? 1.98 : 2.22;
+
+  // Inner hot plasma cone nested directly inside flame mesh so it pulses in sync
+  const midCone = new THREE.Mesh(
+    new THREE.ConeGeometry(radius * 0.52, 2.15, 14),
+    midFlameMat
+  );
+  midCone.position.y = 0.25;
+  flame.add(midCone);
+
+  const core = new THREE.Mesh(
+    new THREE.ConeGeometry(radius * 0.34, 1.35, 12),
+    coreMat
+  );
+  core.position.y = 0.68;
+  flame.add(core);
+
+  // Crisp Mach shock diamonds spaced along the supersonic exhaust core
+  const diamondGeo = new THREE.OctahedronGeometry(radius * 0.21, 0);
+  for (let d = 0; d < 3; d++) {
+    const diamond = new THREE.Mesh(diamondGeo, shockMat);
+    const shrink = 1 - d * 0.22;
+    diamond.scale.set(shrink * 0.9, shrink * 1.45, shrink * 0.9);
+    diamond.position.y = 0.62 - d * 0.62;
+    flame.add(diamond);
+  }
   g.add(flame);
 
-  const core = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.36, 1.45, 10), coreMat);
-  core.rotation.x = Math.PI / 2;
-  if (flatStealth) core.scale.set(1.35, 0.6, 1.0);
-  core.position.z = 1.38;
-  g.add(core);
+  // Subtle internal glowing burner liner recessed inside the nozzle cavity
+  const throatGlow = new THREE.Mesh(
+    new THREE.CircleGeometry(radius * (flatStealth ? 0.66 : 0.76), 16),
+    new THREE.MeshBasicMaterial({
+      color: flameColorHex,
+      transparent: true,
+      opacity: flatStealth ? 0.78 : 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  if (flatStealth) throatGlow.scale.set(1.24, 0.50, 1.0);
+  throatGlow.position.z = flatStealth ? 0.35 : 0.72;
+  g.add(throatGlow);
 
   return { group: g, flame };
+}
+
+export interface SculptedPilotOptions {
+  style: 'vintage' | 'vintage_bearded' | 'modern_mask';
+  scale?: number;
+  seatColor?: number;
+  helmetColor?: number;
+}
+
+/**
+ * Reusable sculpted cockpit pilot + rounded cushioned headrest seat.
+ * Built facing -Z (aircraft nose direction). Origin sits at shoulder/chest base.
+ */
+export function createSculptedPilot(opts: SculptedPilotOptions): THREE.Group {
+  const g = new THREE.Group();
+  const s = opts.scale ?? 1.0;
+  g.scale.setScalar(s);
+
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe6b89c, roughness: 0.68, metalness: 0.04 });
+  const darkSeatMat = new THREE.MeshStandardMaterial({
+    color: opts.seatColor ?? 0x262930,
+    roughness: 0.74,
+    metalness: 0.18,
+  });
+
+  // Rounded cushioned seat backrest + twin ejection-seat shoulder bolsters
+  const backrest = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.115, 0.17, 6, 12),
+    darkSeatMat
+  );
+  backrest.scale.set(1.05, 1.0, 0.48);
+  backrest.position.set(0, 0.08, 0.155);
+  backrest.rotation.x = -0.14;
+  g.add(backrest);
+
+  if (opts.style === 'vintage' || opts.style === 'vintage_bearded') {
+    const jacketColor = opts.style === 'vintage_bearded' ? 0x3b4730 : 0x5c3a21;
+    const jacketMat = new THREE.MeshStandardMaterial({ color: jacketColor, roughness: 0.8 });
+    const leatherMat = new THREE.MeshStandardMaterial({ color: 0x4b2e1d, roughness: 0.62, metalness: 0.08 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xc99c4c, roughness: 0.32, metalness: 0.82 });
+    const lensMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.12,
+      metalness: 0.85,
+      emissive: 0x0f172a,
+      emissiveIntensity: 0.25,
+    });
+
+    // Shoulders & aviator collar
+    const shoulders = new THREE.Mesh(new THREE.CapsuleGeometry(0.088, 0.12, 6, 10), jacketMat);
+    shoulders.rotation.z = Math.PI / 2;
+    shoulders.position.set(0, -0.02, 0.01);
+    g.add(shoulders);
+
+    const collar = new THREE.Mesh(
+      new THREE.TorusGeometry(0.072, 0.024, 8, 16),
+      new THREE.MeshStandardMaterial({ color: 0xf1ece3, roughness: 0.86 })
+    );
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(0, 0.055, 0.0);
+    g.add(collar);
+
+    // Classic billowing white aviator scarf trailing slightly aft
+    if (opts.style === 'vintage') {
+      const scarf = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.022, 0.12, 4, 8),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.88 })
+      );
+      scarf.rotation.x = 1.25;
+      scarf.position.set(0.06, 0.045, 0.08);
+      g.add(scarf);
+    }
+
+    // Head + leather aviator earflap cap
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.092, 14, 12), skinMat);
+    head.scale.set(0.95, 1.04, 1.02);
+    head.position.set(0, 0.145, -0.01);
+    g.add(head);
+
+    const cap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.099, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.62),
+      leatherMat
+    );
+    cap.position.set(0, 0.155, -0.004);
+    cap.rotation.x = -0.18;
+    g.add(cap);
+
+    // Earflaps on both cheeks
+    for (const side of [-1, 1]) {
+      const flap = new THREE.Mesh(new THREE.CapsuleGeometry(0.024, 0.058, 5, 8), leatherMat);
+      flap.scale.set(0.62, 1.0, 1.25);
+      flap.position.set(side * 0.092, 0.115, 0.008);
+      flap.rotation.z = side * 0.12;
+      g.add(flap);
+    }
+
+    // Brass-rimmed vintage aviator goggles
+    for (const side of [-1, 1]) {
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.007, 8, 14), brassMat);
+      rim.position.set(side * 0.036, 0.162, -0.092);
+      g.add(rim);
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.025, 12), lensMat);
+      lens.position.set(side * 0.036, 0.162, -0.096);
+      lens.rotation.y = Math.PI;
+      g.add(lens);
+    }
+
+    // Full sculpted military beard for Corsair pilot
+    if (opts.style === 'vintage_bearded') {
+      const beardMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1e, roughness: 0.92 });
+      const beard = new THREE.Mesh(new THREE.SphereGeometry(0.072, 12, 10), beardMat);
+      beard.scale.set(1.02, 0.95, 0.85);
+      beard.position.set(0, 0.096, -0.055);
+      g.add(beard);
+      const mustache = new THREE.Mesh(new THREE.CapsuleGeometry(0.015, 0.055, 4, 8), beardMat);
+      mustache.rotation.z = Math.PI / 2;
+      mustache.position.set(0, 0.122, -0.094);
+      g.add(mustache);
+    }
+
+    // Classic WWII reflector gunsight ring & tinted glass ahead of pilot
+    const sightBase = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.03, 0.04, 10), darkSeatMat);
+    sightBase.position.set(0, 0.095, -0.22);
+    g.add(sightBase);
+    const sightGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(0.068, 0.052, 0.006),
+      new THREE.MeshBasicMaterial({
+        color: 0xfbbf24,
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+      })
+    );
+    sightGlass.position.set(0, 0.145, -0.21);
+    sightGlass.rotation.x = 0.45;
+    g.add(sightGlass);
+  } else {
+    // Modern supersonic jet fighter pilot: flight suit, high-gloss helmet, dark visor, oxygen mask + ejection seat & HUD
+    const suitMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.72 });
+    const helmetMat = new THREE.MeshStandardMaterial({
+      color: opts.helmetColor ?? 0xe2e8f0,
+      roughness: 0.24,
+      metalness: 0.42,
+    });
+    const visorMat = new THREE.MeshStandardMaterial({
+      color: 0x0b1220,
+      roughness: 0.08,
+      metalness: 0.94,
+      emissive: 0x1e3a8a,
+      emissiveIntensity: 0.18,
+    });
+    const maskMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.52, metalness: 0.25 });
+    const ejectLoopMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      roughness: 0.35,
+      emissive: 0x713f12,
+      emissiveIntensity: 0.22,
+    });
+
+    // Twin ejection-seat headrest grab loops & side drogue chutes
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.11, 0.08), darkSeatMat);
+      ear.position.set(side * 0.115, 0.19, 0.145);
+      g.add(ear);
+      const pullLoop = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.006, 6, 12), ejectLoopMat);
+      pullLoop.position.set(side * 0.044, 0.265, 0.13);
+      pullLoop.rotation.x = 0.22;
+      g.add(pullLoop);
+    }
+
+    // Flight suit shoulders & harness straps
+    const shoulders = new THREE.Mesh(new THREE.CapsuleGeometry(0.088, 0.13, 6, 10), suitMat);
+    shoulders.rotation.z = Math.PI / 2;
+    shoulders.position.set(0, -0.02, 0.015);
+    g.add(shoulders);
+
+    for (const side of [-1, 1]) {
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.11, 0.025), darkSeatMat);
+      strap.position.set(side * 0.052, 0.015, -0.068);
+      strap.rotation.x = -0.35;
+      g.add(strap);
+    }
+
+    // Modern flight helmet shell
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.112, 16, 12), helmetMat);
+    helmet.scale.set(0.96, 1.0, 1.08);
+    helmet.position.set(0, 0.145, -0.005);
+    g.add(helmet);
+
+    // Swept dark tinted visor wrapping the front
+    const visor = new THREE.Mesh(
+      new THREE.SphereGeometry(0.106, 14, 10, -Math.PI * 0.36, Math.PI * 0.72, Math.PI * 0.26, Math.PI * 0.28),
+      visorMat
+    );
+    visor.rotation.y = Math.PI;
+    visor.position.set(0, 0.15, -0.025);
+    g.add(visor);
+
+    // Molded oxygen mask covering lower face + curved breather hose
+    const mask = new THREE.Mesh(new THREE.ConeGeometry(0.054, 0.088, 10), maskMat);
+    mask.rotation.x = -Math.PI * 0.48;
+    mask.scale.set(1.05, 1.0, 0.85);
+    mask.position.set(0, 0.095, -0.105);
+    g.add(mask);
+
+    const hoseCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.075, -0.132),
+      new THREE.Vector3(0.042, 0.028, -0.122),
+      new THREE.Vector3(0.06, -0.035, -0.065),
+    ]);
+    const hose = new THREE.Mesh(new THREE.TubeGeometry(hoseCurve, 10, 0.012, 8, false), maskMat);
+    g.add(hose);
+
+    // Angled holographic green-cyan HUD combiner glass + projector shroud inside cockpit!
+    const hudMount = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.03, 0.09), darkSeatMat);
+    hudMount.position.set(0, 0.065, -0.245);
+    g.add(hudMount);
+    const hudGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(0.125, 0.095, 0.008),
+      new THREE.MeshBasicMaterial({
+        color: 0x34d399,
+        transparent: true,
+        opacity: 0.44,
+        side: THREE.DoubleSide,
+      })
+    );
+    hudGlass.position.set(0, 0.132, -0.242);
+    hudGlass.rotation.x = 0.56;
+    g.add(hudGlass);
+  }
+
+  return g;
 }
 
 export function drawRedStar(

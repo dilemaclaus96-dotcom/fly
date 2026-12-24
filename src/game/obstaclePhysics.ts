@@ -1,4 +1,22 @@
-export type ObstacleKind = 'arch' | 'pillar' | 'slit' | 'beam';
+export type ObstacleKind =
+  | 'arch'
+  | 'pillar'
+  | 'slit'
+  | 'beam'
+  | 'chevron_gate'
+  | 'drone_wave'
+  | 'laser_beacons'
+  | 'thermal_vortex'
+  | 'convoy_skim'
+  | 'blocked_climb_ridge'
+  | 'tunnel_shortcut_missile'
+  | 'roller_crest_hills'
+  | 'razor_canyon_slot'
+  | 'closing_blast_doors'
+  | 'bridge_underpass_skim'
+  | 'aa_flak_curtain'
+  | 'jetstream_slingshot'
+  | 'wall_boost_bank';
 export type ObstacleMotionType = 'static' | 'oscillate_x' | 'oscillate_y' | 'fall_loop';
 
 export interface ObstacleLogicSpec {
@@ -6,13 +24,13 @@ export interface ObstacleLogicSpec {
   kind: ObstacleKind;
   variant?: number; // 0..3 distinct visual & structural archetype per biome
   t: number; // normalized spline position 0..1
-  offsetX: number; // lateral offset of opening (arch/slit) or center (pillar)
-  offsetY: number; // vertical offset of opening (arch) or barrier center (beam/pillar)
-  gapRadius: number; // safe opening radius ('arch') or half-width ('slit')
-  pillarRadius: number; // solid collision radius ('pillar') or half-height ('beam')
+  offsetX: number; // lateral offset of opening (arch/slit) or center (pillar/encounter)
+  offsetY: number; // vertical offset of opening (arch) or center (beam/pillar/encounter)
+  gapRadius: number; // safe opening radius ('arch'/'chevron_gate'/'thermal_vortex') or half-width ('slit'/'laser_beacons'/'convoy_skim')
+  pillarRadius: number; // solid collision radius ('pillar'/'drone_wave'), half-height ('beam'/'laser_beacons'), or skim height ('convoy_skim')
   pillarTopY: number; // max offsetY where pillar blocks the corridor
   pillarBottomY?: number; // optional min offsetY for suspended sky obstacles (defaults to -Infinity)
-  tiltAngle?: number; // roll angle (rad) in (rightVec, upVec) plane for slanted slits & diagonal skybridges
+  tiltAngle?: number; // roll angle (rad) in (rightVec, upVec) plane for slanted slits, chevrons & laser corridors
   motionType?: ObstacleMotionType;
   motionAmp?: number;
   motionSpeed?: number;
@@ -24,11 +42,34 @@ export interface ObstacleLogicSpec {
   resolved: boolean;
 }
 
+export type EncounterRewardKind =
+  | 'chevron'
+  | 'laser'
+  | 'thermal'
+  | 'convoy_skim'
+  | 'drone_dodge'
+  | 'climb_ridge'
+  | 'tunnel_missile'
+  | 'roller_crest'
+  | 'razor_slot'
+  | 'blast_doors'
+  | 'underpass_skim'
+  | 'flak_dodge'
+  | 'jetstream'
+  | 'wall_boost'
+  | 'knife_edge';
+
 export interface ObstacleEvaluation {
   outcome: 'none' | 'clean_pass' | 'near_miss' | 'hit';
   pushX: number;
   pushY: number;
   damage: number;
+  rewardKind?: EncounterRewardKind;
+  nitroBonus?: number;
+  speedImpulseKmh?: number;
+  liftVelY?: number;
+  flysBonus?: number;
+  missileBonus?: number;
 }
 
 export interface FlightAgilitySpec {
@@ -78,162 +119,162 @@ const DIFFICULTY_PROFILES: MapDifficultyProfile[] = [
   {
     mapIndex: 1,
     obstacleCount: 9,
-    archGapRadius: 19.6,
-    slitHalfWidth: 17.8,
-    pillarRadius: 4.5,
-    beamHalfHeight: 2.8,
-    stuntOffsetXMax: 11,
-    stuntOffsetYMax: 4.8,
-    damageScale: 0.62,
+    archGapRadius: 18.6,
+    slitHalfWidth: 16.8,
+    pillarRadius: 4.7,
+    beamHalfHeight: 2.9,
+    stuntOffsetXMax: 12,
+    stuntOffsetYMax: 5.0,
+    damageScale: 0.78,
     turretCount: 2,
-    enemyFireIntervalMul: 1.42,
-    enemyBurstDamage: 4.4,
-    enemyRocketIntervalSec: 17.0,
-    enemyRocketDamage: 11,
+    enemyFireIntervalMul: 1.18,
+    enemyBurstDamage: 6.2,
+    enemyRocketIntervalSec: 12.6,
+    enemyRocketDamage: 16,
   },
   {
     mapIndex: 2,
     obstacleCount: 10,
-    archGapRadius: 18.6,
-    slitHalfWidth: 16.8,
-    pillarRadius: 4.6,
-    beamHalfHeight: 2.9,
-    stuntOffsetXMax: 13,
-    stuntOffsetYMax: 5.4,
-    damageScale: 0.66,
-    turretCount: 2,
-    enemyFireIntervalMul: 1.35,
-    enemyBurstDamage: 4.8,
-    enemyRocketIntervalSec: 15.8,
-    enemyRocketDamage: 12,
+    archGapRadius: 17.8,
+    slitHalfWidth: 16.0,
+    pillarRadius: 4.8,
+    beamHalfHeight: 3.0,
+    stuntOffsetXMax: 13.5,
+    stuntOffsetYMax: 5.6,
+    damageScale: 0.85,
+    turretCount: 3,
+    enemyFireIntervalMul: 1.12,
+    enemyBurstDamage: 6.9,
+    enemyRocketIntervalSec: 11.8,
+    enemyRocketDamage: 17.5,
   },
   {
     mapIndex: 3,
     obstacleCount: 11,
-    archGapRadius: 17.8,
-    slitHalfWidth: 16.0,
-    pillarRadius: 4.7,
-    beamHalfHeight: 3.0,
-    stuntOffsetXMax: 14,
-    stuntOffsetYMax: 6.0,
-    damageScale: 0.7,
+    archGapRadius: 17.0,
+    slitHalfWidth: 15.2,
+    pillarRadius: 4.9,
+    beamHalfHeight: 3.1,
+    stuntOffsetXMax: 14.5,
+    stuntOffsetYMax: 6.2,
+    damageScale: 0.92,
     turretCount: 3,
-    enemyFireIntervalMul: 1.28,
-    enemyBurstDamage: 5.2,
-    enemyRocketIntervalSec: 14.8,
-    enemyRocketDamage: 13,
+    enemyFireIntervalMul: 1.04,
+    enemyBurstDamage: 8.2,
+    enemyRocketIntervalSec: 10.6,
+    enemyRocketDamage: 20,
   },
   {
     mapIndex: 4,
     obstacleCount: 12,
-    archGapRadius: 17.0,
-    slitHalfWidth: 15.4,
-    pillarRadius: 4.8,
-    beamHalfHeight: 3.1,
-    stuntOffsetXMax: 15,
-    stuntOffsetYMax: 6.6,
-    damageScale: 0.74,
+    archGapRadius: 16.3,
+    slitHalfWidth: 14.6,
+    pillarRadius: 5.0,
+    beamHalfHeight: 3.2,
+    stuntOffsetXMax: 15.5,
+    stuntOffsetYMax: 6.8,
+    damageScale: 0.98,
     turretCount: 3,
-    enemyFireIntervalMul: 1.22,
-    enemyBurstDamage: 5.6,
-    enemyRocketIntervalSec: 13.8,
-    enemyRocketDamage: 14,
+    enemyFireIntervalMul: 0.99,
+    enemyBurstDamage: 9.2,
+    enemyRocketIntervalSec: 9.8,
+    enemyRocketDamage: 22,
   },
   {
     mapIndex: 5,
     obstacleCount: 13,
-    archGapRadius: 16.4,
-    slitHalfWidth: 14.8,
-    pillarRadius: 4.9,
-    beamHalfHeight: 3.2,
-    stuntOffsetXMax: 16,
-    stuntOffsetYMax: 7.2,
-    damageScale: 0.78,
-    turretCount: 3,
-    enemyFireIntervalMul: 1.16,
-    enemyBurstDamage: 6.0,
-    enemyRocketIntervalSec: 13.0,
-    enemyRocketDamage: 15,
+    archGapRadius: 15.6,
+    slitHalfWidth: 14.0,
+    pillarRadius: 5.1,
+    beamHalfHeight: 3.3,
+    stuntOffsetXMax: 16.5,
+    stuntOffsetYMax: 7.3,
+    damageScale: 1.05,
+    turretCount: 4,
+    enemyFireIntervalMul: 0.94,
+    enemyBurstDamage: 10.2,
+    enemyRocketIntervalSec: 9.1,
+    enemyRocketDamage: 24,
   },
   {
     mapIndex: 6,
     obstacleCount: 14,
-    archGapRadius: 15.8,
-    slitHalfWidth: 14.4,
-    pillarRadius: 5.0,
-    beamHalfHeight: 3.3,
-    stuntOffsetXMax: 17,
-    stuntOffsetYMax: 7.6,
-    damageScale: 0.82,
-    turretCount: 3,
-    enemyFireIntervalMul: 1.1,
-    enemyBurstDamage: 6.4,
-    enemyRocketIntervalSec: 12.2,
-    enemyRocketDamage: 16,
+    archGapRadius: 15.0,
+    slitHalfWidth: 13.5,
+    pillarRadius: 5.2,
+    beamHalfHeight: 3.4,
+    stuntOffsetXMax: 17.5,
+    stuntOffsetYMax: 7.8,
+    damageScale: 1.12,
+    turretCount: 4,
+    enemyFireIntervalMul: 0.89,
+    enemyBurstDamage: 11.2,
+    enemyRocketIntervalSec: 8.5,
+    enemyRocketDamage: 26,
   },
   {
     mapIndex: 7,
     obstacleCount: 15,
-    archGapRadius: 15.2,
-    slitHalfWidth: 13.8,
-    pillarRadius: 5.1,
-    beamHalfHeight: 3.4,
-    stuntOffsetXMax: 17,
-    stuntOffsetYMax: 8.0,
-    damageScale: 0.88,
-    turretCount: 4,
-    enemyFireIntervalMul: 1.05,
-    enemyBurstDamage: 6.9,
-    enemyRocketIntervalSec: 11.4,
-    enemyRocketDamage: 17,
-  },
-  {
-    mapIndex: 8,
-    obstacleCount: 16,
-    archGapRadius: 14.8,
-    slitHalfWidth: 13.4,
-    pillarRadius: 5.2,
-    beamHalfHeight: 3.4,
-    stuntOffsetXMax: 18,
-    stuntOffsetYMax: 8.4,
-    damageScale: 0.93,
-    turretCount: 4,
-    enemyFireIntervalMul: 1.0,
-    enemyBurstDamage: 7.3,
-    enemyRocketIntervalSec: 10.8,
-    enemyRocketDamage: 18,
-  },
-  {
-    mapIndex: 9,
-    obstacleCount: 17,
-    archGapRadius: 14.4,
+    archGapRadius: 14.5,
     slitHalfWidth: 13.0,
     pillarRadius: 5.3,
     beamHalfHeight: 3.5,
     stuntOffsetXMax: 18,
-    stuntOffsetYMax: 8.8,
-    damageScale: 0.98,
+    stuntOffsetYMax: 8.2,
+    damageScale: 1.19,
     turretCount: 4,
-    enemyFireIntervalMul: 0.95,
-    enemyBurstDamage: 7.8,
-    enemyRocketIntervalSec: 10.2,
-    enemyRocketDamage: 19,
+    enemyFireIntervalMul: 0.84,
+    enemyBurstDamage: 12.2,
+    enemyRocketIntervalSec: 7.9,
+    enemyRocketDamage: 28,
   },
   {
-    mapIndex: 10,
-    obstacleCount: 18,
+    mapIndex: 8,
+    obstacleCount: 16,
     archGapRadius: 14.0,
     slitHalfWidth: 12.6,
     pillarRadius: 5.4,
     beamHalfHeight: 3.6,
+    stuntOffsetXMax: 18.5,
+    stuntOffsetYMax: 8.6,
+    damageScale: 1.25,
+    turretCount: 5,
+    enemyFireIntervalMul: 0.8,
+    enemyBurstDamage: 13.0,
+    enemyRocketIntervalSec: 7.4,
+    enemyRocketDamage: 30,
+  },
+  {
+    mapIndex: 9,
+    obstacleCount: 17,
+    archGapRadius: 13.6,
+    slitHalfWidth: 12.2,
+    pillarRadius: 5.5,
+    beamHalfHeight: 3.6,
     stuntOffsetXMax: 19,
-    stuntOffsetYMax: 9.2,
-    damageScale: 1.04,
-    turretCount: 4,
-    enemyFireIntervalMul: 0.9,
-    enemyBurstDamage: 8.3,
-    enemyRocketIntervalSec: 9.6,
-    enemyRocketDamage: 20,
+    stuntOffsetYMax: 9.0,
+    damageScale: 1.31,
+    turretCount: 5,
+    enemyFireIntervalMul: 0.77,
+    enemyBurstDamage: 10.6,
+    enemyRocketIntervalSec: 7.0,
+    enemyRocketDamage: 31,
+  },
+  {
+    mapIndex: 10,
+    obstacleCount: 18,
+    archGapRadius: 13.2,
+    slitHalfWidth: 11.8,
+    pillarRadius: 5.6,
+    beamHalfHeight: 3.7,
+    stuntOffsetXMax: 19.5,
+    stuntOffsetYMax: 9.4,
+    damageScale: 1.37,
+    turretCount: 5,
+    enemyFireIntervalMul: 0.74,
+    enemyBurstDamage: 11.4,
+    enemyRocketIntervalSec: 6.6,
+    enemyRocketDamage: 32,
   },
 ];
 
@@ -514,7 +555,8 @@ export function evaluateObstacleInteraction(
   playerOffX: number,
   playerOffY: number,
   obs: ObstacleLogicSpec,
-  elapsedSec = 0
+  elapsedSec = 0,
+  bankRollRad = 0
 ): ObstacleEvaluation {
   if (obs.resolved) {
     return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
@@ -611,6 +653,563 @@ export function evaluateObstacleInteraction(
     };
   }
 
+  if (obs.kind === 'chevron_gate') {
+    const dx = playerOffX - dyn.offsetX;
+    const dy = playerOffY - dyn.offsetY;
+    const tilt = obs.tiltAngle ?? 0;
+    const cosT = Math.cos(tilt);
+    const sinT = Math.sin(tilt);
+    const rx = tilt !== 0 ? dx * cosT + dy * sinT : dx;
+    const ry = tilt !== 0 ? -dx * sinT + dy * cosT : dy;
+    const absX = Math.abs(rx);
+
+    if (absX <= obs.gapRadius && ry >= -obs.gapRadius * 0.88 && ry <= obs.gapRadius * 1.15) {
+      return {
+        outcome: 'clean_pass',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'chevron',
+        nitroBonus: 11,
+        speedImpulseKmh: 20,
+      };
+    }
+
+    if (absX <= obs.gapRadius + 3.4 && ry >= -obs.gapRadius - 2.4 && ry <= obs.gapRadius * 1.2) {
+      return {
+        outcome: 'near_miss',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'chevron',
+        nitroBonus: 6,
+        speedImpulseKmh: 8,
+      };
+    }
+
+    if (absX > obs.gapRadius + 3.4 && absX <= obs.gapRadius + 6.4 && Math.abs(ry) <= obs.gapRadius * 0.92) {
+      const localPushX = (rx >= 0 ? -1 : 1) * 12;
+      return {
+        outcome: 'hit',
+        pushX: tilt !== 0 ? localPushX * cosT : localPushX,
+        pushY: tilt !== 0 ? localPushX * sinT + 3 : 3,
+        damage: obs.lethal ? 999 : Math.max(8, Math.round(14 * dmgScale)),
+      };
+    }
+
+    return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+  }
+
+  if (obs.kind === 'laser_beacons') {
+    const dx = playerOffX - dyn.offsetX;
+    const dy = playerOffY - dyn.offsetY;
+    const tilt = obs.tiltAngle ?? 0;
+    const cosT = Math.cos(tilt);
+    const sinT = Math.sin(tilt);
+    const rx = tilt !== 0 ? dx * cosT + dy * sinT : dx;
+    const ry = tilt !== 0 ? -dx * sinT + dy * cosT : dy;
+    const absX = Math.abs(rx);
+    const halfW = obs.gapRadius;
+    const halfH = Math.max(7.2, obs.pillarRadius);
+
+    if (absX <= halfW - 1.4 && Math.abs(ry) <= halfH - 0.9) {
+      return {
+        outcome: 'clean_pass',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'laser',
+        nitroBonus: 10,
+        speedImpulseKmh: 16,
+      };
+    }
+
+    const hitPylon = absX >= halfW - 1.4 && absX <= halfW + 2.4 && ry <= halfH + 3.0;
+    const hitBeam =
+      absX <= halfW + 1.5 && (Math.abs(ry - halfH) <= 1.85 || Math.abs(ry + halfH) <= 1.85);
+    if (hitPylon || hitBeam) {
+      const localPushX = hitPylon ? (rx >= 0 ? -14 : 14) : 0;
+      const localPushY = hitBeam ? (ry >= 0 ? 10 : -10) : 4;
+      return {
+        outcome: 'hit',
+        pushX: tilt !== 0 ? localPushX * cosT - localPushY * sinT : localPushX,
+        pushY: tilt !== 0 ? localPushX * sinT + localPushY * cosT : localPushY,
+        damage: obs.lethal ? 999 : Math.max(10, Math.round(17 * dmgScale)),
+      };
+    }
+
+    if (absX <= halfW + 2.2 && ry > halfH + 1.85 && ry <= halfH + 6.0) {
+      return {
+        outcome: 'near_miss',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'laser',
+        nitroBonus: 7,
+        speedImpulseKmh: 8,
+      };
+    }
+
+    return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+  }
+
+  if (obs.kind === 'drone_wave') {
+    const dx = playerOffX - dyn.offsetX;
+    const dy = playerOffY - dyn.offsetY;
+    const dist = Math.hypot(dx, dy);
+    const coreR = Math.max(3.6, obs.pillarRadius);
+    const nearR = Math.max(coreR + 7.5, obs.gapRadius);
+
+    if (dist <= coreR + 0.6) {
+      const safeLen = Math.max(0.001, dist);
+      return {
+        outcome: 'hit',
+        pushX: (dx / safeLen) * 16,
+        pushY: (dy / safeLen) * 10 + 3,
+        damage: obs.lethal ? 999 : Math.max(10, Math.round(16 * dmgScale)),
+      };
+    }
+
+    if (dist <= nearR) {
+      return {
+        outcome: 'near_miss',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'drone_dodge',
+        nitroBonus: 9,
+        speedImpulseKmh: 12,
+      };
+    }
+
+    return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+  }
+
+  if (obs.kind === 'thermal_vortex') {
+    const absX = Math.abs(playerOffX - dyn.offsetX);
+    const insideV = playerOffY >= -22 && playerOffY <= 26;
+    if (!insideV) {
+      return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+    }
+    if (absX <= obs.gapRadius) {
+      return {
+        outcome: 'clean_pass',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'thermal',
+        nitroBonus: 16,
+        speedImpulseKmh: 24,
+        liftVelY: 11,
+      };
+    }
+    if (absX <= obs.gapRadius + 4.5) {
+      return {
+        outcome: 'near_miss',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'thermal',
+        nitroBonus: 7,
+        speedImpulseKmh: 10,
+        liftVelY: 5,
+      };
+    }
+    return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+  }
+
+  if (obs.kind === 'convoy_skim') {
+    const absX = Math.abs(playerOffX - dyn.offsetX);
+    const dy = playerOffY - dyn.offsetY;
+    const skimHalfW = Math.max(12, obs.gapRadius);
+    const skimHeight = Math.max(8, obs.pillarRadius);
+
+    if (absX <= 10.5 && dy >= -4.5 && dy < 1.2) {
+      return {
+        outcome: 'hit',
+        pushX: (playerOffX - dyn.offsetX >= 0 ? 1 : -1) * 10,
+        pushY: 12,
+        damage: obs.lethal ? 999 : Math.max(9, Math.round(14 * dmgScale)),
+      };
+    }
+
+    if (absX <= skimHalfW && dy >= 1.2 && dy <= skimHeight) {
+      return {
+        outcome: 'clean_pass',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'convoy_skim',
+        nitroBonus: 18,
+        speedImpulseKmh: 24,
+        flysBonus: 20,
+      };
+    }
+
+    return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+  }
+
+  if (obs.kind === 'blocked_climb_ridge') {
+    const crestY = obs.gapRadius; // blocks full corridor up to crestY (e.g. +7.5..+9.5)
+    if (playerOffY > crestY + 3.2) {
+      return {
+        outcome: 'clean_pass',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'climb_ridge',
+        nitroBonus: 14,
+        speedImpulseKmh: 26,
+        liftVelY: -6, // crisp crest dive momentum!
+      };
+    }
+    if (playerOffY > crestY) {
+      return {
+        outcome: 'near_miss',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'climb_ridge',
+        nitroBonus: 10,
+        speedImpulseKmh: 16,
+      };
+    }
+    return {
+      outcome: 'hit',
+      pushX: (playerOffX >= 0 ? -1 : 1) * 6,
+      pushY: 16,
+      damage: obs.lethal ? 999 : Math.max(11, Math.round(17 * dmgScale)),
+    };
+  }
+
+  if (obs.kind === 'tunnel_shortcut_missile') {
+    const dx = playerOffX - dyn.offsetX;
+    const dy = playerOffY - dyn.offsetY;
+    const dist = Math.hypot(dx, dy);
+    const boreR = Math.max(7.2, obs.gapRadius);
+
+    // Flying inside the carved secret shortcut tunnel awards +1 missile, +25 Flys & nitro burst!
+    if (dist <= boreR) {
+      return {
+        outcome: 'clean_pass',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'tunnel_missile',
+        nitroBonus: 15,
+        speedImpulseKmh: 26,
+        flysBonus: 25,
+        missileBonus: 1,
+      };
+    }
+
+    // Grazing the tunnel rock/steel lip deals scaled damage and nudges back out
+    if (dist <= boreR + 3.1) {
+      const safeLen = Math.max(0.001, dist);
+      return {
+        outcome: 'hit',
+        pushX: (dx / safeLen) * 14,
+        pushY: (dy / safeLen) * 10 + 2,
+        damage: obs.lethal ? 999 : Math.max(10, Math.round(15 * dmgScale)),
+      };
+    }
+
+    // Flank barrier cliff guarding the tunnel entrance on the center/far side (fly high above pillarTopY or wide outer flank safely!)
+    const blockerSign = dyn.offsetX >= 0 ? -1 : 1;
+    const blockerCenterX = blockerSign * 7.5;
+    const blockerHalfW = 14.5;
+    if (
+      Math.abs(playerOffX - blockerCenterX) <= blockerHalfW &&
+      playerOffY <= obs.pillarTopY
+    ) {
+      return {
+        outcome: 'hit',
+        pushX: (playerOffX >= blockerCenterX ? 1 : -1) * 15,
+        pushY: 11,
+        damage: obs.lethal ? 999 : Math.max(10, Math.round(16 * dmgScale)),
+      };
+    }
+
+    return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+  }
+
+  if (obs.kind === 'roller_crest_hills') {
+    const absX = Math.abs(playerOffX - dyn.offsetX);
+    const waveTopY = dyn.offsetY; // terrain/bridge wave top crest
+    if (absX > obs.gapRadius + 2) {
+      return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+    }
+    const dy = playerOffY - waveTopY;
+    if (dy <= 0.4) {
+      return {
+        outcome: 'hit',
+        pushX: (playerOffX >= dyn.offsetX ? 1 : -1) * 8,
+        pushY: 15,
+        damage: obs.lethal ? 999 : Math.max(10, Math.round(15 * dmgScale)),
+      };
+    }
+    if (dy <= 9.8) {
+      return {
+        outcome: 'clean_pass',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'roller_crest',
+        nitroBonus: 16,
+        speedImpulseKmh: 32,
+        liftVelY: -7,
+      };
+    }
+    return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+  }
+
+  if (obs.kind === 'razor_canyon_slot') {
+    const dx = playerOffX - dyn.offsetX;
+    const dy = playerOffY - dyn.offsetY;
+    const tilt = obs.tiltAngle ?? 0;
+    const cosT = Math.cos(tilt);
+    const sinT = Math.sin(tilt);
+    const rx = tilt !== 0 ? dx * cosT + dy * sinT : dx;
+    const absX = Math.abs(rx);
+    const halfW = obs.gapRadius;
+
+    if (playerOffY > obs.pillarTopY) {
+      return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+    }
+
+    if (absX <= halfW - 1.0) {
+      const isTilted = Math.abs(tilt) >= 0.25;
+      const isBanked = Math.abs(bankRollRad) >= 0.22;
+      if (isTilted && isBanked) {
+        return {
+          outcome: 'clean_pass',
+          pushX: 0,
+          pushY: 0,
+          damage: 0,
+          rewardKind: 'knife_edge',
+          nitroBonus: 24,
+          speedImpulseKmh: 40,
+        };
+      }
+      return {
+        outcome: 'clean_pass',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'razor_slot',
+        nitroBonus: 16,
+        speedImpulseKmh: 28,
+      };
+    }
+
+    if (absX <= halfW + 1.6) {
+      return {
+        outcome: 'near_miss',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: Math.abs(bankRollRad) >= 0.22 ? 'knife_edge' : 'razor_slot',
+        nitroBonus: Math.abs(bankRollRad) >= 0.22 ? 14 : 9,
+        speedImpulseKmh: Math.abs(bankRollRad) >= 0.22 ? 22 : 12,
+      };
+    }
+
+    if (absX <= halfW + 15.5) {
+      const localPushX = (rx >= 0 ? -1 : 1) * 16;
+      const localPushY = 4;
+      return {
+        outcome: 'hit',
+        pushX: tilt !== 0 ? localPushX * cosT - localPushY * sinT : localPushX,
+        pushY: tilt !== 0 ? localPushX * sinT + localPushY * cosT : localPushY,
+        damage: obs.lethal ? 999 : Math.max(10, Math.round(16 * dmgScale)),
+      };
+    }
+
+    return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+  }
+
+  if (obs.kind === 'closing_blast_doors') {
+    const dx = playerOffX - obs.offsetX;
+    const dy = playerOffY - obs.offsetY;
+    const absX = Math.abs(dx);
+    const amp = obs.motionAmp ?? 6.2;
+    const speed = obs.motionSpeed ?? 2.2;
+    const phase = obs.motionPhase ?? 0;
+    const jawClosure = Math.abs(Math.sin(elapsedSec * speed + phase)) * amp;
+    const curHalfGap = Math.max(5.2, obs.gapRadius - jawClosure);
+
+    if (Math.abs(dy) > 16.5 || absX > obs.gapRadius + 18) {
+      return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+    }
+    if (absX <= curHalfGap - 1.0) {
+      return {
+        outcome: 'clean_pass',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'blast_doors',
+        nitroBonus: 16,
+        speedImpulseKmh: 28,
+      };
+    }
+    if (absX <= curHalfGap + 1.5) {
+      return {
+        outcome: 'near_miss',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'blast_doors',
+        nitroBonus: 9,
+        speedImpulseKmh: 14,
+      };
+    }
+    return {
+      outcome: 'hit',
+      pushX: (dx >= 0 ? -1 : 1) * 16,
+      pushY: 4,
+      damage: obs.lethal ? 999 : Math.max(10, Math.round(16 * dmgScale)),
+    };
+  }
+
+  if (obs.kind === 'bridge_underpass_skim') {
+    const absX = Math.abs(playerOffX - dyn.offsetX);
+    const dy = playerOffY - dyn.offsetY;
+    const deckHalfW = Math.max(14, obs.gapRadius);
+    const girderHalfH = Math.max(2.3, obs.pillarRadius);
+
+    // Hit bridge girder deck OR outer steel support piers
+    const hitDeck = absX <= deckHalfW + 1.5 && Math.abs(dy) <= girderHalfH;
+    const hitPier = Math.abs(absX - deckHalfW) <= 2.4 && dy <= girderHalfH;
+    if (hitDeck || hitPier) {
+      return {
+        outcome: 'hit',
+        pushX: hitPier ? (playerOffX >= dyn.offsetX ? -14 : 14) : 0,
+        pushY: dy >= 0 ? 13 : -10,
+        damage: obs.lethal ? 999 : Math.max(10, Math.round(15 * dmgScale)),
+      };
+    }
+
+    // Swooping UNDER the bridge deck earns +25 Flys + adrenaline boost!
+    if (absX < deckHalfW - 1.5 && dy < -girderHalfH && dy >= -22) {
+      return {
+        outcome: 'clean_pass',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'underpass_skim',
+        nitroBonus: 16,
+        speedImpulseKmh: 28,
+        flysBonus: 25,
+      };
+    }
+
+    // Close skim right above the bridge deck
+    if (absX <= deckHalfW && dy > girderHalfH && dy <= girderHalfH + 4.8) {
+      return {
+        outcome: 'near_miss',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'underpass_skim',
+        nitroBonus: 8,
+        speedImpulseKmh: 12,
+      };
+    }
+
+    return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+  }
+
+  if (obs.kind === 'aa_flak_curtain') {
+    const dx = playerOffX - dyn.offsetX;
+    const dy = playerOffY - dyn.offsetY;
+    const dist = Math.hypot(dx, dy);
+    const coreR = Math.max(3.6, obs.pillarRadius);
+    const nearR = Math.max(coreR + 7.5, obs.gapRadius);
+
+    if (dist <= coreR + 0.6) {
+      const safeLen = Math.max(0.001, dist);
+      return {
+        outcome: 'hit',
+        pushX: (dx / safeLen) * 16,
+        pushY: (dy / safeLen) * 10 + 3,
+        damage: obs.lethal ? 999 : Math.max(10, Math.round(16 * dmgScale)),
+      };
+    }
+
+    if (dist <= nearR) {
+      return {
+        outcome: 'near_miss',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'flak_dodge',
+        nitroBonus: 10,
+        speedImpulseKmh: 14,
+      };
+    }
+
+    return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+  }
+
+  if (obs.kind === 'jetstream_slingshot') {
+    const absX = Math.abs(playerOffX - dyn.offsetX);
+    const absY = Math.abs(playerOffY - dyn.offsetY);
+    if (absX <= obs.gapRadius && absY <= 12.5) {
+      return {
+        outcome: 'clean_pass',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'jetstream',
+        nitroBonus: 18,
+        speedImpulseKmh: 38,
+      };
+    }
+    if (absX <= obs.gapRadius + 4.5 && absY <= 15.5) {
+      return {
+        outcome: 'near_miss',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'jetstream',
+        nitroBonus: 9,
+        speedImpulseKmh: 16,
+      };
+    }
+    return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+  }
+
+  if (obs.kind === 'wall_boost_bank') {
+    // Banked neon speed-wall hugging one flank (side = sign(offsetX)):
+    // Riding right alongside the sloped wall triggers a massive wall-boost slingshot!
+    const side = obs.offsetX >= 0 ? 1 : -1;
+    const distFromWallFace = side * (obs.offsetX - playerOffX); // positive = inside safe track lane
+    const verticalOk = Math.abs(playerOffY - obs.offsetY) <= 15.5;
+    if (!verticalOk) return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+
+    if (distFromWallFace < -0.5 && distFromWallFace > -14) {
+      return {
+        outcome: 'hit',
+        pushX: -side * 16,
+        pushY: 4,
+        damage: obs.lethal ? 999 : Math.max(9, Math.round(13 * dmgScale)),
+      };
+    }
+    if (distFromWallFace >= -0.5 && distFromWallFace <= obs.gapRadius) {
+      const extraBank = Math.abs(bankRollRad) >= 0.16;
+      return {
+        outcome: 'clean_pass',
+        pushX: -side * 4,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'wall_boost',
+        nitroBonus: extraBank ? 24 : 18,
+        speedImpulseKmh: extraBank ? 46 : 36,
+      };
+    }
+    return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+  }
+
   // 'pillar': falling rock boulder, timber bundle, cyber patrol drone, sea mine, or lava spire
   const dx = playerOffX - dyn.offsetX;
   const absX = Math.abs(dx);
@@ -687,33 +1286,55 @@ export function computeRivalRankRatios(
   const pIdx = Math.max(1, Math.min(10, planeIndex));
   const mIdx = Math.max(1, Math.min(10, mapIndex));
   const mapDiff = mIdx - pIdx;
-  const mismatch = Math.max(-0.025, Math.min(0.045, mapDiff * 0.01));
+  // Smooth tier-mismatch curve:
+  // - Under-leveled plane on tough maps (mapDiff > 0): rivals pull up to +32% faster, strongly rewarding plane upgrades
+  // - Upgraded jet on earlier maps (mapDiff < 0): rivals drop down to -12% slower, letting unlocked jets dominate cleanly
+  const mismatch =
+    mapDiff >= 0
+      ? Math.min(0.32, mapDiff * 0.038)
+      : Math.max(-0.12, mapDiff * 0.025);
 
   if (pIdx <= 2) {
     return [
-      Number((1.054 + mismatch).toFixed(4)),
-      Number((1.028 + mismatch * 0.85).toFixed(4)),
-      Number((0.996 + mismatch * 0.7).toFixed(4)),
-      Number((0.958 + mismatch * 0.5).toFixed(4)),
-      Number((0.918 + mismatch * 0.35).toFixed(4)),
+      Number((1.095 + mismatch).toFixed(4)),
+      Number((1.058 + mismatch * 0.90).toFixed(4)),
+      Number((1.012 + mismatch * 0.74).toFixed(4)),
+      Number((0.960 + mismatch * 0.56).toFixed(4)),
+      Number((0.908 + mismatch * 0.40).toFixed(4)),
     ];
   }
   if (pIdx <= 5) {
     return [
-      Number((1.028 + mismatch).toFixed(4)),
-      Number((1.004 + mismatch * 0.85).toFixed(4)),
-      Number((0.976 + mismatch * 0.7).toFixed(4)),
-      Number((0.94 + mismatch * 0.5).toFixed(4)),
-      Number((0.904 + mismatch * 0.35).toFixed(4)),
+      Number((1.124 + mismatch).toFixed(4)),
+      Number((1.084 + mismatch * 0.90).toFixed(4)),
+      Number((1.028 + mismatch * 0.74).toFixed(4)),
+      Number((0.972 + mismatch * 0.56).toFixed(4)),
+      Number((0.916 + mismatch * 0.40).toFixed(4)),
     ];
   }
   return [
-    Number((1.004 + mismatch).toFixed(4)),
-    Number((0.982 + mismatch * 0.85).toFixed(4)),
-    Number((0.948 + mismatch * 0.7).toFixed(4)),
-    Number((0.914 + mismatch * 0.5).toFixed(4)),
-    Number((0.88 + mismatch * 0.35).toFixed(4)),
+    Number((1.136 + mismatch).toFixed(4)),
+    Number((1.094 + mismatch * 0.90).toFixed(4)),
+    Number((1.036 + mismatch * 0.74).toFixed(4)),
+    Number((0.978 + mismatch * 0.56).toFixed(4)),
+    Number((0.922 + mismatch * 0.40).toFixed(4)),
   ];
+}
+
+/**
+ * Single source of truth for spawning rival aircraft base cruise speeds (km/h).
+ * Scales relative to the player's plane and map tier without creating an unwinnable speed wall
+ * when starter planes explore later maps, while rewarding higher-tier jets with clear speed supremacy.
+ */
+export function computeRivalBaseSpeedKmh(
+  planeTopSpeedKmh: number,
+  planeIndex: number,
+  mapIndex: number,
+  rankIndex: number
+): number {
+  const ratios = computeRivalRankRatios(planeIndex, mapIndex);
+  const clampedRank = Math.max(0, Math.min(4, Math.round(rankIndex)));
+  return Math.round(planeTopSpeedKmh * ratios[clampedRank]);
 }
 
 export interface CombatPressureSpec {
@@ -734,46 +1355,46 @@ export function computeCombatIntensityProfile(
 ): CombatPressureSpec {
   const p = getMapDifficultyProfile(mapIndex);
   const pIdx = Math.max(1, Math.min(10, planeIndex));
-  const isStarter1 = pIdx === 1;
-  const isStarter2 = pIdx === 2;
+  const mIdx = Math.max(1, Math.min(10, mapIndex));
+  const mapDiff = mIdx - pIdx;
 
-  // Kid-friendly arcade balance (~45-50% softer than hardcore):
-  // Every plane from #1 Swift to #10 Falcon Gold can realistically finish tracks with active flying,
-  // while enemy fire still wears down armor and rewards armor upgrades, better jets & track missiles.
+  // Under-tiered planes entering tougher tracks suffer real combat overmatch,
+  // while matched/upgraded jets stay thrilling yet rewarding to armor up and master.
+  const overmatch = Math.max(0, mapDiff);
+  const advantage = Math.max(0, -mapDiff);
+
   const turretCooldownMul = Number(
-    (isStarter1 ? 1.52 : isStarter2 ? 1.38 : 1.22 / (1 + (pIdx - 1) * 0.032)).toFixed(3)
+    Math.max(0.72, 1.12 - (mIdx - 1) * 0.02 - overmatch * 0.042 + advantage * 0.032).toFixed(3)
   );
   const rivalCooldownMul = Number(
-    (isStarter1 ? 1.55 : isStarter2 ? 1.4 : 1.24 / (1 + (pIdx - 1) * 0.028)).toFixed(3)
+    Math.max(0.74, 1.14 - (mIdx - 1) * 0.02 - overmatch * 0.042 + advantage * 0.032).toFixed(3)
   );
   const rocketCooldownMul = Number(
-    (isStarter1 ? 1.65 : isStarter2 ? 1.48 : 1.28 / (1 + (pIdx - 1) * 0.024)).toFixed(3)
+    Math.max(0.75, 1.16 - (mIdx - 1) * 0.02 - overmatch * 0.045 + advantage * 0.035).toFixed(3)
   );
   const tierDamageMul = Number(
-    (isStarter1 ? 0.68 : isStarter2 ? 0.76 : 0.86 + (pIdx - 3) * 0.035).toFixed(3)
-  );
-  const starterSpreadBonus = isStarter1 ? 2.2 : isStarter2 ? 1.5 : 0.9;
-  const aimSpread = Number(
-    Math.max(5.2, 8.2 + starterSpreadBonus - mapIndex * 0.22 - (pIdx - 1) * 0.08).toFixed(2)
-  );
-  const burstCount = mapIndex >= 9 ? 2 : 1;
-  const boltSpeed = 365 + Math.min(48, mapIndex * 3.5 + Math.round(pIdx * 1.2));
-  const starterGapBonus = isStarter1 ? 0.55 : isStarter2 ? 0.38 : 0.2;
-  const globalFireGapSec = Number(
-    Math.max(1.35, 1.85 + starterGapBonus - mapIndex * 0.04).toFixed(2)
+    Math.max(
+      0.74,
+      Math.min(1.68, 0.9 + (mIdx - 1) * 0.018 + overmatch * 0.078 - advantage * 0.032)
+    ).toFixed(3)
   );
 
-  // Full-race attrition:
-  // - Casual players on Planes 1..3 finish early-mid tracks with armor worn down / cracked instead of dying halfway.
-  // - Passive non-dodging runs on tough tracks still lose armor & risk destruction; upgrades visibly widen margin.
-  const passiveScale = isStarter1
-    ? 0.95
-    : isStarter2
-    ? 1.0
-    : 1.04 + (pIdx - 3) * 0.055;
-  const baseRaceThreat = 11.4 * p.enemyBurstDamage + 2.2 * p.enemyRocketDamage;
-  const maxRaw = Math.round(baseRaceThreat * passiveScale);
-  const minRaw = Math.round(maxRaw * 0.54);
+  const aimSpread = Number(
+    Math.max(4.6, 7.6 - mIdx * 0.16 - overmatch * 0.16 + advantage * 0.22).toFixed(2)
+  );
+  const burstCount = mIdx >= 9 ? 2 : 1;
+  const boltSpeed = 390 + Math.min(68, mIdx * 4.6 + Math.round(overmatch * 4));
+  const globalFireGapSec = Number(
+    Math.max(0.86, 1.46 - mIdx * 0.042 - overmatch * 0.035 + advantage * 0.04).toFixed(2)
+  );
+
+  // Calibrated damage envelope for unit & tuning checks (passive vs skilled full-track threat)
+  const expectedBurstHits = (11.5 + mIdx * 0.35) * (burstCount === 2 ? 1.55 : 1.0) * (1 + overmatch * 0.06 - advantage * 0.03);
+  const expectedRocketHits = (32 / Math.max(6.0, p.enemyRocketIntervalSec * rocketCooldownMul)) * 0.72;
+  const baseRaceThreat =
+    (expectedBurstHits * p.enemyBurstDamage + expectedRocketHits * p.enemyRocketDamage) * tierDamageMul;
+  const maxRaw = Math.round(baseRaceThreat);
+  const minRaw = Math.round(maxRaw * 0.48);
 
   return {
     boltSpeed,
@@ -825,42 +1446,60 @@ export function computeRivalTargetSpeedKmh(input: RivalPaceInput): number {
   const aggr = Math.max(0.3, Math.min(0.95, aggression));
   const isTopAce = rankIndex <= 1;
   const packAnchorSpeed = rivalBaseSpeedKmh;
+  const speedRatio = packAnchorSpeed / Math.max(1, playerTopSpeedKmh);
+  const isOvermatchedTrack = speedRatio >= 1.11;
+  const isOverleveledPlane = speedRatio <= 1.04;
 
-  // Far ahead of player: keep top aces within thrilling chase distance while still punishing slow runs
+  // Far ahead of player:
+  // - On matched/easier tracks, keep top aces within exciting visual chase range
+  // - On much harder tracks with an under-leveled plane, faster rivals hold their real speed edge
   if (leadT > 0.028) {
-    const pullFactor = isTopAce ? 0.96 : 0.92;
-    return Math.round(Math.min(packAnchorSpeed * pullFactor, playerTopSpeedKmh * (isTopAce ? 1.03 : 0.98)));
+    const pullFactor = isTopAce ? (isOvermatchedTrack ? 1.0 : 0.96) : isOvermatchedTrack ? 0.98 : 0.92;
+    const cap = isOvermatchedTrack
+      ? Math.min(playerBoostSpeedKmh * 0.99, packAnchorSpeed * pullFactor)
+      : Math.min(packAnchorSpeed * pullFactor, playerTopSpeedKmh * (isTopAce ? 1.08 : 0.99));
+    return Math.round(cap);
   }
 
-  // Far behind player: only top aces (Striker/Mirage class) slipstream hard onto your tail; backmarkers stay earned behind you!
+  // Far behind player:
+  // - Upgraded jets on earlier maps pull away cleanly without artificial rubber-banding!
+  // - On matched/hard tracks, Top Aces slipstream back into thrilling photo-finish contention.
   if (leadT < -0.012) {
     if (!isTopAce) {
-      const catchupCap = playerTopSpeedKmh * 0.97;
-      const farBehindNudge = leadT < -0.055 ? 1.08 : 1.0;
+      const catchupCap = playerTopSpeedKmh * (isOvermatchedTrack ? 1.09 : 0.97);
+      const farBehindNudge = leadT < -0.055 ? 1.06 : 1.0;
       return Math.round(Math.min(catchupCap, packAnchorSpeed * farBehindNudge));
+    }
+    if (isOverleveledPlane) {
+      const gentleDraft = rivalBoosting ? packAnchorSpeed * 1.06 : packAnchorSpeed * 0.98;
+      return Math.round(Math.min(playerTopSpeedKmh * 1.04, gentleDraft));
     }
     const chaseRef = Math.max(playerSpeedKmh, playerTopSpeedKmh);
     const boostCap = playerBoostSpeedKmh * (playerBoosting ? 0.95 : 1.06);
-    const draftSpeed = chaseRef * (rivalBoosting ? 1.18 : 1.08);
-    return Math.round(Math.min(boostCap, Math.max(packAnchorSpeed * 1.08, draftSpeed)));
+    const draftMul = rivalBoosting ? 1.18 : 1.08;
+    const draftSpeed = chaseRef * draftMul;
+    return Math.round(Math.min(boostCap, Math.max(packAnchorSpeed * 1.09, draftSpeed)));
   }
 
   // Dogfight zone (-0.012 .. +0.028): tactical boosts let player pass cleanly!
   if (playerBoosting) {
-    const holdRatio = rivalBoosting ? 0.92 : isTopAce ? 0.88 : 0.83;
+    const holdRatio = rivalBoosting ? 0.94 : isTopAce ? (isOvermatchedTrack ? 0.94 : 0.89) : 0.84;
     return Math.round(Math.min(playerBoostSpeedKmh * holdRatio, packAnchorSpeed * 1.12));
   }
 
   if (rivalBoosting) {
-    const surgeFactor = rankIndex === 0 ? 1.13 + aggr * 0.06 : rankIndex === 1 ? 1.1 + aggr * 0.04 : 1.06;
+    if (isOverleveledPlane && isTopAce) {
+      return Math.round(Math.min(playerTopSpeedKmh * 1.08, packAnchorSpeed * 1.08));
+    }
+    const surgeFactor = rankIndex === 0 ? 1.14 + aggr * 0.06 : rankIndex === 1 ? 1.11 + aggr * 0.04 : 1.06;
     const surgeSpeed = Math.max(
-      packAnchorSpeed * (isTopAce ? 1.12 : 1.06),
-      playerTopSpeedKmh * (rankIndex === 0 ? 1.08 + aggr * 0.05 : 0.98)
+      packAnchorSpeed * (isTopAce ? 1.13 : 1.06),
+      playerTopSpeedKmh * (rankIndex === 0 ? 1.09 + aggr * 0.05 : 0.98)
     );
     return Math.round(Math.min(playerBoostSpeedKmh * 0.99, Math.max(packAnchorSpeed * surgeFactor, surgeSpeed)));
   }
 
-  const elasticDelta = isTopAce ? Math.max(-18, Math.min(28, -leadT * 420)) : 0;
+  const elasticDelta = isTopAce && !isOverleveledPlane ? Math.max(-10, Math.min(28, -leadT * 420)) : 0;
   return Math.round(packAnchorSpeed + elasticDelta);
 }
 
@@ -896,3 +1535,144 @@ export function selectDistinctRivalModelIndices(
   picked.sort((a, b) => b - a);
   return [picked[0], picked[1], picked[2], picked[3], picked[4]];
 }
+
+export type DamageFireZone = 'engine_core' | 'left_wing' | 'right_wing' | 'tail_root';
+
+export interface HullDamageFxPlan {
+  armorBroken: boolean;
+  emitSmoke: boolean;
+  smokeIntervalSec: number;
+  fireEligible: boolean;
+  fireActive: boolean;
+  fireIntensity: number; // 0..1
+  fireIntervalSec: number;
+  activeZone: DamageFireZone;
+}
+
+const DAMAGE_ZONES: readonly DamageFireZone[] = [
+  'engine_core',
+  'left_wing',
+  'right_wing',
+  'tail_root',
+];
+
+/**
+ * Pure deterministic hull damage smoke + intermittent randomized fire plan:
+ * - As soon as armor reaches 0 (while alive), aircraft trails turbulent smoke.
+ * - Strictly below 50% HP, aircraft intermittently catches variable multi-zone fire
+ *   driven by randomized burst seeds so flare-ups & zones shift naturally per wave/hit.
+ */
+export function computeHullDamageFxPlan(
+  armor: number,
+  hp: number,
+  maxHp: number,
+  elapsedSec: number,
+  fireSeed: number
+): HullDamageFxPlan {
+  if (hp <= 0) {
+    return {
+      armorBroken: armor <= 0,
+      emitSmoke: false,
+      smokeIntervalSec: 999,
+      fireEligible: false,
+      fireActive: false,
+      fireIntensity: 0,
+      fireIntervalSec: 999,
+      activeZone: 'engine_core',
+    };
+  }
+
+  const safeMaxHp = Math.max(1, maxHp);
+  const hpFrac = Math.max(0, Math.min(1, hp / safeMaxHp));
+  const armorBroken = armor <= 0;
+  const fireEligible = hp < safeMaxHp * 0.5;
+
+  const smokeIntervalSec = armorBroken
+    ? Math.max(0.045, 0.115 - (1 - hpFrac) * 0.065)
+    : 999;
+
+  if (!fireEligible) {
+    return {
+      armorBroken,
+      emitSmoke: armorBroken,
+      smokeIntervalSec,
+      fireEligible: false,
+      fireActive: false,
+      fireIntensity: 0,
+      fireIntervalSec: 999,
+      activeZone: 'engine_core',
+    };
+  }
+
+  // Damage severity grows smoothly from 0 (at 49% HP) to 1 (near 0% HP)
+  const severity = Math.max(0.08, Math.min(1, (0.5 - hpFrac) / 0.45));
+  const periodSec = 0.85 + ((fireSeed * 0.6180339) % 1) * 1.15;
+  const waveIdx = Math.floor((elapsedSec + fireSeed * 0.37) / periodSec);
+  const phaseFrac = ((elapsedSec + fireSeed * 0.37) / periodSec) - waveIdx;
+
+  // Pseudo-random per-wave hash determines duty length & emitting hardpoint zone
+  const waveHash = Math.abs(Math.sin((waveIdx + 1) * 12.9898 + fireSeed * 78.233) * 43758.5453) % 1;
+  const dutyCycle = Math.min(0.92, 0.36 + severity * 0.42 + waveHash * 0.2);
+  const fireActive = phaseFrac < dutyCycle;
+  const flicker = 0.65 + 0.35 * Math.sin(elapsedSec * (17 + waveHash * 9) + fireSeed);
+  const fireIntensity = fireActive ? Math.min(1, (0.45 + severity * 0.55) * flicker) : 0;
+
+  const zoneHash = Math.abs(Math.sin((waveIdx + 3) * 4.17 + fireSeed * 19.31));
+  const activeZone = DAMAGE_ZONES[Math.floor(zoneHash * 100) % DAMAGE_ZONES.length];
+
+  return {
+    armorBroken: true,
+    emitSmoke: true,
+    smokeIntervalSec,
+    fireEligible: true,
+    fireActive,
+    fireIntensity,
+    fireIntervalSec: Math.max(0.04, 0.095 - severity * 0.045),
+    activeZone,
+  };
+}
+
+export type PortalShapeKind =
+  | 'octagon'
+  | 'hex'
+  | 'delta_triangle'
+  | 'chevron_pylons'
+  | 'diamond_turbine'
+  | 'moon_arch';
+
+const SCULPTED_PORTALS: readonly PortalShapeKind[] = [
+  'octagon',
+  'delta_triangle',
+  'chevron_pylons',
+  'hex',
+  'diamond_turbine',
+];
+
+/**
+ * Selects varied non-circular aerospace portal silhouettes per biome & sequence index
+ * so courses never devolve into repetitive identical circular torus rings.
+ */
+export function selectPortalShapeKind(
+  theme: string,
+  variant: number,
+  obstacleIndex: number
+): PortalShapeKind {
+  if (theme === 'city_sunset' && variant === 0 && obstacleIndex % 2 === 0) {
+    return 'moon_arch';
+  }
+  const offset =
+    theme === 'city_night'
+      ? 3
+      : theme === 'forest'
+      ? 1
+      : theme === 'glacier'
+      ? 4
+      : theme === 'volcano'
+      ? 2
+      : 0;
+  const idx =
+    (Math.abs(obstacleIndex) + offset + (Math.abs(variant) >= 3 ? Math.abs(variant) : 0)) %
+    SCULPTED_PORTALS.length;
+  return SCULPTED_PORTALS[idx];
+}
+

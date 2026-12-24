@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import type { AircraftRig } from '../aircraftBuilder';
-import type { PlaneId } from '../airCatalog';
+import { getPlaneById, PlaneId } from '../airCatalog';
 import { PLANE_CARD_ART } from '../airAssets';
 import {
   blendReferencePhotoDetail,
+  createAngledSupersonicIntake,
   createCanopyGlassMaterial,
   createJetExhaustNozzle,
-  createTacticalMissile,
+  createPlaneMatchedMissile,
+  createSculptedPilot,
   drawFrenchRoundel,
   drawRedStar,
   drawUsStarAndBar,
@@ -132,17 +134,16 @@ function getJetSkins(id: JetPlaneId): JetSkinPack {
       ha.strokeStyle = stroke;
       ha.lineWidth = 6;
     }
-    // Starboard flank (canvas y = 0.25): nose points right, canvas +y points up -> scale(-1, 1) reads upright left-to-right!
+    // Port flank (v = 0.75 -> canvas y = 0.25): nose (-Z, u=0) is screen-left and +Y is canvas-up -> upright unflipped!
     ha.save();
     ha.translate(size * uFrac, size * 0.25);
-    ha.scale(-1, 1);
     if (stroke) ha.strokeText(text, 0, 0);
     ha.fillText(text, 0, 0);
     ha.restore();
-    // Port flank (canvas y = 0.75): nose points left, u runs left-to-right & canvas +y points up -> scale(1, -1) reads upright left-to-right!
+    // Starboard flank (v = 0.25 -> canvas y = 0.75): nose (-Z, u=0) is screen-right and +Y is canvas-down -> scale(-1, -1)!
     ha.save();
     ha.translate(size * uFrac, size * 0.75);
-    ha.scale(1, -1);
+    ha.scale(-1, -1);
     if (stroke) ha.strokeText(text, 0, 0);
     ha.fillText(text, 0, 0);
     ha.restore();
@@ -332,6 +333,21 @@ function getJetSkins(id: JetPlaneId): JetSkinPack {
     ta.strokeRect(8, 8, tSize - 16, tSize - 16);
   }
 
+  // Technical intake danger chevron warning triangles on military jet flanks
+  if (id !== 'sokol_x_gold') {
+    for (const fy of [0.22, 0.78]) {
+      ha.fillStyle = '#ef4444';
+      ha.beginPath();
+      ha.moveTo(size * 0.34, size * fy - 14);
+      ha.lineTo(size * 0.37, size * fy);
+      ha.lineTo(size * 0.34, size * fy + 14);
+      ha.closePath();
+      ha.fill();
+      ha.fillStyle = '#facc15';
+      ha.fillRect(size * 0.315, size * fy - 10, 8, 20);
+    }
+  }
+
   paintPanelGrid(ha, ba, size, 128, id === 'sokol_x_gold' ? 0.15 : 0.24);
   paintPanelGrid(wa, null, size, 128, id === 'sokol_x_gold' ? 0.15 : 0.22);
 
@@ -441,7 +457,7 @@ function buildSokolGoldRig(visibleMissiles: number, isSoftwareGl: boolean): Airc
     roughness: 0.85,
     metalness: 0.35,
   });
-  const glassMat = createCanopyGlassMaterial(0x161c24, isSoftwareGl, 0.72);
+  const glassMat = createCanopyGlassMaterial(0x161c24, isSoftwareGl, 0.58);
 
   // 1. Iconic Flat-Faceted F-117 Diamond Pyramid Fuselage (6-sided faceted cross sections!)
   const f117Stations: FuselageStation[] = [
@@ -487,13 +503,13 @@ function buildSokolGoldRig(visibleMissiles: number, isSoftwareGl: boolean): Airc
     root.add(probe);
   }
 
-  // 2. Angular Faceted F-117 Cockpit Canopy Cap sitting flush on peak of nose pyramid
+  // 2. Angular Faceted F-117 Cockpit Canopy Cap + Sculpted Gold-Helmet Ace Pilot!
   const canopyGroup = new THREE.Group();
   const f117CanopyGeo = new THREE.ConeGeometry(0.76, 1.65, 4);
   f117CanopyGeo.rotateY(Math.PI / 4);
   const f117Canopy = new THREE.Mesh(f117CanopyGeo, glassMat);
-  f117Canopy.scale.set(0.95, 0.44, 1.35);
-  f117Canopy.position.set(0, 0.66, -1.88);
+  f117Canopy.scale.set(0.95, 0.36, 1.42);
+  f117Canopy.position.set(0, 0.72, -1.88);
   canopyGroup.add(f117Canopy);
   const canopyEdges = new THREE.LineSegments(
     new THREE.EdgesGeometry(f117CanopyGeo, 15),
@@ -502,33 +518,49 @@ function buildSokolGoldRig(visibleMissiles: number, isSoftwareGl: boolean): Airc
   canopyEdges.scale.copy(f117Canopy.scale).multiplyScalar(1.01);
   canopyEdges.position.copy(f117Canopy.position);
   canopyGroup.add(canopyEdges);
+
+  const f117Pilot = createSculptedPilot({
+    style: 'modern_mask',
+    scale: 0.68,
+    seatColor: 0x161922,
+    helmetColor: 0xdcb968,
+  });
+  f117Pilot.position.set(0, 0.54, -1.86);
+  root.add(f117Pilot);
   root.add(canopyGroup);
 
   const { cockpitFrame, cockpitAnchor } = makeDefaultCockpitFrame(0x14171c);
   root.add(cockpitFrame, cockpitAnchor);
 
-  // 3. Low-Profile Flush Gridded Side Stealth Intakes (Obsidian shrouds + thin gold lip!)
+  // 3. Flush Angled Stealth Side Intakes integrated neatly along Falcon Gold chines (ZERO crooked boxes!)
+  const sokolIntakeR = createAngledSupersonicIntake({
+    innerX: 0.66,
+    width: 0.52,
+    halfHeight: 0.17,
+    centerY: 0.04,
+    frontZ: -1.48,
+    rearZ: 0.36,
+    bottomRakeZ: 0.30,
+    outerSweepZ: 0.24,
+    topCantX: 0.16,
+    botCantX: 0.08,
+  });
+  const sokolIntakeL = {
+    shellGeo: mirrorGeometryX(sokolIntakeR.shellGeo),
+    throatGeo: mirrorGeometryX(sokolIntakeR.throatGeo),
+    rampGeo: mirrorGeometryX(sokolIntakeR.rampGeo),
+  };
+  root.add(
+    new THREE.Mesh(sokolIntakeR.shellGeo, obsidianFacetMat),
+    new THREE.Mesh(sokolIntakeR.throatGeo, intakeGridMat),
+    new THREE.Mesh(sokolIntakeR.rampGeo, goldTrimMat),
+    new THREE.Mesh(sokolIntakeL.shellGeo, obsidianFacetMat),
+    new THREE.Mesh(sokolIntakeL.throatGeo, intakeGridMat),
+    new THREE.Mesh(sokolIntakeL.rampGeo, goldTrimMat)
+  );
   for (const side of [-1, 1]) {
-    const shroud = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 1.28), obsidianFacetMat);
-    shroud.position.set(side * 1.06, 0.08, -0.78);
-    shroud.rotation.y = side * -0.18;
-    shroud.rotation.z = side * -0.22;
-    root.add(shroud);
-
-    const shroudEdges = new THREE.LineSegments(
-      new THREE.EdgesGeometry(shroud.geometry, 20),
-      goldLineMat
-    );
-    shroudEdges.position.copy(shroud.position);
-    shroudEdges.rotation.copy(shroud.rotation);
-    shroudEdges.scale.setScalar(1.01);
-    root.add(shroudEdges);
-
-    const gridFace = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.28, 0.06), intakeGridMat);
-    gridFace.position.set(side * 1.15, 0.08, -1.42);
-    gridFace.rotation.y = side * -0.18;
-    gridFace.rotation.z = side * -0.22;
-    root.add(gridFace);
+    addGoldBar([side * 0.66, 0.21, -1.48], [side * 1.02, 0.21, -1.24], 0.018);
+    addGoldBar([side * 1.02, 0.21, -1.24], [side * 1.10, -0.13, -0.94], 0.018);
   }
 
   // 4. Sharply Swept Faceted Delta Wings with Razor Knife Tips & Gold Edge Trim!
@@ -588,36 +620,47 @@ function buildSokolGoldRig(visibleMissiles: number, isSoftwareGl: boolean): Airc
     root.add(vtEdges);
   }
 
-  // 6. Flat Stealth Exhaust Slot Nozzles
+  // 6. Flat Stealth Exhaust Slot Nozzles + Dorsal Anti-Collision Beacon
   const afterburners: THREE.Mesh[] = [];
   for (const nx of [-0.46, 0.46]) {
     const noz = createJetExhaustNozzle(nx, -0.04, 3.28, 0.32, 0xff6b2b, true);
     root.add(noz.group);
     afterburners.push(noz.flame);
   }
+  const goldDorsalBeacon = new THREE.Mesh(
+    new THREE.SphereGeometry(0.045, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xff3b30 })
+  );
+  goldDorsalBeacon.position.set(0, 0.72, 1.05);
+  root.add(goldDorsalBeacon);
+  const goldVentralBeacon = new THREE.Mesh(
+    new THREE.SphereGeometry(0.04, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xff3b30 })
+  );
+  goldVentralBeacon.position.set(0, -0.27, 0.85);
+  root.add(goldVentralBeacon);
 
-  // 7. Mounted Stealth Missiles under wings
+  // 7. Mounted Obsidian-Gold Stealth Missiles under wings (all hardpoints mounted, visibility reflects ammo)
   const missileMeshes: THREE.Object3D[] = [];
   const hardpoints: [number, number, number][] = [
-    [-1.95, -0.34, 0.5],
-    [1.95, -0.34, 0.5],
-    [-2.55, -0.34, 0.95],
-    [2.55, -0.34, 0.95],
-    [-3.15, -0.34, 1.4],
-    [3.15, -0.34, 1.4],
-    [-3.75, -0.34, 1.85],
-    [3.75, -0.34, 1.85],
-    [-0.62, -0.42, 0.85],
-    [0.62, -0.42, 0.85],
+    [-1.85, -0.34, 0.55],
+    [1.85, -0.34, 0.55],
+    [-2.55, -0.34, 0.98],
+    [2.55, -0.34, 0.98],
   ];
-  const mCount = Math.min(10, Math.max(0, visibleMissiles));
-  for (let i = 0; i < mCount; i++) {
+  const sokolDef = getPlaneById('sokol_x_gold');
+  const baySlots = sokolDef.hasMissiles ? Math.min(hardpoints.length, Math.max(sokolDef.baseMissileCapacity, visibleMissiles)) : 0;
+  for (let i = 0; i < baySlots; i++) {
     const [hx, hy, hz] = hardpoints[i];
-    const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.18, 0.8), goldTrimMat);
+    const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.18, 0.92), obsidianFacetMat);
     pylon.position.set(hx, hy + 0.15, hz);
     root.add(pylon);
-    const m = createTacticalMissile(0xd4b26a);
-    m.position.set(hx, hy, hz);
+    const pylonTrim = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.035, 0.88), goldTrimMat);
+    pylonTrim.position.set(hx, hy + 0.08, hz);
+    root.add(pylonTrim);
+    const m = createPlaneMatchedMissile('sokol_x_gold', 1.12);
+    m.position.set(hx, hy - 0.02, hz);
+    m.visible = i < visibleMissiles;
     root.add(m);
     missileMeshes.push(m);
   }
@@ -793,9 +836,17 @@ export function buildModernJetRig(
     const nacelleGeo = new THREE.CapsuleGeometry(isStealth ? 0.3 : isMig31 ? 0.4 : 0.34, 3.15, 8, 16);
     nacelleGeo.rotateX(Math.PI / 2);
     for (const side of [-1, 1]) {
-      const hump = new THREE.Mesh(nacelleGeo, isSu47 ? darkMetalMat : intakeMat);
-      hump.scale.set(isMig31 ? 1.15 : 1.05, isMig31 ? 0.66 : 0.58, 1.0);
-      hump.position.set(side * (isFlanker ? 0.64 : isMig31 ? 0.58 : 0.48), isMig31 ? 0.28 : 0.2, 1.55);
+      const hump = new THREE.Mesh(nacelleGeo, intakeMat);
+      hump.scale.set(
+        isMig31 ? 1.15 : isSu47 ? 0.96 : 1.05,
+        isMig31 ? 0.66 : isSu47 ? 0.46 : 0.58,
+        1.0
+      );
+      hump.position.set(
+        side * (isFlanker ? 0.64 : isMig31 ? 0.58 : 0.48),
+        isMig31 ? 0.28 : isSu47 ? 0.14 : 0.2,
+        1.55
+      );
       root.add(hump);
     }
   }
@@ -803,28 +854,41 @@ export function buildModernJetRig(
   // =========================================================================
   // 2. AIRFRAME-SPECIFIC ENGINE INTAKES (Signature Visual Identity!)
   // =========================================================================
-  for (const side of [-1, 1]) {
-    if (isMig31) {
-      // #4 MiG-31 Foxhound: MASSIVE wide protruding angular supersonic wedge intake boxes + red arrow stripe + twin ventral fins!
-      const intakeBox = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.72, 3.85), intakeMat);
-      intakeBox.position.set(side * 1.18, 0.0, 0.42);
-      root.add(intakeBox);
+  if (isMig31) {
+    // #4 MiG-31 Foxhound (Ястреб): Razor-sharp swept & forward-raked supersonic wedge intakes + red arrow stripe + twin ventral fins!
+    const migIntakeR = createAngledSupersonicIntake({
+      innerX: 0.72,
+      width: 0.9,
+      halfHeight: 0.35,
+      centerY: 0.0,
+      frontZ: -2.02,
+      rearZ: 2.48,
+      bottomRakeZ: 0.66, // bold ~36 deg overhanging supersonic wedge!
+      outerSweepZ: 0.44, // sharp swept-back outer cheek lip!
+      topCantX: 0.06,
+      botCantX: 0.18,
+    });
+    const migIntakeL = {
+      shellGeo: mirrorGeometryX(migIntakeR.shellGeo),
+      throatGeo: mirrorGeometryX(migIntakeR.throatGeo),
+      rampGeo: mirrorGeometryX(migIntakeR.rampGeo),
+    };
+    root.add(
+      new THREE.Mesh(migIntakeR.shellGeo, intakeMat),
+      new THREE.Mesh(migIntakeR.throatGeo, darkMetalMat),
+      new THREE.Mesh(migIntakeR.rampGeo, titaniumMat),
+      new THREE.Mesh(migIntakeL.shellGeo, intakeMat),
+      new THREE.Mesh(migIntakeL.throatGeo, darkMetalMat),
+      new THREE.Mesh(migIntakeL.rampGeo, titaniumMat)
+    );
 
-      // Sharp jutting upper splitter ramp lip
-      const lip = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.1, 0.92), intakeMat);
-      lip.position.set(side * 1.18, 0.38, -1.58);
-      lip.rotation.x = 0.24;
-      root.add(lip);
-
-      const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.6, 0.14), darkMetalMat);
-      mouth.position.set(side * 1.18, 0.0, -1.5);
-      root.add(mouth);
-
-      // Iconic MiG-31 bold red angled intake arrow stripe (4_4441021a.webp!)
-      const redStripeMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42 });
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.1, 1.95), redStripeMat);
-      stripe.position.set(side * 1.62, 0.08, -0.32);
+    const redStripeMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42 });
+    for (const side of [-1, 1]) {
+      // Iconic MiG-31 bold red angled intake arrow stripe hugging the beveled outer wall
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.09, 1.85), redStripeMat);
+      stripe.position.set(side * 1.62, 0.05, -0.22);
       stripe.rotation.x = 0.12;
+      stripe.rotation.y = side * -0.05;
       root.add(stripe);
 
       // Twin ventral stability fins underneath rear engines (classic MiG-31 silhouette!)
@@ -832,35 +896,44 @@ export function buildModernJetRig(
       vStrake.position.set(side * 0.78, -0.52, 2.35);
       vStrake.rotation.z = side * 0.22;
       root.add(vStrake);
-    } else if (isF15) {
-      // #6 F-15EX Eagle: High-shoulder slanted rectangular box intakes + chunky Conformal Fuel Tanks (CFTs) + heavy underwing bombs!
-      const intakeBox = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.66, 3.45), intakeMat);
-      intakeBox.position.set(side * 0.96, 0.08, 0.48);
-      root.add(intakeBox);
+    }
+  } else if (isF15) {
+    // #6 F-15EX Eagle (Буран, crimson-red): Sharp angled variable-ramp supersonic intakes + Conformal Fuel Tanks (CFTs) + heavy underwing ordnance!
+    const f15IntakeR = createAngledSupersonicIntake({
+      innerX: 0.58,
+      width: 0.78,
+      halfHeight: 0.32,
+      centerY: 0.08,
+      frontZ: -1.76,
+      rearZ: 2.32,
+      bottomRakeZ: 0.6, // iconic F-15EX aggressive angled overhanging upper ramp!
+      outerSweepZ: 0.38, // sharp diagonal outer sweep (eliminates square box feel!)
+      topCantX: 0.05,
+      botCantX: 0.16,
+    });
+    const f15IntakeL = {
+      shellGeo: mirrorGeometryX(f15IntakeR.shellGeo),
+      throatGeo: mirrorGeometryX(f15IntakeR.throatGeo),
+      rampGeo: mirrorGeometryX(f15IntakeR.rampGeo),
+    };
+    root.add(
+      new THREE.Mesh(f15IntakeR.shellGeo, intakeMat),
+      new THREE.Mesh(f15IntakeR.throatGeo, darkMetalMat),
+      new THREE.Mesh(f15IntakeR.rampGeo, titaniumMat),
+      new THREE.Mesh(f15IntakeL.shellGeo, intakeMat),
+      new THREE.Mesh(f15IntakeL.throatGeo, darkMetalMat),
+      new THREE.Mesh(f15IntakeL.rampGeo, titaniumMat)
+    );
 
-      const lip = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.09, 0.76), intakeMat);
-      lip.position.set(side * 0.96, 0.42, -1.28);
-      lip.rotation.x = 0.26;
-      root.add(lip);
-
-      const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.54, 0.14), darkMetalMat);
-      mouth.position.set(side * 0.96, 0.08, -1.24);
-      mouth.rotation.x = 0.22;
-      root.add(mouth);
-
-      // Bulky F-15EX Conformal Fuel Tanks hugging the lower intake flanks
-      const cft = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 2.2, 6, 12), intakeMat);
+    for (const side of [-1, 1]) {
+      // Sleek F-15EX Conformal Fuel Tanks hugging the lower angled intake flanks
+      const cft = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 2.15, 6, 12), intakeMat);
       cft.rotation.x = Math.PI / 2;
-      cft.position.set(side * 1.32, -0.18, 0.78);
+      cft.position.set(side * 1.24, -0.18, 0.78);
       root.add(cft);
-
-      // Heavy olive-drab JDAM ordnance pods matching 6_d22ad9e6.webp!
-      const bombMat = new THREE.MeshStandardMaterial({ color: 0x4b5338, roughness: 0.62, metalness: 0.25 });
-      const bomb = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 1.45, 6, 12), bombMat);
-      bomb.rotation.x = Math.PI / 2;
-      bomb.position.set(side * 1.88, -0.38, 0.65);
-      root.add(bomb);
-    } else if (isMirage) {
+    }
+  } else for (const side of [-1, 1]) {
+    if (isMirage) {
       // Iconic Mirage 2000 semicircular shock-cone intakes!
       const housing = new THREE.Mesh(
         new THREE.CylinderGeometry(0.36, 0.38, 2.2, 16),
@@ -880,16 +953,34 @@ export function buildModernJetRig(
       shockCone.position.set(side * 0.64, -0.04, -1.22);
       root.add(shockCone);
     } else if (isStealth) {
-      // Caret stealth side intakes (#7 F-22X & #9 YF-23X!)
-      const caret = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.48, 2.35), intakeMat);
-      caret.position.set(side * 0.96, -0.08, 0.25);
-      caret.rotation.y = side * -0.1;
-      root.add(caret);
-
-      const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.38, 0.12), darkMetalMat);
-      mouth.position.set(side * 0.98, -0.08, -0.92);
-      mouth.rotation.z = side * 0.26;
-      root.add(mouth);
+      // Swept angled trapezoidal caret stealth intakes (#7 F-22X Phantom & #9 YF-23X Striker — flush, crisp angle, zero crooked boxes!)
+      if (side === 1) {
+        const stealthR = createAngledSupersonicIntake({
+          innerX: 0.45,
+          width: 0.62,
+          halfHeight: 0.24,
+          centerY: -0.08,
+          frontZ: -1.08,
+          rearZ: 2.05,
+          bottomRakeZ: 0.38,
+          outerSweepZ: 0.42,
+          topCantX: 0.17,
+          botCantX: 0.12,
+        });
+        const stealthL = {
+          shellGeo: mirrorGeometryX(stealthR.shellGeo),
+          throatGeo: mirrorGeometryX(stealthR.throatGeo),
+          rampGeo: mirrorGeometryX(stealthR.rampGeo),
+        };
+        root.add(
+          new THREE.Mesh(stealthR.shellGeo, intakeMat),
+          new THREE.Mesh(stealthR.throatGeo, darkMetalMat),
+          new THREE.Mesh(stealthR.rampGeo, titaniumMat),
+          new THREE.Mesh(stealthL.shellGeo, intakeMat),
+          new THREE.Mesh(stealthL.throatGeo, darkMetalMat),
+          new THREE.Mesh(stealthL.rampGeo, titaniumMat)
+        );
+      }
 
       if (id === 'thunder_s') {
         const hexVent = new THREE.Mesh(
@@ -901,26 +992,69 @@ export function buildModernJetRig(
         root.add(hexVent);
       }
     } else if (isSu47) {
-      // #5 Su-47 Валькирия: Sleek angled stealth-cheek intakes + signature FORWARD CANARD FOREPLANES!
-      const duct = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.44, 3.25), intakeMat);
-      duct.position.set(side * 0.74, -0.26, 0.55);
-      duct.rotation.z = side * -0.14;
-      root.add(duct);
-
-      const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.36, 0.12), darkMetalMat);
-      mouth.position.set(side * 0.74, -0.26, -1.08);
-      mouth.rotation.x = 0.28;
-      root.add(mouth);
+      // #5 Su-47 Валькирия: Sleek tapered angled stealth cone intakes + recessed rear exhaust/air-exit vents
+      if (side === 1) {
+        const valkR = createAngledSupersonicIntake({
+          innerX: 0.44,
+          width: 0.58,
+          halfHeight: 0.24,
+          centerY: -0.20,
+          frontZ: -1.10,
+          rearZ: 2.12,
+          bottomRakeZ: 0.44,
+          outerSweepZ: 0.34,
+          topCantX: 0.14,
+          botCantX: 0.08,
+        });
+        const valkL = {
+          shellGeo: mirrorGeometryX(valkR.shellGeo),
+          throatGeo: mirrorGeometryX(valkR.throatGeo),
+          rampGeo: mirrorGeometryX(valkR.rampGeo),
+        };
+        root.add(
+          new THREE.Mesh(valkR.shellGeo, intakeMat),
+          new THREE.Mesh(valkR.throatGeo, darkMetalMat),
+          new THREE.Mesh(valkR.rampGeo, titaniumMat),
+          new THREE.Mesh(valkL.shellGeo, intakeMat),
+          new THREE.Mesh(valkL.throatGeo, darkMetalMat),
+          new THREE.Mesh(valkL.rampGeo, titaniumMat)
+        );
+      }
+      // Subtle recessed rear exhaust / boundary-layer vents on aft flanks
+      const rearVent = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.44, 5, 10), darkMetalMat);
+      rearVent.rotation.x = Math.PI / 2;
+      rearVent.scale.set(0.55, 1.0, 1.0);
+      rearVent.position.set(side * 0.96, -0.14, 1.72);
+      root.add(rearVent);
     } else {
-      // #3 Su-35S Flanker underslung twin square engine ducts with wide separation
-      const duct = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.46, 3.65), intakeMat);
-      duct.position.set(side * 0.72, -0.36, 0.65);
-      root.add(duct);
-
-      const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.38, 0.12), darkMetalMat);
-      mouth.position.set(side * 0.72, -0.36, -1.18);
-      mouth.rotation.x = 0.24;
-      root.add(mouth);
+      // #3 Su-35S Typhoon: Tapered angled supersonic cone-like twin ducts (replaces blunt boxes!)
+      if (side === 1) {
+        const su35R = createAngledSupersonicIntake({
+          innerX: 0.40,
+          width: 0.58,
+          halfHeight: 0.25,
+          centerY: -0.28,
+          frontZ: -1.18,
+          rearZ: 2.38,
+          bottomRakeZ: 0.46,
+          outerSweepZ: 0.26,
+          topCantX: 0.06,
+          botCantX: 0.14,
+        });
+        const su35L = {
+          shellGeo: mirrorGeometryX(su35R.shellGeo),
+          throatGeo: mirrorGeometryX(su35R.throatGeo),
+          rampGeo: mirrorGeometryX(su35R.rampGeo),
+        };
+        root.add(
+          new THREE.Mesh(su35R.shellGeo, intakeMat),
+          new THREE.Mesh(su35R.throatGeo, darkMetalMat),
+          new THREE.Mesh(su35R.rampGeo, titaniumMat),
+          new THREE.Mesh(su35L.shellGeo, intakeMat),
+          new THREE.Mesh(su35L.throatGeo, darkMetalMat),
+          new THREE.Mesh(su35L.rampGeo, titaniumMat)
+        );
+      }
     }
   }
 
@@ -939,25 +1073,45 @@ export function buildModernJetRig(
   canopyDome.position.set(0, isF15 ? 0.5 : 0.44, canopyZ);
   canopyGroup.add(canopyDome);
 
-  // Iconic MiG-31 armored metal spine bridge dividing front & rear tandem cockpits!
+  // Smoothly arched oval canopy frame bridge dividing MiG-31 front & rear tandem cockpits
   if (isMig31) {
-    const tandemBridge = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.32, 0.52), intakeMat);
-    tandemBridge.position.set(0, 0.62, canopyZ + 0.12);
-    canopyGroup.add(tandemBridge);
+    const tandemArch = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.37, 0.39, 0.42, 24, 1, false, 0, Math.PI),
+      intakeMat
+    );
+    tandemArch.rotation.z = Math.PI / 2;
+    tandemArch.rotation.y = Math.PI / 2;
+    tandemArch.scale.set(1.0, 0.92, 0.84);
+    tandemArch.position.set(0, 0.45, canopyZ + 0.11);
+    canopyGroup.add(tandemArch);
+
+    const archTrim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.365, 0.022, 10, 24, Math.PI),
+      darkMetalMat
+    );
+    archTrim.position.set(0, 0.45, canopyZ - 0.10);
+    archTrim.scale.set(1.0, 0.86, 1.0);
+    canopyGroup.add(archTrim);
   }
 
-  const pilotHelmet = new THREE.Mesh(
-    new THREE.SphereGeometry(0.115, 12, 10),
-    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.28, metalness: 0.4 })
-  );
-  pilotHelmet.position.set(0, isF15 ? 0.66 : 0.58, canopyZ - 0.22);
-  canopyGroup.add(pilotHelmet);
+  const pilotY = isF15 ? 0.52 : 0.45;
+  const frontPilot = createSculptedPilot({
+    style: 'modern_mask',
+    scale: isF15 ? 1.02 : 0.94,
+    helmetColor: isMig31 ? 0xf8fafc : isSu47 ? 0xdbeafe : 0xe2e8f0,
+  });
+  frontPilot.position.set(0, pilotY, canopyZ - (isMig31 ? 0.28 : 0.22));
+  canopyGroup.add(frontPilot);
 
   if (isMig31 || isF15) {
-    // Second tandem crew helmet (rear WSO / Navigator!)
-    const rearHelmet = pilotHelmet.clone();
-    rearHelmet.position.set(0, isF15 ? 0.68 : 0.56, canopyZ + 0.45);
-    canopyGroup.add(rearHelmet);
+    // Second tandem crew member (rear WSO / Navigator with full helmet, visor & oxygen mask!)
+    const rearPilot = createSculptedPilot({
+      style: 'modern_mask',
+      scale: isF15 ? 1.0 : 0.92,
+      helmetColor: isMig31 ? 0xe2e8f0 : 0xcbd5e1,
+    });
+    rearPilot.position.set(0, isF15 ? 0.55 : 0.44, canopyZ + (isMig31 ? 0.50 : 0.45));
+    canopyGroup.add(rearPilot);
   }
 
   // Framing bows on non-frameless fighters
@@ -1143,7 +1297,7 @@ export function buildModernJetRig(
   leftWing.position.set(0, wingY, 0);
   root.add(rightWing, leftWing);
 
-  // Outboard shoulder ECM pods on #3 Su-35S & launch rails on #4/#6 (leaving razor-blade wingtips crisp & unobstructed)
+  // Outboard shoulder ECM pods on #3 Su-35S & launch rails on #4/#6 + underwing flap actuator fairings
   if (isSu35) {
     for (const side of [-1, 1]) {
       const ecm = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 1.25, 6, 10), titaniumMat);
@@ -1157,6 +1311,45 @@ export function buildModernJetRig(
       rail.position.set(side * (spanHalf * 0.8), wingY + (isMig31 ? -0.34 : -0.06), 1.34);
       root.add(rail);
     }
+  }
+
+  // Underwing flap/aileron actuator fairings + dorsal UHF blade antenna & anti-collision beacons
+  for (const frac of [0.42, 0.65]) {
+    for (const side of [-1, 1]) {
+      const flapCanoe = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.46, 4, 8), titaniumMat);
+      flapCanoe.rotation.x = Math.PI / 2;
+      flapCanoe.position.set(
+        side * (spanHalf * frac),
+        wingY + (isMig31 ? -0.18 : -0.08),
+        isSu47 ? 0.88 - frac * 1.35 : 1.56
+      );
+      root.add(flapCanoe);
+    }
+  }
+
+  const spineAntenna = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.24, 0.22), darkMetalMat);
+  spineAntenna.position.set(0, 0.56, 0.32);
+  spineAntenna.rotation.x = -0.36;
+  root.add(spineAntenna);
+
+  const jetDorsalBeacon = new THREE.Mesh(
+    new THREE.SphereGeometry(0.044, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xff2d55 })
+  );
+  jetDorsalBeacon.position.set(0, 0.49, 1.12);
+  root.add(jetDorsalBeacon);
+
+  // Under-tail carrier arrestor tailhook & nose chin IRST pod on classic fighters
+  if (!isMirage && !isStealth) {
+    const hookShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 1.15, 6), titaniumMat);
+    hookShaft.rotation.x = Math.PI / 2 - 0.14;
+    hookShaft.position.set(0, -0.32, 2.75);
+    root.add(hookShaft);
+  }
+  if (isSu35 || isSu47 || isMig31) {
+    const irstDome = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 10), darkMetalMat);
+    irstDome.position.set(0.08, isMig31 ? -0.32 : 0.42, isMig31 ? -2.92 : -2.62);
+    root.add(irstDome);
   }
 
   // =========================================================================
@@ -1276,7 +1469,7 @@ export function buildModernJetRig(
   }
 
   // =========================================================================
-  // 7. VISIBLE MOUNTED UNDERWING MISSILES (0..10)
+  // 7. VISIBLE MOUNTED UNDERWING MISSILES (Plane-matched custom ordnance bays)
   // =========================================================================
   const missileMeshes: THREE.Object3D[] = [];
   const hardpoints: [number, number, number][] = [
@@ -1286,19 +1479,17 @@ export function buildModernJetRig(
     [2.32, wingY - 0.3, 0.78],
     [-2.96, wingY - 0.3, 1.05],
     [2.96, wingY - 0.3, 1.05],
-    [-3.58, wingY - 0.3, 1.28],
-    [3.58, wingY - 0.3, 1.28],
-    [-0.65, -0.56, 0.65],
-    [0.65, -0.56, 0.65],
   ];
-  const mCount = Math.min(10, Math.max(0, visibleMissiles));
-  for (let i = 0; i < mCount; i++) {
+  const planeDef = getPlaneById(id);
+  const baySlots = planeDef.hasMissiles ? Math.min(hardpoints.length, Math.max(planeDef.baseMissileCapacity, visibleMissiles)) : 0;
+  for (let i = 0; i < baySlots; i++) {
     const [hx, hy, hz] = hardpoints[i];
     const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.88), titaniumMat);
     pylon.position.set(hx, hy + 0.16, hz + 0.04);
     root.add(pylon);
-    const m = createTacticalMissile(isF15 ? 0xdc2626 : 0x334155);
+    const m = createPlaneMatchedMissile(id, 1.04);
     m.position.set(hx, hy, hz);
+    m.visible = i < visibleMissiles;
     root.add(m);
     missileMeshes.push(m);
   }

@@ -1,25 +1,29 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Eye,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  CheckCircle2,
   Flame,
   Heart,
   Pause,
   Rocket,
   Shield,
   Skull,
-  Video,
+  Target,
 } from 'lucide-react';
-import { PlaneDef } from '../game/airCatalog';
-import { AppLang, getLocalizedPlane, getUiStrings } from '../game/airI18n';
+import { MapDef, PlaneDef } from '../game/airCatalog';
+import { AppLang, getLocalizedMission, getLocalizedPlane, getUiStrings } from '../game/airI18n';
 import { AirHudSnapshot } from '../game/airRaceEngine';
 import { FlysCoin } from './FlysCoin';
 
 interface AirFlightHudProps {
   hud: AirHudSnapshot;
   plane: PlaneDef;
+  map: MapDef;
   lang: AppLang;
   onPause: () => void;
-  onToggleCamera: () => void;
   onTouchSteer: (x: number, y: number) => void;
   onTriggerBoost: () => void;
   onFireMissile: () => void;
@@ -39,15 +43,16 @@ const SENSOR_MAX_RADIUS = 58;
 export const AirFlightHud: React.FC<AirFlightHudProps> = ({
   hud,
   plane,
+  map,
   lang,
   onPause,
-  onToggleCamera,
   onTouchSteer,
   onTriggerBoost,
   onFireMissile,
 }) => {
   const ui = getUiStrings(lang);
   const locPlane = getLocalizedPlane(plane, lang);
+  const locMission = getLocalizedMission(map, lang);
   const [sensor, setSensor] = useState<TouchSensorState>({
     active: false,
     touchId: null,
@@ -167,6 +172,25 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
   const missilesReady = hud.missiles > 0;
   const boostReady = hud.nitroPct >= 25 && !hud.boosting;
 
+  // Dynamic color-gradient shift:
+  // Armor: cyan/sky (100%) -> amber (50%) -> intense deep orange (0%)
+  const getArmorGradient = (pct: number) => {
+    if (pct >= 62) return 'linear-gradient(90deg, #0ea5e9 0%, #38bdf8 60%, #7dd3fc 100%)';
+    if (pct >= 32) return 'linear-gradient(90deg, #f59e0b 0%, #fbbf24 55%, #38bdf8 100%)';
+    return 'linear-gradient(90deg, #c2410c 0%, #ea580c 55%, #fb923c 100%)';
+  };
+  const armorTextClass =
+    armorPct <= 0 ? 'text-white/35' : armorPct < 32 ? 'text-orange-400' : armorPct < 62 ? 'text-amber-300' : 'text-sky-400';
+
+  // HP: emerald (100%) -> amber-orange (50%) -> intense deep red (0%)
+  const getHpGradient = (pct: number) => {
+    if (pct >= 65) return 'linear-gradient(90deg, #059669 0%, #10b981 55%, #34d399 100%)';
+    if (pct >= 35) return 'linear-gradient(90deg, #ea580c 0%, #f59e0b 55%, #fbbf24 100%)';
+    return 'linear-gradient(90deg, #991b1b 0%, #dc2626 55%, #f43f5e 100%)';
+  };
+  const hpTextClass =
+    hpPct < 35 ? 'text-rose-400' : hpPct < 65 ? 'text-amber-300' : 'text-emerald-400';
+
   return (
     <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between p-3 sm:p-4">
       {/* Map 5: Blinding Eastern Sunset Solar Glare ("Ослепление") */}
@@ -249,40 +273,50 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
             </div>
           </div>
 
-          {/* Жизнь (HP) */}
+          {/* Жизнь (HP) — shifts smoothly green -> amber -> intense red */}
           <div>
             <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-[0.09em]">
-              <span className="flex items-center gap-1 text-emerald-400">
-                <Heart className="h-2.5 w-2.5" />
+              <span className={`flex items-center gap-1 transition-colors ${hpTextClass}`}>
+                <Heart className={`h-2.5 w-2.5 ${hpPct < 30 ? 'animate-pulse' : ''}`} />
                 {ui.hpLabel}
               </span>
-              <span className={`font-mono-num ${hpPct < 35 ? 'text-rose-400' : 'text-[#edf2f7]'}`}>
+              <span className={`font-mono-num ${hpPct < 35 ? 'text-rose-400 font-extrabold' : 'text-[#edf2f7]'}`}>
                 {hud.hp}
               </span>
             </div>
-            <div className="mt-0.5 h-1.5 w-full overflow-hidden bg-white/10">
+            <div className="mt-0.5 h-2 w-full overflow-hidden bg-white/10">
               <div
-                className={`h-full transition-all duration-100 ${
-                  hpPct < 35 ? 'bg-rose-500' : 'bg-emerald-400'
-                }`}
-                style={{ width: `${hpPct}%` }}
+                data-hp-bar="true"
+                className={`h-full transition-all duration-150 ${hpPct < 30 ? 'animate-pulse' : ''}`}
+                style={{
+                  width: `${hpPct}%`,
+                  background: getHpGradient(hpPct),
+                  boxShadow: hpPct < 35 ? '0 0 10px rgba(239,68,68,0.65)' : undefined,
+                }}
               />
             </div>
           </div>
 
-          {/* Броня (Armor) */}
+          {/* Броня (Armor) — absorbs 100% first, shifts smoothly sky -> amber -> intense orange */}
           <div>
             <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-[0.09em]">
-              <span className="flex items-center gap-1 text-sky-400">
-                <Shield className="h-2.5 w-2.5" />
+              <span className={`flex items-center gap-1 transition-colors ${armorTextClass}`}>
+                <Shield className={`h-2.5 w-2.5 ${armorPct > 0 && armorPct < 28 ? 'animate-pulse' : ''}`} />
                 {ui.armorHudLabel}
               </span>
-              <span className="font-mono-num text-[#edf2f7]">{hud.armor}</span>
+              <span className={`font-mono-num ${armorPct > 0 && armorPct < 32 ? 'text-orange-400 font-extrabold' : armorPct <= 0 ? 'text-white/35' : 'text-[#edf2f7]'}`}>
+                {hud.armor}
+              </span>
             </div>
-            <div className="mt-0.5 h-1.5 w-full overflow-hidden bg-white/10">
+            <div className="mt-0.5 h-2 w-full overflow-hidden bg-white/10">
               <div
-                className="h-full bg-sky-400 transition-all duration-100"
-                style={{ width: `${armorPct}%` }}
+                data-armor-bar="true"
+                className={`h-full transition-all duration-150 ${armorPct > 0 && armorPct < 25 ? 'animate-pulse' : ''}`}
+                style={{
+                  width: `${armorPct}%`,
+                  background: getArmorGradient(armorPct),
+                  boxShadow: armorPct > 0 && armorPct < 32 ? '0 0 10px rgba(234,88,12,0.72)' : undefined,
+                }}
               />
             </div>
           </div>
@@ -303,6 +337,32 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
             <span className="font-mono-num text-[#edf2f7]">{hud.progressPct}%</span>
             <span className="font-mono-num text-[9px] text-[#94a3b8]">
               {hud.distToFinishKm.toFixed(1)} {ui.kmUnit}
+            </span>
+          </div>
+
+          {/* Live Mission Objective Counter */}
+          <div
+            data-hud-mission="true"
+            className={`hud-chamfer-sm mt-1.5 flex items-center gap-2 border px-3 py-0.5 text-[10px] font-bold tracking-[0.06em] transition-colors ${
+              hud.missionCompleted
+                ? 'border-emerald-400/70 bg-emerald-950/80 text-emerald-300'
+                : 'border-[#f5c249]/35 bg-[#0d111a]/82 text-[#fde68a]'
+            }`}
+          >
+            {hud.missionCompleted ? (
+              <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-400" />
+            ) : (
+              <Target className="h-3 w-3 shrink-0 text-[#f5c249]" />
+            )}
+            <span className="max-w-[210px] truncate">{locMission.desc}</span>
+            <span className="font-mono-num text-[10px] font-extrabold">
+              {hud.missionCompleted && map.mission.type !== 'clean_finish'
+                ? ui.missionDone
+                : map.mission.type === 'survive_armor'
+                ? `${hud.missionCurrent}/${hud.missionTarget}%`
+                : map.mission.type === 'boost_time'
+                ? `${hud.missionCurrent}/${hud.missionTarget}${lang === 'en' ? 's' : 'с'}`
+                : `${hud.missionCurrent}/${hud.missionTarget}`}
             </span>
           </div>
 
@@ -331,32 +391,71 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
               {hud.eventBanner}
             </div>
           )}
+
+          {hud.takedownBadgeActive && hud.takedownSeq > 0 && (
+            <div
+              key={hud.takedownSeq}
+              data-takedown-badge="true"
+              className="hud-chamfer-sm mt-2 flex items-center gap-1.5 border border-[#f5c249]/85 bg-[#16100a]/95 px-3.5 py-1 text-[#fde047] shadow-[0_0_22px_rgba(245,194,73,0.45)]"
+            >
+              <Skull className="h-4 w-4 text-rose-400" />
+              <span className="font-racing font-mono-num text-base font-extrabold tracking-[0.04em]">
+                -1
+              </span>
+            </div>
+          )}
+
+          {hud.mode === 'playing' && !hud.slowMoActive && hud.upcomingHint && (
+            <div
+              data-hud-hint={hud.upcomingHint.kind}
+              className={`hud-chamfer-sm mt-2 flex items-center gap-2.5 border px-3 py-1 backdrop-blur-sm transition-all ${
+                hud.upcomingHint.tone === 'red'
+                  ? 'border-rose-500/75 bg-[#2a0710]/68 text-rose-200 shadow-[0_0_24px_rgba(244,63,94,0.4)]'
+                  : hud.upcomingHint.tone === 'gold'
+                  ? 'border-amber-400/75 bg-[#1a1306]/64 text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.3)]'
+                  : 'border-sky-400/75 bg-[#071526]/64 text-sky-200 shadow-[0_0_20px_rgba(56,189,248,0.3)]'
+              }`}
+            >
+              <div
+                className={`flex h-6 w-6 items-center justify-center border ${
+                  hud.upcomingHint.tone === 'red'
+                    ? 'border-rose-400/80 bg-rose-500/25 text-rose-200'
+                    : hud.upcomingHint.tone === 'gold'
+                    ? 'border-amber-400/80 bg-amber-400/20 text-amber-200'
+                    : 'border-sky-400/80 bg-sky-400/20 text-sky-200'
+                }`}
+              >
+                {hud.upcomingHint.dir === 'up' ? (
+                  <ArrowUp className="h-3.5 w-3.5 animate-bounce" />
+                ) : hud.upcomingHint.dir === 'down' ? (
+                  <ArrowDown className="h-3.5 w-3.5 animate-bounce" />
+                ) : hud.upcomingHint.dir === 'left' ? (
+                  <ArrowLeft className="h-3.5 w-3.5 animate-pulse" />
+                ) : (
+                  <ArrowRight className="h-3.5 w-3.5 animate-pulse" />
+                )}
+              </div>
+              {(hud.upcomingHint.kind.startsWith('rocket') ||
+                hud.upcomingHint.kind === 'tunnel_rocket') && (
+                <div
+                  className={`flex h-6 w-6 items-center justify-center border ${
+                    hud.upcomingHint.tone === 'red'
+                      ? 'border-rose-400/80 bg-rose-600/35 text-rose-100'
+                      : 'border-amber-400/80 bg-amber-500/25 text-amber-100'
+                  }`}
+                >
+                  <Rocket className="h-3.5 w-3.5" />
+                </div>
+              )}
+              <span className="font-racing text-[11px] font-bold uppercase tracking-[0.11em]">
+                {hud.upcomingHint.label}
+              </span>
+            </div>
+          )}
         </div>
 
-        {/* Top-Right: Tactical Camera Mode Toggle */}
-        <div className="pointer-events-auto flex items-center">
-          <button
-            type="button"
-            tabIndex={-1}
-            data-camera-toggle="true"
-            aria-label={
-              hud.cameraView === 'first_person' ? ui.camThirdAria : ui.camCockpitAria
-            }
-            onClick={blurClick(onToggleCamera)}
-            className={`btn-chamfer flex h-9 cursor-pointer items-center gap-1.5 border px-3 text-[10px] font-bold uppercase tracking-[0.08em] transition ${
-              hud.cameraView === 'first_person'
-                ? 'border-sky-400/70 bg-[#0d1420]/92 text-sky-300'
-                : 'border-white/15 bg-[#0d111a]/90 text-[#cbd5e1] hover:border-white/35 hover:text-white'
-            }`}
-          >
-            {hud.cameraView === 'first_person' ? (
-              <Eye className="h-3.5 w-3.5 shrink-0" />
-            ) : (
-              <Video className="h-3.5 w-3.5 shrink-0" />
-            )}
-            <span className="hidden sm:inline">[V]</span>
-          </button>
-        </div>
+        {/* Top-Right: Subtle spacer keeps progress bar centered */}
+        <div className="pointer-events-none flex w-[84px] items-center justify-end" aria-hidden="true" />
       </div>
 
       {/* CENTER: Tactical Avionics Pitch Ladder & Boresight Reticle OR Countdown */}
@@ -426,18 +525,6 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
                   fill={hud.lockedTargetName && missilesReady ? '#f43f5e' : '#38bdf8'}
                 />
               </svg>
-
-              {hud.lockedTargetName && (
-                <div
-                  className={`hud-chamfer-sm font-mono-num -mt-2 border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.1em] ${
-                    missilesReady
-                      ? 'border-rose-500/80 bg-[#230911]/92 text-rose-200'
-                      : 'border-sky-400/50 bg-[#0d111a]/88 text-sky-300'
-                  }`}
-                >
-                  {missilesReady ? ui.lockLabel : ui.targetLabel} · {hud.lockedTargetName} · {hud.lockedTargetDistM} {ui.mUnit}
-                </div>
-              )}
             </div>
           )
         )}

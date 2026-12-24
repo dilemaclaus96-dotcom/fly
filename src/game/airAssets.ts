@@ -48,7 +48,20 @@ import mapCardStormSea from '../assets/images/map_card_storm_sea_1797448702373.j
 import mapCardVolcanoLava from '../assets/images/map_card_volcano_lava_1797455881172.jpg';
 import trackThumbGlacier from '../assets/images/track_thumb_glacier_1797380396829.jpg';
 
-import type { MapId, PlaneId } from './airCatalog';
+import mapCardRedMesa from '../assets/images/map_red_mesa_1798086186194.jpg';
+import mapCardIronFortress from '../assets/images/map_iron_fortress_1798086186934.jpg';
+import mapCardPineAvalanche from '../assets/images/map_pine_avalanche_1798086999339.jpg';
+import mapCardAuroraDrift from '../assets/images/map_aurora_drift_1798087000398.jpg';
+import mapCardCrimsonPagoda from '../assets/images/map_crimson_pagoda_1798086187092.jpg';
+import mapCardMirageDunes from '../assets/images/map_mirage_dunes_1798087000314.jpg';
+import mapCardCyberGrid from '../assets/images/map_cyber_grid_1798087000467.jpg';
+import mapCardMaelstromDive from '../assets/images/map_maelstrom_dive_1798086187763.jpg';
+import mapCardMagmaRidge from '../assets/images/map_magma_ridge_1798087001120.jpg';
+import mapCardSolarRing from '../assets/images/map_solar_ring_1798087001452.jpg';
+import mapCardObsidianCanyon from '../assets/images/map_obsidian_canyon_1798086186980.jpg';
+import mapCardZenithOrbit from '../assets/images/map_zenith_orbit_1798086188202.jpg';
+
+import type { MapDef, MapId, MapTheme, PlaneId } from './airCatalog';
 
 export const AIR_ASSETS = {
   skyCanyonPanorama,
@@ -130,8 +143,22 @@ export const PLANE_CARD_ART: Record<PlaneId, { src: string; tintClass: string }>
   },
 };
 
-// All 10 tracks display authentic scenic 16:9 aerial photographs matching each 3D world
+export const MAP_THEME_ART: Record<MapTheme, string> = {
+  canyon: mapCardCanyonDry,
+  abandoned_base: mapCardAirbase,
+  forest: mapCardAlpine,
+  glacier: trackThumbGlacier,
+  city_sunset: mapCardEasternSunset,
+  desert: mapCardSahara,
+  city_night: mapCardNeonCity,
+  storm: mapCardStormSea,
+  volcano: mapCardVolcanoLava,
+  stratosphere: skyOrbitalSpace,
+};
+
+// All 30 tracks display distinct 16:9 scenic covers matching their chapter, lighting, and biome
 export const MAP_CARD_ART: Record<MapId, string> = {
+  // Chapter 1 (1..10)
   canyon: mapCardCanyonDry,
   emerald_bay: mapCardAirbase,
   alpine: mapCardAlpine,
@@ -142,4 +169,30 @@ export const MAP_CARD_ART: Record<MapId, string> = {
   storm_sea: mapCardStormSea,
   volcano: mapCardVolcanoLava,
   stratosphere: skyOrbitalSpace,
+  // Chapter 2 (11..20)
+  red_mesa_rally: mapCardRedMesa,
+  iron_fortress: mapCardIronFortress,
+  pine_avalanche: mapCardPineAvalanche,
+  aurora_drift: mapCardAuroraDrift,
+  crimson_pagoda: mapCardCrimsonPagoda,
+  mirage_dunes: mapCardMirageDunes,
+  cyber_grid: mapCardCyberGrid,
+  maelstrom_dive: mapCardMaelstromDive,
+  magma_ridge: mapCardMagmaRidge,
+  solar_ring: mapCardSolarRing,
+  // Chapter 3 (21..30)
+  obsidian_canyon: mapCardObsidianCanyon,
+  bunker_gauntlet: texMetalAirbase,
+  thunder_peaks: skyDramaticHd,
+  frostbite_chasm: texGlacierIce,
+  amber_metropolis: skySunsetOcean,
+  sirocco_sprint: skyCanyonPanorama,
+  midnight_overdrive: texCityFacade,
+  kraken_trench: texOceanWaves,
+  inferno_core: skyVolcanoAsh,
+  zenith_orbit: mapCardZenithOrbit,
 };
+
+export function getMapCardArt(map: Pick<MapDef, 'id' | 'theme'>): string {
+  return MAP_CARD_ART[map.id] ?? MAP_THEME_ART[map.theme] ?? mapCardCanyonDry;
+}

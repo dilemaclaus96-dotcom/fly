@@ -77,19 +77,18 @@ export const HangarDrawer: React.FC<HangarDrawerProps> = ({
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            {FLYS_STORE_PACKS.map((pack, idx) => {
-              const isFullRow =
-                idx === FLYS_STORE_PACKS.length - 1 && FLYS_STORE_PACKS.length % 2 === 1;
+            {FLYS_STORE_PACKS.map((pack) => {
               const isLoadingThis = adPendingId === pack.id;
               const locPack = getLocalizedPack(pack, lang);
+              const required = Math.max(1, pack.adsRequired);
+              const watched = Math.max(0, Math.min(required - 1, Math.floor(save.adPackProgress?.[pack.id] ?? 0)));
+              const nextStep = watched + 1;
 
               return (
                 <div
                   key={pack.id}
                   data-ad-pack={pack.id}
-                  className={`hud-chamfer flex justify-between gap-3 border p-3.5 ${
-                    isFullRow ? 'flex-col sm:col-span-2 sm:flex-row sm:items-center' : 'flex-col'
-                  } ${
+                  className={`hud-chamfer flex flex-col justify-between gap-3 border p-4 ${
                     pack.highlight === 'gold'
                       ? 'border-[#f5c249]/60 bg-gradient-to-b from-[#2b2214] to-[#171a24]'
                       : pack.highlight === 'crimson'
@@ -100,12 +99,21 @@ export const HangarDrawer: React.FC<HangarDrawerProps> = ({
                   }`}
                 >
                   <div>
-                    {locPack.badge && (
-                      <div className="font-mono-num text-[10px] font-bold uppercase tracking-[0.14em] text-[#fde047]">
-                        {locPack.badge}
+                    <div className="flex items-center justify-between gap-2">
+                      {locPack.badge ? (
+                        <div className="font-mono-num text-[10px] font-bold uppercase tracking-[0.14em] text-[#fde047]">
+                          {locPack.badge}
+                        </div>
+                      ) : (
+                        <span />
+                      )}
+                      <div className="font-mono-num inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.08em] text-sky-300">
+                        <Film className="h-3 w-3 text-sky-400" />
+                        <span>{locPack.adLabel}</span>
                       </div>
-                    )}
-                    <h3 className="font-racing mt-0.5 text-lg font-bold uppercase text-[#f6f3ee]">
+                    </div>
+
+                    <h3 className="font-racing mt-1 text-lg font-bold uppercase text-[#f6f3ee]">
                       {locPack.title}
                     </h3>
                     <p className="mt-0.5 text-xs text-[#9aa3b2]">{locPack.subtitle}</p>
@@ -115,36 +123,53 @@ export const HangarDrawer: React.FC<HangarDrawerProps> = ({
                         <FlysCoin size="xs" />
                         <span>+{pack.flysGrant.toLocaleString(numLocale)} Flys</span>
                       </span>
-                      {pack.bonusMissiles && (
+                      {pack.bonusMissiles ? (
                         <span className="flex items-center gap-1 text-[#f43f5e]">
                           <Rocket className="h-3.5 w-3.5" />
                           {ui.bonusMissilesText(pack.bonusMissiles)}
                         </span>
-                      )}
+                      ) : null}
                     </div>
+
+                    {required > 1 && (
+                      <div className="mt-3">
+                        <div className="mb-1 flex items-center justify-between font-mono-num text-[10px] font-bold uppercase tracking-[0.06em] text-[#9aa3b2]">
+                          <span>{ui.adProgressLabel(watched, required)}</span>
+                        </div>
+                        <div className="flex gap-1.5">
+                          {Array.from({ length: required }, (_, segIdx) => (
+                            <span
+                              key={segIdx}
+                              className={`h-1.5 flex-1 transition-colors ${
+                                segIdx < watched
+                                  ? 'bg-[#f5c249]'
+                                  : segIdx === watched
+                                  ? 'bg-[#f05a28]/45'
+                                  : 'bg-white/12'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
-                  <div
-                    className={`flex items-center justify-between gap-3 ${
-                      isFullRow
-                        ? 'border-t border-white/10 pt-3 sm:shrink-0 sm:border-t-0 sm:pt-0'
-                        : 'mt-2 border-t border-white/10 pt-3'
-                    }`}
-                  >
-                    <div className="font-mono-num inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.06em] text-sky-300">
-                      <Film className="h-3.5 w-3.5 text-sky-400" />
-                      <span>{locPack.adLabel}</span>
-                    </div>
-
+                  <div className="mt-1 flex items-center justify-end border-t border-white/10 pt-3">
                     <button
                       type="button"
                       data-watch-ad-pack={pack.id}
                       disabled={anyAdBusy}
                       onClick={() => onBuyFlysPack(pack.id)}
-                      className="btn-chamfer font-racing inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap bg-[#f05a28] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.08em] text-white transition hover:bg-[#ff703d] disabled:cursor-not-allowed disabled:opacity-55"
+                      className="btn-chamfer font-racing inline-flex w-full cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap bg-[#f05a28] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.08em] text-white transition hover:bg-[#ff703d] disabled:cursor-not-allowed disabled:opacity-55"
                     >
                       <PlayCircle className="h-3.5 w-3.5" />
-                      <span>{isLoadingThis ? ui.adLoading : ui.watchAd}</span>
+                      <span>
+                        {isLoadingThis
+                          ? ui.adLoading
+                          : required > 1
+                          ? ui.watchAdStep(nextStep, required)
+                          : ui.watchAd}
+                      </span>
                     </button>
                   </div>
                 </div>

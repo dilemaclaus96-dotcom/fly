@@ -17,10 +17,45 @@ export const MAX_MISSILE_STOCK = 10;
 export const AMMO_PACK_QTY = 150;
 export const AMMO_PACK_COST_FLYS = 65;
 export const MISSILE_PACK_QTY = 2;
-export const MISSILE_PACK_COST_FLYS = 135;
-export const KILL_BONUS_FLYS = 30;
+export const MISSILE_PACK_COST_FLYS = 120;
+export const KILL_BONUS_FLYS = 40;
 export const FLYS_PER_COIN = 10;
-export const FREE_MAP_IDS: MapId[] = MAPS.map((m) => m.id);
+export const MAX_MAP_MISSILE_PICKUPS = 5;
+export const FREE_MAP_IDS: MapId[] = MAPS.filter((m) => m.isFree).map((m) => m.id);
+export const FREE_PLANE_IDS: PlaneId[] = PLANES.filter((p) => p.isFree).map((p) => p.id);
+
+/**
+ * Computes collectible in-flight missile pickup count per track (strictly <= 5).
+ * Scales cleanly with track difficulty tier & course length; track pickups are
+ * single-race temporary ammo only and NEVER accumulate into persistent Hangar reserve.
+ */
+export function computeMapMissilePickupCount(
+  courseLengthMeters: number,
+  difficultyTier: number
+): number {
+  if (difficultyTier <= 2 || courseLengthMeters < 7800) return 2;
+  if (difficultyTier <= 4 || courseLengthMeters < 9600) return 3;
+  if (difficultyTier <= 6 || courseLengthMeters < 11400) return 4;
+  return MAX_MAP_MISSILE_PICKUPS;
+}
+
+/**
+ * Enforces strict in-flight missile rack capacity:
+ * - Track pickups never overfill past `carryCap` (2 or 4 depending on aircraft).
+ * - If rack is already full (missiles not fired yet), collection is declined so rack stays capped.
+ * - After firing a salvo (`currentMissiles < carryCap`), track pickups refill open hardpoints +1 at a time.
+ */
+export function tryCollectTrackMissile(
+  currentMissiles: number,
+  carryCap: number
+): { collected: boolean; nextMissiles: number } {
+  const cap = Math.max(0, Math.floor(carryCap));
+  const cur = Math.max(0, Math.floor(currentMissiles));
+  if (cap <= 0 || cur >= cap) {
+    return { collected: false, nextMissiles: cur };
+  }
+  return { collected: true, nextMissiles: Math.min(cap, cur + 1) };
+}
 
 export interface PilotSave {
   flys: number;
@@ -33,10 +68,13 @@ export interface PilotSave {
   armorLevels: Partial<Record<PlaneId, number>>; // 0..5 per plane
   missileRackBonus: Partial<Record<PlaneId, number>>;
   mapWins: Partial<Record<MapId, number>>;
+  completedMissions: Partial<Record<MapId, boolean>>;
   bestTimesSec: Partial<Record<MapId, number>>;
   totalKills: number;
   racesCompleted: number;
+  adPackProgress: Partial<Record<string, number>>;
   muted: boolean;
+  musicMuted: boolean;
   lang: AppLang;
 }
 
@@ -72,15 +110,37 @@ export interface RaceFinishInput {
   kills: number;
   ringsPassed: number;
   coinsCollected?: number;
+  encounterFlys?: number;
+  stuntsPassed?: number;
+  nearMisses?: number;
+  barrelRolls?: number;
+  finalArmorPct?: number;
+  boostTimeSec?: number;
+  obstacleHits?: number;
+  missilesCollected?: number;
   ammoUsed: number;
   missilesUsed: number;
 }
 
+export interface MissionEvaluation {
+  completed: boolean;
+  current: number;
+  target: number;
+}
+
 export interface RacePayout {
-  podiumFlys: number; // 0 if 4th-6th or destroyed!
+  podiumFlys: number; // Podium 1st-3rd prize (0 on 4th-6th or crash)
+  finishFlys: number; // Completion reward for reaching the finish line in 4th-6th
   killFlys: number;
   coinFlys: number; // ALWAYS kept from Flys coins collected along the route!
   ringFlys: number; // alias of coinFlys
+  missionBonusFlys: number;
+  missionCompleted: boolean;
+  missionNewlyCompleted: boolean;
+  missionCurrent: number;
+  missionTarget: number;
+  newlyUnlockedMapId: MapId | null;
+  newlyUnlockedPlaneIds: PlaneId[];
   totalFlys: number;
   isNewRecord: boolean;
 }
@@ -88,8 +148,8 @@ export interface RacePayout {
 export function createDefaultSave(): PilotSave {
   return {
     flys: 280,
-    ownedPlanes: ['strizh_1', 'korsar_2'], // First 2 aircraft FREE!
-    ownedMaps: [...FREE_MAP_IDS], // All 10 maps FREE!
+    ownedPlanes: [...FREE_PLANE_IDS], // First 3 aircraft FREE (including Typhoon with missiles!)
+    ownedMaps: [...FREE_MAP_IDS], // First 3 tracks open; tracks 4..30 unlock via missions
     selectedPlaneId: 'strizh_1',
     selectedMapId: 'canyon',
     ammo: 999,
@@ -97,10 +157,13 @@ export function createDefaultSave(): PilotSave {
     armorLevels: {},
     missileRackBonus: {},
     mapWins: {},
+    completedMissions: {},
     bestTimesSec: {},
     totalKills: 0,
     racesCompleted: 0,
+    adPackProgress: {},
     muted: false,
+    musicMuted: false,
     lang: detectDefaultLang(),
   };
 }
@@ -114,18 +177,37 @@ export function loadPilotSave(): PilotSave {
     const parsed = JSON.parse(raw) as Partial<PilotSave> | null;
     if (!parsed || typeof parsed !== 'object') return def;
 
-    const owned = new Set<PlaneId>(['strizh_1', 'korsar_2']);
+    const completedMissions: Partial<Record<MapId, boolean>> = {};
+    if (parsed.completedMissions && typeof parsed.completedMissions === 'object' && !Array.isArray(parsed.completedMissions)) {
+      for (const m of MAPS) {
+        if ((parsed.completedMissions as Record<string, unknown>)[m.id] === true) {
+          completedMissions[m.id] = true;
+        }
+      }
+    }
+    const completedCount = Object.values(completedMissions).filter(Boolean).length;
+
+    const owned = new Set<PlaneId>(FREE_PLANE_IDS);
+    for (const p of PLANES) {
+      if (!p.isFree && (p.unlockMissionsRequired ?? 0) > 0 && completedCount >= (p.unlockMissionsRequired ?? 0)) {
+        owned.add(p.id);
+      }
+    }
     if (Array.isArray(parsed.ownedPlanes)) {
       for (const id of parsed.ownedPlanes) {
         if (PLANES.some((p) => p.id === id)) owned.add(id as PlaneId);
       }
     }
+
     const ownedMaps = new Set<MapId>(FREE_MAP_IDS);
-    if (Array.isArray(parsed.ownedMaps)) {
-      for (const id of parsed.ownedMaps) {
-        if (MAPS.some((m) => m.id === id)) ownedMaps.add(id as MapId);
+    for (let i = 0; i < MAPS.length; i++) {
+      const m = MAPS[i];
+      const prev = i > 0 ? MAPS[i - 1] : null;
+      if (completedMissions[m.id] || (prev && completedMissions[prev.id])) {
+        ownedMaps.add(m.id);
       }
     }
+
     const selPlane =
       parsed.selectedPlaneId && owned.has(parsed.selectedPlaneId as PlaneId)
         ? (parsed.selectedPlaneId as PlaneId)
@@ -155,10 +237,25 @@ export function loadPilotSave(): PilotSave {
       armorLevels: safeObj(parsed.armorLevels),
       missileRackBonus: safeObj(parsed.missileRackBonus),
       mapWins: safeObj(parsed.mapWins),
+      completedMissions,
       bestTimesSec: safeObj(parsed.bestTimesSec),
       totalKills: safeInt(parsed.totalKills, def.totalKills),
       racesCompleted: safeInt(parsed.racesCompleted, def.racesCompleted),
+      adPackProgress: (() => {
+        const clean: Partial<Record<string, number>> = {};
+        if (parsed.adPackProgress && typeof parsed.adPackProgress === 'object' && !Array.isArray(parsed.adPackProgress)) {
+          for (const pack of FLYS_STORE_PACKS) {
+            const raw = (parsed.adPackProgress as Record<string, unknown>)[pack.id];
+            if (typeof raw === 'number' && Number.isFinite(raw)) {
+              const clamped = Math.max(0, Math.min(pack.adsRequired - 1, Math.floor(raw)));
+              if (clamped > 0) clean[pack.id] = clamped;
+            }
+          }
+        }
+        return clean;
+      })(),
       muted: Boolean(parsed.muted),
+      musicMuted: Boolean(parsed.musicMuted),
       lang: parsed.lang === 'en' || parsed.lang === 'ru' ? parsed.lang : def.lang,
     };
   } catch {
@@ -204,14 +301,14 @@ export function computePlaneCombatStats(planeId: PlaneId, save: PilotSave): Comp
 
 export function getArmorUpgradeCostFlys(planeId: PlaneId, currentLevel: number): number {
   const p = getPlaneById(planeId);
-  const tierFactor = 1 + (p.index - 1) * 0.14;
-  return Math.round((140 + currentLevel * 125) * tierFactor);
+  const tierFactor = 1 + (p.index - 1) * 0.12;
+  return Math.round((115 + currentLevel * 100) * tierFactor);
 }
 
 /**
- * Combat damage model:
- * While Armor > 0, Armor absorbs 78% of incoming damage while HP takes 22% bleed.
- * Once Armor reaches 0, remaining overflow and subsequent hits deal 100% to HP.
+ * Combat damage model (100% Armor-First):
+ * While Armor > 0, Armor absorbs 100% of incoming damage (zero HP bleed!).
+ * Only once Armor reaches 0 does overflow and subsequent damage hit HP.
  */
 export function applyIncomingDamage(
   currentArmor: number,
@@ -225,18 +322,12 @@ export function applyIncomingDamage(
   let hpLost = 0;
 
   if (armor > 0) {
-    const desiredArmorAbsorb = dmg * 0.78;
-    if (armor >= desiredArmorAbsorb) {
-      armorLost = desiredArmorAbsorb;
-      hpLost = dmg * 0.22;
-      armor -= armorLost;
-      hp -= hpLost;
-    } else {
-      armorLost = armor;
-      const unabsorbed = dmg - armor;
-      armor = 0;
-      hpLost = unabsorbed;
-      hp -= hpLost;
+    armorLost = Math.min(armor, dmg);
+    armor -= armorLost;
+    const overflow = dmg - armorLost;
+    if (overflow > 0) {
+      hpLost = overflow;
+      hp -= overflow;
     }
   } else {
     hpLost = dmg;
@@ -254,32 +345,135 @@ export function applyIncomingDamage(
   };
 }
 
+export function getCompletedMissionCount(save: Pick<PilotSave, 'completedMissions'>): number {
+  let count = 0;
+  for (const m of MAPS) {
+    if (save.completedMissions?.[m.id]) count++;
+  }
+  return count;
+}
+
+export function isMapUnlocked(
+  save: Pick<PilotSave, 'completedMissions' | 'ownedMaps'>,
+  mapId: MapId
+): boolean {
+  const idx = MAPS.findIndex((m) => m.id === mapId);
+  if (idx < 0) return false;
+  const map = MAPS[idx];
+  if (map.isFree || map.index <= 3) return true;
+  if (save.completedMissions?.[mapId]) return true;
+  const prev = MAPS[idx - 1];
+  return Boolean(prev && save.completedMissions?.[prev.id]);
+}
+
+export function isPlaneUnlockedByMissions(
+  save: Pick<PilotSave, 'completedMissions' | 'ownedPlanes'>,
+  planeId: PlaneId
+): boolean {
+  const p = getPlaneById(planeId);
+  if (p.isFree || save.ownedPlanes.includes(planeId)) return true;
+  const req = p.unlockMissionsRequired ?? 0;
+  return req <= 0 || getCompletedMissionCount(save) >= req;
+}
+
+export function getNextLockedPlane(save: Pick<PilotSave, 'completedMissions' | 'ownedPlanes'>) {
+  return PLANES.find((p) => !isPlaneUnlockedByMissions(save, p.id)) ?? null;
+}
+
+export function evaluateMissionProgress(
+  mapId: MapId,
+  input: Pick<
+    RaceFinishInput,
+    | 'survived'
+    | 'reachedFinish'
+    | 'placement'
+    | 'kills'
+    | 'ringsPassed'
+    | 'coinsCollected'
+    | 'stuntsPassed'
+    | 'nearMisses'
+    | 'barrelRolls'
+    | 'finalArmorPct'
+    | 'boostTimeSec'
+    | 'obstacleHits'
+    | 'missilesCollected'
+  >
+): MissionEvaluation {
+  const map = getMapById(mapId);
+  const m = map.mission;
+  const finished = input.survived && input.reachedFinish;
+
+  switch (m.type) {
+    case 'finish_top': {
+      const completed = finished && input.placement >= 1 && input.placement <= m.target;
+      return {
+        completed,
+        current: completed ? m.target : finished ? Math.max(0, m.target - (input.placement - m.target)) : 0,
+        target: m.target,
+      };
+    }
+    case 'collect_coins': {
+      const coins = Math.max(0, input.coinsCollected ?? input.ringsPassed ?? 0);
+      return { completed: coins >= m.target, current: Math.min(m.target, coins), target: m.target };
+    }
+    case 'clean_stunts': {
+      const stunts = Math.max(0, input.stuntsPassed ?? 0);
+      return { completed: stunts >= m.target, current: Math.min(m.target, stunts), target: m.target };
+    }
+    case 'near_misses': {
+      const nm = Math.max(0, input.nearMisses ?? 0);
+      return { completed: nm >= m.target, current: Math.min(m.target, nm), target: m.target };
+    }
+    case 'barrel_rolls': {
+      const rolls = Math.max(0, input.barrelRolls ?? 0);
+      return { completed: rolls >= m.target, current: Math.min(m.target, rolls), target: m.target };
+    }
+    case 'destroy_rivals': {
+      const kills = Math.max(0, input.kills ?? 0);
+      return { completed: kills >= m.target, current: Math.min(m.target, kills), target: m.target };
+    }
+    case 'survive_armor': {
+      const armorPct = Math.max(0, Math.round(input.finalArmorPct ?? 0));
+      const completed = finished && armorPct >= m.target;
+      return { completed, current: finished ? Math.min(m.target, armorPct) : 0, target: m.target };
+    }
+    case 'boost_time': {
+      const sec = Math.max(0, Math.floor(input.boostTimeSec ?? 0));
+      return { completed: sec >= m.target, current: Math.min(m.target, sec), target: m.target };
+    }
+    case 'clean_finish': {
+      const hits = Math.max(0, Math.round(input.obstacleHits ?? 0));
+      const completed = finished && hits <= m.target;
+      return { completed, current: hits, target: m.target };
+    }
+    case 'collect_missiles': {
+      const picked = Math.max(0, Math.round(input.missilesCollected ?? 0));
+      return { completed: picked >= m.target, current: Math.min(m.target, picked), target: m.target };
+    }
+  }
+}
+
 export function buyPlaneWithFlys(
   save: PilotSave,
   planeId: PlaneId,
   lang: AppLang = save.lang ?? 'ru'
 ): { save: PilotSave; ok: boolean; reason?: string } {
-  if (save.ownedPlanes.includes(planeId)) {
-    return { ok: true, save: { ...save, selectedPlaneId: planeId } };
+  if (isPlaneUnlockedByMissions(save, planeId)) {
+    const nextOwned = save.ownedPlanes.includes(planeId)
+      ? save.ownedPlanes
+      : [...save.ownedPlanes, planeId];
+    return { ok: true, save: { ...save, ownedPlanes: nextOwned, selectedPlaneId: planeId } };
   }
   const p = getPlaneById(planeId);
-  if (save.flys < p.priceFlys) {
-    const missing = p.priceFlys - save.flys;
-    return {
-      ok: false,
-      save,
-      reason: lang === 'en' ? `Need ${missing} more Flys` : `Не хватает ${missing} Flys`,
-    };
-  }
+  const req = p.unlockMissionsRequired ?? 1;
+  const done = getCompletedMissionCount(save);
   return {
-    ok: true,
-    save: {
-      ...save,
-      flys: save.flys - p.priceFlys,
-      ownedPlanes: [...save.ownedPlanes, planeId],
-      selectedPlaneId: planeId,
-      missileStock: p.hasMissiles ? Math.max(save.missileStock, p.baseMissileCapacity) : save.missileStock,
-    },
+    ok: false,
+    save,
+    reason:
+      lang === 'en'
+        ? `Complete ${req} missions to unlock (${done}/${req})`
+        : `Выполните ${req} миссий для открытия (${done}/${req})`,
   };
 }
 
@@ -289,7 +483,7 @@ export function buyMapWithFlys(
   lang: AppLang = save.lang ?? 'ru'
 ): { save: PilotSave; ok: boolean; reason?: string } {
   const m = getMapById(mapId);
-  if (m.isFree || save.ownedMaps.includes(mapId)) {
+  if (isMapUnlocked(save, mapId)) {
     return {
       ok: true,
       save: {
@@ -299,22 +493,14 @@ export function buyMapWithFlys(
       },
     };
   }
-  if (save.flys < m.priceFlys) {
-    const missing = m.priceFlys - save.flys;
-    return {
-      ok: false,
-      save,
-      reason: lang === 'en' ? `Need ${missing} more Flys` : `Не хватает ${missing} Flys`,
-    };
-  }
+  const prevIdx = Math.max(1, m.index - 1);
   return {
-    ok: true,
-    save: {
-      ...save,
-      flys: save.flys - m.priceFlys,
-      ownedMaps: [...save.ownedMaps, mapId],
-      selectedMapId: mapId,
-    },
+    ok: false,
+    save,
+    reason:
+      lang === 'en'
+        ? `Complete Track ${prevIdx} mission first`
+        : `Сначала выполните миссию трассы ${prevIdx}`,
   };
 }
 
@@ -387,7 +573,7 @@ export function upgradePlaneArmor(
   lang: AppLang = save.lang ?? 'ru'
 ): { save: PilotSave; ok: boolean; reason?: string } {
   if (!save.ownedPlanes.includes(planeId)) {
-    return { ok: false, save, reason: lang === 'en' ? 'Unlock this aircraft first' : 'Сначала купите этот самолёт' };
+    return { ok: false, save, reason: lang === 'en' ? 'Unlock this aircraft via missions first' : 'Сначала откройте этот самолёт миссиями' };
   }
   const lv = save.armorLevels[planeId] || 0;
   if (lv >= MAX_ARMOR_LEVEL) {
@@ -410,18 +596,70 @@ export function upgradePlaneArmor(
   };
 }
 
-export function purchaseFlysPack(
-  save: PilotSave,
-  packId: string
-): { save: PilotSave; ok: boolean } {
+export interface AdPackWatchResult {
+  save: PilotSave;
+  ok: boolean;
+  completed: boolean;
+  watched: number;
+  required: number;
+  flysGranted: number;
+  missilesGranted: number;
+}
+
+export function getAdPackProgress(save: PilotSave, packId: string): number {
   const pack = FLYS_STORE_PACKS.find((f) => f.id === packId);
-  if (!pack) return { ok: false, save };
+  if (!pack) return 0;
+  const raw = save.adPackProgress?.[packId] ?? 0;
+  return Math.max(0, Math.min(pack.adsRequired - 1, Math.floor(raw)));
+}
+
+export function purchaseFlysPack(save: PilotSave, packId: string): AdPackWatchResult {
+  const pack = FLYS_STORE_PACKS.find((f) => f.id === packId);
+  if (!pack) {
+    return {
+      ok: false,
+      save,
+      completed: false,
+      watched: 0,
+      required: 0,
+      flysGranted: 0,
+      missilesGranted: 0,
+    };
+  }
+  const required = Math.max(1, pack.adsRequired);
+  const nextWatched = getAdPackProgress(save, packId) + 1;
+  const nextProgress = { ...(save.adPackProgress ?? {}) };
+
+  if (nextWatched >= required) {
+    delete nextProgress[packId];
+    const missilesGranted = pack.bonusMissiles || 0;
+    return {
+      ok: true,
+      completed: true,
+      watched: required,
+      required,
+      flysGranted: pack.flysGrant,
+      missilesGranted,
+      save: {
+        ...save,
+        adPackProgress: nextProgress,
+        flys: save.flys + pack.flysGrant,
+        missileStock: Math.min(MAX_MISSILE_STOCK, save.missileStock + missilesGranted),
+      },
+    };
+  }
+
+  nextProgress[packId] = nextWatched;
   return {
     ok: true,
+    completed: false,
+    watched: nextWatched,
+    required,
+    flysGranted: 0,
+    missilesGranted: 0,
     save: {
       ...save,
-      flys: save.flys + pack.flysGrant,
-      missileStock: Math.min(MAX_MISSILE_STOCK, save.missileStock + (pack.bonusMissiles || 0)),
+      adPackProgress: nextProgress,
     },
   };
 }
@@ -445,10 +683,25 @@ export function evaluateRaceFinish(
       ? map.podiumFlys[input.placement - 1]
       : 0;
 
+  // Reward crossing the finish line even outside the podium (4th..6th) so kids always earn visible progress
+  const finishRatio =
+    input.placement === 4 ? 0.6 : input.placement === 5 ? 0.45 : input.placement >= 6 ? 0.32 : 0;
+  const finishFlys =
+    input.survived && input.reachedFinish && input.placement >= 4
+      ? Math.max(25, Math.round((map.podiumFlys[2] * finishRatio) / 5) * 5)
+      : 0;
+
   const killFlys = input.kills * KILL_BONUS_FLYS;
   const coins = Math.max(0, input.coinsCollected ?? input.ringsPassed ?? 0);
-  const coinFlys = coins * FLYS_PER_COIN;
-  const totalFlys = podiumFlys + killFlys + coinFlys;
+  const encounterFlys = Math.max(0, Math.round(input.encounterFlys ?? 0));
+  const coinFlys = coins * FLYS_PER_COIN + encounterFlys;
+
+  const missionEval = evaluateMissionProgress(input.mapId, input);
+  const alreadyCompleted = Boolean(save.completedMissions?.[input.mapId]);
+  const missionNewlyCompleted = missionEval.completed && !alreadyCompleted;
+  const missionBonusFlys = missionNewlyCompleted ? map.mission.bonusFlys : 0;
+
+  const totalFlys = podiumFlys + finishFlys + killFlys + coinFlys + missionBonusFlys;
 
   const prevBest = save.bestTimesSec[input.mapId];
   const isNewRecord =
@@ -458,13 +711,48 @@ export function evaluateRaceFinish(
 
   const nextBest = isNewRecord ? input.finishTimeSec : prevBest;
 
+  const nextCompletedMissions: Partial<Record<MapId, boolean>> = missionEval.completed
+    ? { ...(save.completedMissions ?? {}), [input.mapId]: true }
+    : { ...(save.completedMissions ?? {}) };
+
+  // Unlock next sequential track upon completing this track's mission
+  const nextOwnedMaps = new Set<MapId>(save.ownedMaps);
+  let newlyUnlockedMapId: MapId | null = null;
+  if (missionEval.completed) {
+    const curIdx = MAPS.findIndex((m) => m.id === input.mapId);
+    const nextMap = curIdx >= 0 && curIdx + 1 < MAPS.length ? MAPS[curIdx + 1] : null;
+    if (nextMap && !nextOwnedMaps.has(nextMap.id)) {
+      nextOwnedMaps.add(nextMap.id);
+      newlyUnlockedMapId = nextMap.id;
+    }
+  }
+
+  // Auto-unlock aircraft strictly when total completed missions reaches requirement
+  const totalMissionsDone = Object.values(nextCompletedMissions).filter(Boolean).length;
+  const nextOwnedPlanes = new Set<PlaneId>(save.ownedPlanes);
+  const newlyUnlockedPlaneIds: PlaneId[] = [];
+  let bonusMissileReserve = 0;
+  for (const p of PLANES) {
+    const req = p.unlockMissionsRequired ?? 0;
+    if (!nextOwnedPlanes.has(p.id) && (p.isFree || (req > 0 && totalMissionsDone >= req))) {
+      nextOwnedPlanes.add(p.id);
+      newlyUnlockedPlaneIds.push(p.id);
+      if (p.hasMissiles) {
+        bonusMissileReserve = Math.max(bonusMissileReserve, p.baseMissileCapacity);
+      }
+    }
+  }
+
+  const baseMissilesAfter = Math.max(0, save.missileStock - Math.max(0, input.missilesUsed));
   const nextSave: PilotSave = {
     ...save,
     flys: save.flys + totalFlys,
-    // Missiles consumed per salvo launch
-    missileStock: Math.max(0, save.missileStock - Math.max(0, input.missilesUsed)),
+    ownedPlanes: Array.from(nextOwnedPlanes),
+    ownedMaps: Array.from(nextOwnedMaps),
+    missileStock: Math.min(MAX_MISSILE_STOCK, Math.max(baseMissilesAfter, bonusMissileReserve)),
     totalKills: save.totalKills + input.kills,
     racesCompleted: save.racesCompleted + 1,
+    completedMissions: nextCompletedMissions,
     mapWins:
       input.survived && input.reachedFinish && input.placement === 1
         ? { ...save.mapWins, [input.mapId]: (save.mapWins[input.mapId] || 0) + 1 }
@@ -477,9 +765,17 @@ export function evaluateRaceFinish(
     save: nextSave,
     payout: {
       podiumFlys,
+      finishFlys,
       killFlys,
       coinFlys,
       ringFlys: coinFlys,
+      missionBonusFlys,
+      missionCompleted: missionEval.completed,
+      missionNewlyCompleted,
+      missionCurrent: missionEval.current,
+      missionTarget: missionEval.target,
+      newlyUnlockedMapId,
+      newlyUnlockedPlaneIds,
       totalFlys,
       isNewRecord,
     },
@@ -516,7 +812,7 @@ export function getCrashRecommendation(
   const missileCap = getMaxMissileStockForPlane(planeId);
   const needsMissiles = missileCap > 0 && save.missileStock < missileCap;
   const isOldStarter = plane.index <= 2;
-  const isUnderTiered = plane.index <= 5 && map.index >= plane.index + 3;
+  const isUnderTiered = plane.index <= 5 && map.difficultyTier >= plane.index + 3;
   const en = lang === 'en';
 
   if (isOldStarter) {
@@ -526,11 +822,11 @@ export function getCrashRecommendation(
       suggestArmor: needsArmor,
       suggestMissiles: true,
       targetHangarStep: 'planes',
-      title: en ? 'UPGRADE AIRCRAFT & ARMOR' : 'КУПИТЕ НОВЫЙ САМОЛЁТ И БРОНЮ',
+      title: en ? 'SWITCH TO «TYPHOON» & UPGRADE ARMOR' : 'ВОЗЬМИТЕ «ТАЙФУН» И УСИЛЬТЕ БРОНЮ',
       message: en
-        ? 'Chances of reaching the finish in a starter prop plane are very low. Buy a faster jet with missiles and reinforce hull armor — that will carry you to the finish!'
-        : 'На старом самолёте шансы дойти до финиша очень низкие. Купите новый самолёт с ракетами и докупите броню — так вы точно дойдёте до финиша!',
-      ctaLabel: en ? 'NEW AIRCRAFT' : 'НОВЫЙ САМОЛЁТ',
+        ? 'Your 3rd free jet «Typhoon» carries homing missiles and flies much faster! Switch to it and upgrade hull armor to dominate tough tracks.'
+        : 'Бесплатный 3-й истребитель «Тайфун» быстрее и оснащён ракетами! Выберите его и усильте броню корпуса для победы.',
+      ctaLabel: en ? 'PICK AIRCRAFT' : 'ВЫБРАТЬ САМОЛЁТ',
       secondaryArmorLabel: needsArmor ? (en ? 'BUY ARMOR' : 'ДОКУПИТЬ БРОНЮ') : undefined,
     };
   }
@@ -542,16 +838,16 @@ export function getCrashRecommendation(
       suggestArmor: true,
       suggestMissiles: needsMissiles,
       targetHangarStep: 'tuning',
-      title: en ? 'BUY ARMOR & STRONGER AIRCRAFT' : 'ДОКУПИТЕ БРОНЮ И НОВЫЙ САМОЛЁТ',
+      title: en ? 'REINFORCE ARMOR FOR THIS TRACK' : 'ДОКУПИТЕ БРОНЮ ДЛЯ ЭТОЙ ТРАССЫ',
       message: en
-        ? `This tough track demands heavier protection. Buy hull armor${
-            needsMissiles ? ' and restock missiles to raise your win odds' : ''
-          }, or unlock a higher-tier jet.`
-        : `Для этой трассы нужна усиленная защита. Докупите броню${
-            needsMissiles ? ' и ракеты (повышают шанс победы)' : ''
-          } или возьмите более новый самолёт!`,
+        ? `This track hits hard. Upgrade hull armor${
+            needsMissiles ? ' and restock missiles' : ''
+          }, and complete more missions to unlock stronger jets.`
+        : `На этой трассе высокий урон. Усильте броню${
+            needsMissiles ? ' и докупите ракеты' : ''
+          }, а новые самолёты откроются за выполнение миссий!`,
       ctaLabel: en ? 'BUY ARMOR & MISSILES' : 'ДОКУПИТЬ БРОНЮ',
-      secondaryArmorLabel: en ? 'AIRCRAFT SHOP' : 'НОВЫЙ САМОЛЁТ',
+      secondaryArmorLabel: en ? 'AIRCRAFT' : 'САМОЛЁТЫ',
     };
   }
 

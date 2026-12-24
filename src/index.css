@@ -109,3 +109,41 @@
 .flys-add-btn {
   animation: flysAddGlow 2.2s ease-in-out infinite;
 }
+
+/* Steady ascending golden FRAME-ONLY glow (Mirage -> Striker -> Falcon Gold) */
+.plane-glow-mirage {
+  filter: drop-shadow(0 0 4px rgba(250, 204, 21, 0.45));
+}
+
+.plane-glow-striker {
+  filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.72))
+    drop-shadow(0 0 12px rgba(245, 158, 11, 0.36));
+}
+
+.plane-glow-falcon {
+  filter: drop-shadow(0 0 8px rgba(254, 240, 138, 0.94))
+    drop-shadow(0 0 18px rgba(251, 191, 36, 0.72));
+}
+
+/* Selected aircraft card: crisp white frame with gentle white glow */
+.plane-active-white {
+  filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.72))
+    drop-shadow(0 0 13px rgba(255, 255, 255, 0.28));
+}
+
+.plane-active-white.plane-glow-mirage {
+  filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.75))
+    drop-shadow(0 0 9px rgba(250, 204, 21, 0.48));
+}
+
+.plane-active-white.plane-glow-striker {
+  filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.78))
+    drop-shadow(0 0 12px rgba(250, 204, 21, 0.74));
+}
+
+.plane-active-white.plane-glow-falcon {
+  filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.85))
+    drop-shadow(0 0 16px rgba(251, 191, 36, 0.88));
+}
+
+

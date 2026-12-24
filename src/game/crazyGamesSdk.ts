@@ -4,11 +4,23 @@ export type AdResult = {
   reason?: string;
 };
 
+export type MidgameAdResult = {
+  shown: boolean;
+  errored?: boolean;
+};
+
 interface CrazyAdCallbacks {
   adStarted?: () => void;
   adFinished?: () => void;
-  adError?: (error?: unknown) => void;
+  adError?: (error?: unknown, errorData?: unknown) => void;
 }
+
+export interface CrazyGameSettings {
+  muteAudio?: boolean;
+  disableChat?: boolean;
+}
+
+type SettingsListener = (settings: CrazyGameSettings) => void;
 
 interface CrazyGamesSdkApi {
   environment?: 'crazygames' | 'local' | 'disabled';
@@ -19,9 +31,12 @@ interface CrazyGamesSdkApi {
     gameplayStart?: () => void;
     gameplayStop?: () => void;
     happytime?: () => void;
+    settings?: CrazyGameSettings;
+    addSettingsChangeListener?: (listener: SettingsListener) => void;
+    removeSettingsChangeListener?: (listener: SettingsListener) => void;
   };
   ad?: {
-    requestAd?: (type: 'midgame' | 'rewarded', callbacks: CrazyAdCallbacks) => void;
+    requestAd?: (type: 'midgame' | 'rewarded', callbacks: CrazyAdCallbacks) => unknown;
   };
 }
 
@@ -38,10 +53,66 @@ let sdkReady = false;
 let initPromise: Promise<void> | null = null;
 let gameplayActive = false;
 let gameQueue: Promise<void> = Promise.resolve();
+let platformAudioMuted = false;
+let settingsListenerAttached = false;
+const muteSubscribers = new Set<(muted: boolean) => void>();
 
 function getSdk(): CrazyGamesSdkApi | null {
   if (typeof window === 'undefined') return null;
   return window.CrazyGames?.SDK ?? null;
+}
+
+function readUrlMuteAudio(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('muteAudio') === 'true' || params.get('muteAudio') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function emitPlatformMute(muted: boolean): void {
+  const effective = Boolean(muted || readUrlMuteAudio());
+  if (platformAudioMuted === effective) return;
+  platformAudioMuted = effective;
+  for (const cb of muteSubscribers) {
+    try {
+      cb(effective);
+    } catch {
+      // ignore subscriber errors
+    }
+  }
+}
+
+function handleSdkSettingsChange(settings?: CrazyGameSettings): void {
+  if (!settings) return;
+  if (typeof settings.muteAudio === 'boolean') {
+    emitPlatformMute(settings.muteAudio);
+  }
+}
+
+/**
+ * Subscribe to CrazyGames platform muteAudio setting changes (including ?muteAudio=true).
+ * Immediately invokes the callback with the current platform mute state.
+ */
+export function subscribeCrazyGamesAudioMute(listener: (muted: boolean) => void): () => void {
+  if (readUrlMuteAudio()) {
+    platformAudioMuted = true;
+  }
+  muteSubscribers.add(listener);
+  try {
+    listener(platformAudioMuted);
+  } catch {
+    // ignore
+  }
+  return () => {
+    muteSubscribers.delete(listener);
+  };
+}
+
+export function isCrazyGamesPlatformMuted(): boolean {
+  return platformAudioMuted || readUrlMuteAudio();
 }
 
 export function isCrazyGamesHosted(): boolean {
@@ -50,10 +121,15 @@ export function isCrazyGamesHosted(): boolean {
 }
 
 function canUseCrazyGamesAds(sdk: CrazyGamesSdkApi | null): sdk is CrazyGamesSdkApi {
-  return Boolean(sdk && sdkReady && typeof sdk.ad?.requestAd === 'function');
+  return Boolean(
+    sdk &&
+      sdkReady &&
+      sdk.environment !== 'disabled' &&
+      typeof sdk.ad?.requestAd === 'function'
+  );
 }
 
-async function waitForSdkGlobal(timeoutMs = 2500): Promise<CrazyGamesSdkApi | null> {
+async function waitForSdkGlobal(timeoutMs = 3000): Promise<CrazyGamesSdkApi | null> {
   const existing = getSdk();
   if (existing) return existing;
   if (typeof document === 'undefined') return null;
@@ -77,7 +153,15 @@ async function waitForSdkGlobal(timeoutMs = 2500): Promise<CrazyGamesSdkApi | nu
   });
 }
 
+/**
+ * Initializes the CrazyGames HTML5 SDK v3.
+ * CRITICAL: Always calls `await sdk.init()` BEFORE inspecting `sdk.environment` or `sdk.game.settings`
+ * because in CrazyGames SDK v3 reading properties before init() can return 'disabled' or throw.
+ */
 export async function initCrazyGamesSdk(): Promise<void> {
+  if (readUrlMuteAudio()) {
+    emitPlatformMute(true);
+  }
   if (initialized) return;
   if (initPromise) return initPromise;
 
@@ -88,11 +172,29 @@ export async function initCrazyGamesSdk(): Promise<void> {
       sdkReady = false;
       return;
     }
+
     try {
       await sdk.init();
-      sdkReady = true;
+      const liveSdk = getSdk() ?? sdk;
+      const env = liveSdk.environment;
+      // Ready on CrazyGames production, QA preview wrapper, and local SDK mode (anything except 'disabled')
+      sdkReady = env !== 'disabled';
+
+      if (sdkReady && liveSdk.game) {
+        try {
+          if (liveSdk.game.settings) {
+            handleSdkSettingsChange(liveSdk.game.settings);
+          }
+          if (!settingsListenerAttached && typeof liveSdk.game.addSettingsChangeListener === 'function') {
+            liveSdk.game.addSettingsChangeListener(handleSdkSettingsChange);
+            settingsListenerAttached = true;
+          }
+        } catch {
+          // ignore if settings API is unavailable in older wrapper builds
+        }
+      }
     } catch {
-      // Safe fallback when offline, adblocked, or outside CrazyGames wrapper
+      // Safe fallback when offline, adblocked, or on non-CrazyGames preview domains
       sdkReady = false;
     } finally {
       initialized = true;
@@ -102,13 +204,13 @@ export async function initCrazyGamesSdk(): Promise<void> {
   return initPromise;
 }
 
-function enqueueGameLifecycle(call: (sdk: CrazyGamesSdkApi) => void): void {
+function enqueueGameLifecycle(call: (sdk: CrazyGamesSdkApi) => unknown): void {
   gameQueue = gameQueue.then(async () => {
     await initCrazyGamesSdk();
     const sdk = getSdk();
-    if (!sdk || !sdkReady) return;
+    if (!sdk || !sdkReady || sdk.environment === 'disabled') return;
     try {
-      call(sdk);
+      await Promise.resolve(call(sdk));
     } catch {
       // ignore outside CrazyGames
     }
@@ -140,25 +242,34 @@ export function notifyHappyTime(): void {
 }
 
 /**
- * Triggers a CrazyGames Rewarded Video Ad (with audio pause hooks).
- * Always invokes window.CrazyGames.SDK.ad.requestAd whenever the SDK is initialized;
- * only falls back to a simulated reward preview when running on an external/disabled host.
+ * Triggers a CrazyGames Rewarded Video Ad (with strict audio/game pause hooks).
+ * Always stops active gameplay first and flushes lifecycle events before calling `sdk.ad.requestAd`.
  */
 export async function requestRewardedAd(
   onAdPauseAudio?: () => void,
   onAdResumeAudio?: () => void,
   lang: 'ru' | 'en' = 'ru'
 ): Promise<AdResult> {
+  if (gameplayActive) {
+    notifyGameplayStop();
+  }
   await initCrazyGamesSdk();
+  await gameQueue;
   const sdk = getSdk();
 
   if (canUseCrazyGamesAds(sdk)) {
-    const isExternalDisabled = sdk.environment === 'disabled';
     return new Promise<AdResult>((resolve) => {
       let settled = false;
+      let started = false;
+      const startTimeoutMs = 12000;
+
       const finish = (res: AdResult) => {
         if (settled) return;
         settled = true;
+        if (startTimer !== null) {
+          clearTimeout(startTimer);
+          startTimer = null;
+        }
         try {
           onAdResumeAudio?.();
         } catch {
@@ -167,9 +278,29 @@ export async function requestRewardedAd(
         resolve(res);
       };
 
+      // Guard only against an auction hang where adStarted never fires;
+      // once an ad starts playing, never cut it short before adFinished/adError!
+      let startTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+        if (!started) {
+          finish({
+            rewarded: false,
+            simulated: false,
+            reason:
+              lang === 'en'
+                ? 'Ad request timed out — please try again'
+                : 'Реклама не ответила — попробуйте ещё раз',
+          });
+        }
+      }, startTimeoutMs);
+
       try {
-        sdk.ad!.requestAd!('rewarded', {
+        const ret = sdk.ad!.requestAd!('rewarded', {
           adStarted: () => {
+            started = true;
+            if (startTimer !== null) {
+              clearTimeout(startTimer);
+              startTimer = null;
+            }
             try {
               onAdPauseAudio?.();
             } catch {
@@ -178,10 +309,6 @@ export async function requestRewardedAd(
           },
           adFinished: () => finish({ rewarded: true, simulated: false }),
           adError: () => {
-            if (isExternalDisabled) {
-              finish({ rewarded: true, simulated: true });
-              return;
-            }
             finish({
               rewarded: false,
               simulated: false,
@@ -192,11 +319,16 @@ export async function requestRewardedAd(
             });
           },
         });
-      } catch {
-        if (isExternalDisabled) {
-          finish({ rewarded: true, simulated: true });
-          return;
+        if (ret && typeof (ret as Promise<unknown>).catch === 'function') {
+          (ret as Promise<unknown>).catch(() => {
+            finish({
+              rewarded: false,
+              simulated: false,
+              reason: lang === 'en' ? 'Ads temporarily unavailable' : 'Реклама временно недоступна',
+            });
+          });
         }
+      } catch {
         finish({
           rewarded: false,
           simulated: false,
@@ -206,13 +338,13 @@ export async function requestRewardedAd(
     });
   }
 
-  // Offline / no-SDK preview fallback so UI & rewards remain testable
+  // Offline / no-SDK preview fallback so standalone builds remain testable
   try {
     onAdPauseAudio?.();
   } catch {
     // ignore
   }
-  await new Promise((r) => window.setTimeout(r, 750));
+  await new Promise((r) => setTimeout(r, 750));
   try {
     onAdResumeAudio?.();
   } catch {
@@ -222,45 +354,85 @@ export async function requestRewardedAd(
 }
 
 /**
- * Safely triggers a CrazyGames Midgame break when restarting/transitioning between races.
- * CrazyGames internally throttles frequency; outside CrazyGames it is an instant no-op.
+ * Safely triggers a CrazyGames Midgame break at natural transitions (post-race rematch/hangar).
+ * Always stops active gameplay first and flushes queued lifecycle events before calling `sdk.ad.requestAd`.
  */
 export async function requestMidgameAd(
   onAdPauseAudio?: () => void,
   onAdResumeAudio?: () => void
-): Promise<void> {
+): Promise<MidgameAdResult> {
+  if (gameplayActive) {
+    notifyGameplayStop();
+  }
   await initCrazyGamesSdk();
+  await gameQueue;
   const sdk = getSdk();
   if (!canUseCrazyGamesAds(sdk)) {
-    return;
+    return { shown: false };
   }
 
-  await new Promise<void>((resolve) => {
+  return new Promise<MidgameAdResult>((resolve) => {
     let settled = false;
-    const done = () => {
+    let started = false;
+    const startTimeoutMs = 10000;
+
+    const done = (result: MidgameAdResult) => {
       if (settled) return;
       settled = true;
+      if (startTimer !== null) {
+        clearTimeout(startTimer);
+        startTimer = null;
+      }
       try {
         onAdResumeAudio?.();
       } catch {
         // ignore
       }
-      resolve();
+      resolve(result);
     };
+
+    let startTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+      if (!started) {
+        done({ shown: false, errored: true });
+      }
+    }, startTimeoutMs);
+
     try {
-      sdk.ad!.requestAd!('midgame', {
+      const ret = sdk.ad!.requestAd!('midgame', {
         adStarted: () => {
+          started = true;
+          if (startTimer !== null) {
+            clearTimeout(startTimer);
+            startTimer = null;
+          }
           try {
             onAdPauseAudio?.();
           } catch {
             // ignore
           }
         },
-        adFinished: done,
-        adError: done,
+        adFinished: () => done({ shown: true }),
+        adError: () => done({ shown: false, errored: true }),
       });
+      if (ret && typeof (ret as Promise<unknown>).catch === 'function') {
+        (ret as Promise<unknown>).catch(() => done({ shown: false, errored: true }));
+      }
     } catch {
-      done();
+      done({ shown: false, errored: true });
     }
   });
+}
+
+/**
+ * Resets internal module state for isolated unit testing.
+ */
+export function resetCrazyGamesSdkForTests(): void {
+  initialized = false;
+  sdkReady = false;
+  initPromise = null;
+  gameplayActive = false;
+  gameQueue = Promise.resolve();
+  platformAudioMuted = false;
+  settingsListenerAttached = false;
+  muteSubscribers.clear();
 }

@@ -4,6 +4,7 @@ import { PLANE_CARD_ART } from '../airAssets';
 import {
   blendReferencePhotoDetail,
   createCanopyGlassMaterial,
+  createSculptedPilot,
   createSculptedPropBladeGeometry,
   drawRedStar,
   FuselageStation,
@@ -443,16 +444,9 @@ export function buildStrizhRig(isSoftwareGl: boolean): AircraftRig {
   canopyBubble.position.set(0, 0.62, -0.22);
   canopyGroup.add(canopyBubble);
 
-  const pilotSeat = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.12), darkMetalMat);
-  pilotSeat.position.set(0, 0.72, 0.06);
-  canopyGroup.add(pilotSeat);
-
-  const pilotHelmet = new THREE.Mesh(
-    new THREE.SphereGeometry(0.105, 12, 10),
-    new THREE.MeshStandardMaterial({ color: 0x3b2c22, roughness: 0.75 })
-  );
-  pilotHelmet.position.set(0, 0.82, -0.14);
-  canopyGroup.add(pilotHelmet);
+  const pilot = createSculptedPilot({ style: 'vintage', scale: 1.06, seatColor: 0x3a2a1e });
+  pilot.position.set(0, 0.66, -0.10);
+  canopyGroup.add(pilot);
 
   for (const bz of [-0.62, -0.18, 0.24]) {
     const bow = new THREE.Mesh(
@@ -465,6 +459,46 @@ export function buildStrizhRig(isSoftwareGl: boolean): AircraftRig {
     canopyGroup.add(bow);
   }
   root.add(canopyGroup);
+
+  // Classic WWII dorsal whip radio mast + tension aerial wire to vertical tail fin + dorsal beacon
+  const radioMast = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.024, 0.56, 8), crimsonSolidMat);
+  radioMast.position.set(0, 0.72, 0.78);
+  radioMast.rotation.x = 0.18;
+  root.add(radioMast);
+
+  const wireStart = new THREE.Vector3(0, 0.98, 0.84);
+  const wireEnd = new THREE.Vector3(0, 1.96, 3.12);
+  const wireDir = wireEnd.clone().sub(wireStart);
+  const aerialWire = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.004, 0.004, wireDir.length(), 4),
+    darkMetalMat
+  );
+  aerialWire.position.copy(wireStart).add(wireEnd).multiplyScalar(0.5);
+  aerialWire.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), wireDir.normalize());
+  root.add(aerialWire);
+
+  const dorsalBeacon = new THREE.Mesh(
+    new THREE.SphereGeometry(0.038, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xff3b30 })
+  );
+  dorsalBeacon.position.set(0, 0.54, 1.24);
+  root.add(dorsalBeacon);
+
+  // Starboard wing leading-edge pitot tube + underwing flap actuator fairings
+  const pitotMount = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.18, 6), chromeMat);
+  pitotMount.position.set(2.85, -0.34, -1.16);
+  root.add(pitotMount);
+  const pitotNeedle = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.48, 6), chromeMat);
+  pitotNeedle.rotation.x = Math.PI / 2;
+  pitotNeedle.position.set(2.85, -0.42, -1.36);
+  root.add(pitotNeedle);
+
+  for (const fx of [-2.45, -1.42, 1.42, 2.45]) {
+    const fairing = new THREE.Mesh(new THREE.CapsuleGeometry(0.034, 0.34, 4, 8), skyBlueMat);
+    fairing.rotation.x = Math.PI / 2;
+    fairing.position.set(fx, -0.44, 0.24);
+    root.add(fairing);
+  }
 
   const { cockpitFrame, cockpitAnchor } = makeDefaultCockpitFrame(0x6b1713);
   root.add(cockpitFrame, cockpitAnchor);
@@ -546,6 +580,16 @@ export function buildStrizhRig(isSoftwareGl: boolean): AircraftRig {
 
     landingGearGroup.add(leg);
   }
+  // Rear tailwheel connected to fuselage belly by an angled steel strut + fork
+  const tailStrut = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.018, 0.34, 8), chromeMat);
+  tailStrut.position.set(0, -0.24, 2.79);
+  tailStrut.rotation.x = -0.38;
+  landingGearGroup.add(tailStrut);
+
+  const tailFork = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.04, 0.045), darkMetalMat);
+  tailFork.position.set(0, -0.37, 2.86);
+  landingGearGroup.add(tailFork);
+
   const tailWheel = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.045, 8, 16), rubberMat);
   tailWheel.rotation.y = Math.PI / 2;
   tailWheel.position.set(0, -0.38, 2.86);

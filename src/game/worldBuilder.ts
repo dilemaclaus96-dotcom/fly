@@ -1,11 +1,16 @@
 import * as THREE from 'three';
 import { MapDef } from './airCatalog';
+import { computeMapMissilePickupCount } from './airEconomy';
+import {
+  buildMapEncounterSpecs,
+  getMapSurfaceDangerKind,
+} from './courseEncounters';
 import {
   getMapDifficultyProfile,
-  ObstacleKind,
   ObstacleLogicSpec,
-  ObstacleMotionType,
 } from './obstaclePhysics';
+
+export type MissilePickupChallengeKind = 'high_climb' | 'low_dive' | 'tunnel_risk';
 
 export interface RingGateNode {
   index: number;
@@ -14,8 +19,10 @@ export interface RingGateNode {
   radius: number;
   group: THREE.Group;
   innerMesh: THREE.Object3D;
+  glowSprite?: THREE.Sprite;
   passed: boolean;
   kind?: 'coin' | 'missile';
+  challengeKind?: MissilePickupChallengeKind;
 }
 
 export interface ObstacleNode {
@@ -25,6 +32,20 @@ export interface ObstacleNode {
   rightVec: THREE.Vector3;
   upVec: THREE.Vector3;
   spinPivots: THREE.Object3D[];
+  doorLeft?: THREE.Object3D;
+  doorRight?: THREE.Object3D;
+  doorBaseHalfGap?: number;
+  bonusVisual?: THREE.Object3D;
+}
+
+export interface AnimatedArrowNode {
+  obj: THREE.Object3D;
+  mat: THREE.MeshBasicMaterial;
+  axis: 'x' | 'y' | 'z';
+  dir: number;
+  basePos: number;
+  phase: number;
+  baseOpacity: number;
 }
 
 export interface TurretNode {
@@ -81,6 +102,7 @@ export interface BuiltWorld {
   splineLength: number;
   gates: RingGateNode[];
   obstacles: ObstacleNode[];
+  animatedArrows: AnimatedArrowNode[];
   turrets: TurretNode[];
   militaryBlastEvents: MilitaryBlastEvent[];
   startLights: THREE.MeshBasicMaterial[];
@@ -160,9 +182,9 @@ function buildContinuousTerrainMesh(
   spline: THREE.CatmullRomCurve3,
   map: MapDef
 ): { geometry: THREE.BufferGeometry; useVertexColors: boolean } {
-  const segZ = 112;
-  const segX = 32;
-  const halfWidth = map.theme === 'glacier' ? 380 : 460;
+  const segZ = 144;
+  const segX = 42;
+  const halfWidth = map.theme === 'glacier' ? 400 : 480;
   const vertCount = (segZ + 1) * (segX + 1);
   const positions = new Float32Array(vertCount * 3);
   const uvs = new Float32Array(vertCount * 2);
@@ -171,39 +193,44 @@ function buildContinuousTerrainMesh(
 
   const tmp = new THREE.Color();
   const cValleyDark = new THREE.Color(0x1f4729);
-  const cValleyBright = new THREE.Color(0x3a6e3c);
+  const cValleyBright = new THREE.Color(0x3f7842);
   const cGranite = new THREE.Color(0x5e6770);
-  const cSnow = new THREE.Color(0xeef5fc);
+  const cSnow = new THREE.Color(0xf1f7fe);
 
-  const cCanyonFloor = new THREE.Color(0xa14d28);
-  const cCanyonMid = new THREE.Color(0xd27042);
-  const cCanyonRim = new THREE.Color(0xe89b60);
+  const cCanyonFloor = new THREE.Color(0xb1552b);
+  const cCanyonMid = new THREE.Color(0xd77647);
+  const cCanyonRim = new THREE.Color(0xf0a66c);
 
-  const cGlacierBase = new THREE.Color(0x2d7091);
+  const cGlacierBase = new THREE.Color(0x28698a);
   const cGlacierIce = new THREE.Color(0x9be2f7);
-  const cGlacierRim = new THREE.Color(0xe6f8ff);
+  const cGlacierRim = new THREE.Color(0xeaf9ff);
 
-  const cSaharaDeep = new THREE.Color(0xb67936);
-  const cSaharaCrest = new THREE.Color(0xf1be72);
+  const cSaharaDeep = new THREE.Color(0xc2813b);
+  const cSaharaCrest = new THREE.Color(0xf4c47a);
 
-  const cBasaltFloor = new THREE.Color(0x221717);
-  const cBasaltCliff = new THREE.Color(0x3d2a2a);
-  const cCalderaEmber = new THREE.Color(0x6b2819);
+  const cBasaltFloor = new THREE.Color(0x231717);
+  const cBasaltCliff = new THREE.Color(0x452f2f);
+  const cCalderaEmber = new THREE.Color(0x7c2d17);
 
   const tmpPt = new THREE.Vector3();
+  const prevPt = new THREE.Vector3();
   const tmpTan = new THREE.Vector3();
   const tmpRight = new THREE.Vector3();
+  let arcDist = 0;
 
   for (let iz = 0; iz <= segZ; iz++) {
     const rawT = iz / segZ;
     const clampedT = Math.max(0, Math.min(1, rawT));
     spline.getPointAt(clampedT, tmpPt);
+    if (iz > 0) arcDist += tmpPt.distanceTo(prevPt);
+    prevPt.copy(tmpPt);
     spline.getTangentAt(clampedT, tmpTan).normalize();
     tmpRight.crossVectors(tmpTan, WORLD_UP).normalize();
 
-    // Extend ends gently beyond 0..1 so horizon never drops off abruptly
+    // Smooth wide amphitheater opening around Hangar / Start gantry so backdrop feels expansive and scenic
+    const startEase = Math.max(0, 1 - iz / 26);
     const extraZ =
-      rawT < 0 ? rawT * 420 : rawT > 1 ? (rawT - 1) * 420 : 0;
+      rawT < 0 ? rawT * 460 : rawT > 1 ? (rawT - 1) * 460 : 0;
     const cx = tmpPt.x + tmpTan.x * extraZ;
     const cz = tmpPt.z + tmpTan.z * extraZ;
     const pathY = tmpPt.y;
@@ -217,78 +244,74 @@ function buildContinuousTerrainMesh(
       const wx = cx + tmpRight.x * lat;
       const wz = cz + tmpRight.z * lat;
 
-      // Subtle multi-octave noise along world coords
-      const ridge1 = Math.abs(Math.sin(wz * 0.0042 + wx * 0.0029 + map.index));
-      const ridge2 = Math.abs(Math.cos(wz * 0.0095 - wx * 0.0072 + map.index * 1.7));
+      const ridge1 = Math.abs(Math.sin(wz * 0.0044 + wx * 0.0031 + map.index));
+      const ridge2 = Math.abs(Math.cos(wz * 0.0105 - wx * 0.0078 + map.index * 1.7));
+      const strata = Math.sin(wz * 0.018 + wx * 0.012) * 3.5;
       const roll = Math.sin(wz * 0.006 + sNorm * 4.5) * Math.cos(wx * 0.005);
 
       let y = 0;
 
       if (map.theme === 'canyon') {
-        // Wide dry flat canyon bed (clear >= 66m at start gantry!), then dramatic stepped sandstone terraces
-        const startWide = iz < 8 ? 72 : 52;
-        const tRim = Math.max(0, (absLat - startWide) / 145);
-        const mesaStep = Math.floor(Math.min(3.5, tRim * 3.4)) * 34 + (tRim * 3.4 % 1) * 18;
-        const cliff = Math.pow(Math.min(1.35, tRim), 1.25) * 155 + mesaStep * 0.55;
-        y = 16 + roll * 4 + cliff + ridge1 * (absLat > startWide ? 55 : 3);
+        const startWide = 64 + startEase * 112;
+        const tRim = Math.max(0, (absLat - startWide) / 165);
+        const mesaStep = Math.floor(Math.min(4.2, tRim * 3.8)) * 30 + ((tRim * 3.8) % 1) * 14;
+        const cliff = (Math.pow(Math.min(1.4, tRim), 1.25) * 156 + mesaStep * 0.54) * (1 - startEase * 0.76);
+        const riverCut = absLat < 18 ? -2.4 : 0;
+        y = 16 + riverCut + roll * 4 + cliff + (absLat > startWide ? (ridge1 * 48 + strata) * (1 - startEase * 0.72) : 2);
         const hNorm = Math.max(0, Math.min(1, (y - 14) / 210));
         if (hNorm < 0.35) tmp.copy(cCanyonFloor).lerp(cCanyonMid, hNorm / 0.35);
         else tmp.copy(cCanyonMid).lerp(cCanyonRim, (hNorm - 0.35) / 0.65);
       } else if (map.theme === 'forest') {
-        // Continuous Alpine Mountain Valley: lush emerald meadows above lake level (y=11),
-        // dipping into calm mountain lake basins where sin < -0.5, rising into jagged snow-capped ridges!
         const valleyFloor = 16 + Math.sin(wz * 0.0028) * 8.5 + (absLat > 26 ? 4 : -2);
-        const tSlope = Math.max(0, (absLat - 46) / 215);
+        const tSlope = Math.max(0, (absLat - (48 + startEase * 24)) / 215);
         const alpineRidge =
-          Math.pow(tSlope, 1.28) * 235 +
-          Math.pow(tSlope, 0.82) * (ridge1 * 92 + ridge2 * 46);
+          Math.pow(tSlope, 1.25) * 242 +
+          Math.pow(tSlope, 0.8) * (ridge1 * 96 + ridge2 * 48);
         y = valleyFloor + alpineRidge;
-        const hNorm = Math.max(0, Math.min(1, (y - 12) / 290));
-        const snowLine = 0.56 + Math.sin(wz * 0.005 + wx * 0.004) * 0.07;
+        const hNorm = Math.max(0, Math.min(1, (y - 12) / 295));
+        const snowLine = 0.54 + Math.sin(wz * 0.005 + wx * 0.004) * 0.07;
         if (hNorm < 0.34) tmp.copy(cValleyDark).lerp(cValleyBright, hNorm / 0.34);
         else if (hNorm < snowLine)
           tmp.copy(cValleyBright).lerp(cGranite, (hNorm - 0.34) / Math.max(0.08, snowLine - 0.34));
         else tmp.copy(cGranite).lerp(cSnow, Math.min(1, (hNorm - snowLine) / 0.16));
       } else if (map.theme === 'glacier') {
-        // Sheer towering ice canyon cliffs (wide clear corridor at start gantry!)
-        const startWide = iz < 8 ? 72 : 56;
-        const tWall = Math.max(0, (absLat - startWide) / 110);
-        const steppedIce = Math.pow(Math.min(1.4, tWall), 0.78) * 215 + ridge1 * (absLat > startWide ? 62 : 2);
+        const startWide = 56 + startEase * 38;
+        const tWall = Math.max(0, (absLat - startWide) / 114);
+        const steppedIce = Math.pow(Math.min(1.42, tWall), 0.78) * 222 + (absLat > startWide ? ridge1 * 64 + strata : 2);
         y = 14 + steppedIce + Math.sin(wz * 0.008) * 3;
-        const hNorm = Math.max(0, Math.min(1, (y - 12) / 245));
+        const hNorm = Math.max(0, Math.min(1, (y - 12) / 250));
         if (hNorm < 0.45) tmp.copy(cGlacierBase).lerp(cGlacierIce, hNorm / 0.45);
         else tmp.copy(cGlacierIce).lerp(cGlacierRim, (hNorm - 0.45) / 0.55);
       } else if (map.theme === 'desert') {
-        // Continuous rolling wind-sculpted Sahara sand dunes & stepped desert plateaus
-        const duneWave = Math.abs(Math.sin(wz * 0.0055 + wx * 0.0038)) * 30;
-        const duneShelf = Math.max(0, (absLat - 48) / 260) * 85;
+        const duneWave = Math.abs(Math.sin(wz * 0.0055 + wx * 0.0038)) * 32;
+        const duneShelf = Math.max(0, (absLat - 50) / 255) * 92;
         y = 14 + duneWave + duneShelf + roll * 10;
-        const hNorm = Math.max(0, Math.min(1, (y - 14) / 95));
+        const hNorm = Math.max(0, Math.min(1, (y - 14) / 100));
         tmp.copy(cSaharaDeep).lerp(cSaharaCrest, hNorm);
       } else {
-        // Map 9 Volcano: rugged dark obsidian caldera terrain with sunken glowing magma river channel at center!
         const meander = Math.sin(wz * 0.0035) * 24;
         const distFromMagmaRiver = Math.abs(lat - meander);
-        const riverDip = distFromMagmaRiver < 32 ? -10 : 0;
-        const tWall = Math.max(0, (absLat - 42) / 175);
+        const riverDip = distFromMagmaRiver < 34 ? -10 : 0;
+        const tWall = Math.max(0, (absLat - (44 + startEase * 24)) / 172);
         const calderaWall =
-          Math.pow(tWall, 1.1) * 195 + (absLat > 42 ? ridge1 * 76 + ridge2 * 36 : 0);
+          Math.pow(tWall, 1.08) * 204 + (absLat > 44 ? ridge1 * 78 + ridge2 * 38 : 0);
         y = 20 + riverDip + calderaWall + roll * 4;
-        const hNorm = Math.max(0, Math.min(1, (y - 14) / 215));
+        const hNorm = Math.max(0, Math.min(1, (y - 14) / 220));
         if (hNorm < 0.25) tmp.copy(cCalderaEmber).lerp(cBasaltFloor, hNorm / 0.25);
         else tmp.copy(cBasaltFloor).lerp(cBasaltCliff, (hNorm - 0.25) / 0.75);
       }
 
       // Clamp floor clearance comfortably under waypoints
-      y = Math.min(y, pathY + (absLat < 60 ? -24 : 260));
+      y = Math.min(y, pathY + (absLat < 64 ? -24 : 265));
 
       const idx = iz * (segX + 1) + ix;
       positions[idx * 3] = wx;
       positions[idx * 3 + 1] = y;
       positions[idx * 3 + 2] = wz;
 
-      uvs[idx * 2] = u * 10;
-      uvs[idx * 2 + 1] = rawT * 46;
+      // World-scale horizontal strata UV mapping so canyon layers read smoothly across slopes
+      uvs[idx * 2] = (lat * 0.55 + arcDist * 0.22) / 132;
+      uvs[idx * 2 + 1] = (arcDist + y * 0.42) / 132;
 
       colors[idx * 3] = tmp.r;
       colors[idx * 3 + 1] = tmp.g;
@@ -492,6 +515,75 @@ function createFlysCoinEmblemTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/**
+ * Rich seamless 512x512 alpine meadow, mossy slate rock strata, and pine needle ground texture
+ * for Map 3 (Alpine Forest) so slopes have crisp high-detail surface texture alongside vertex colors!
+ */
+function createAlpineForestTerrainTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#cad8cc';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle horizontal geological rock & meadow strata
+  for (let y = 0; y < 512; y += 6) {
+    const shade = 186 + Math.round(Math.sin(y * 0.085) * 24 + Math.cos(y * 0.21) * 14);
+    ctx.fillStyle = `rgba(${shade - 12}, ${shade}, ${shade - 8}, 0.28)`;
+    ctx.fillRect(0, y, 512, 6);
+  }
+
+  // Organic pine-needle / moss & weathered granite speckles wrapped seamlessly
+  let s = 9187;
+  const nextRand = () => {
+    s = (s * 48271) % 2147483647;
+    return (s & 0xfffffff) / 0xfffffff;
+  };
+  for (let i = 0; i < 420; i++) {
+    const x = nextRand() * 512;
+    const y = nextRand() * 512;
+    const r = 4 + nextRand() * 16;
+    const dark = i % 3 === 0;
+    const moss = i % 3 === 1;
+    const col = dark
+      ? 'rgba(54, 78, 58, 0.22)'
+      : moss
+      ? 'rgba(88, 128, 86, 0.24)'
+      : 'rgba(232, 240, 236, 0.20)';
+    for (const ox of [-512, 0, 512]) {
+      for (const oy of [-512, 0, 512]) {
+        const px = x + ox;
+        const py = y + oy;
+        if (px + r < 0 || px - r > 512 || py + r < 0 || py - r > 512) continue;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // Sharp granite fracture seams
+  ctx.strokeStyle = 'rgba(44, 58, 52, 0.22)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 28; i++) {
+    const y0 = nextRand() * 512;
+    ctx.beginPath();
+    ctx.moveTo(0, y0);
+    ctx.bezierCurveTo(170, y0 + (nextRand() - 0.5) * 34, 340, y0 + (nextRand() - 0.5) * 34, 512, y0);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3.2, 3.2);
+  return tex;
+}
+
 function createStartFinishGantry(
   pos: THREE.Vector3,
   tangent: THREE.Vector3,
@@ -508,33 +600,56 @@ function createStartFinishGantry(
   const pillarMat = new THREE.MeshStandardMaterial({
     color: 0x1e293b,
     metalness: 0.78,
-    roughness: 0.3,
+    roughness: 0.28,
+  });
+  const trimSteelMat = new THREE.MeshStandardMaterial({
+    color: 0x475569,
+    metalness: 0.84,
+    roughness: 0.22,
   });
   const stripeMat = new THREE.MeshBasicMaterial({ color: accentHex });
   const thrusterMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const goldFlagMat = new THREE.MeshBasicMaterial({ color: isFinish ? 0xff5a1f : 0xfbbf24 });
 
-  const span = 38;
+  const span = 40;
   const h = 44;
   for (const s of [-1, 1]) {
-    const pylon = new THREE.Mesh(new THREE.BoxGeometry(3.0, h, 3.4), pillarMat);
+    // Sleek sculpted hex-column pylon + swept aero wing fin
+    const pylon = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.5, h, 8), pillarMat);
     pylon.position.set(s * span, 0, 0);
     g.add(pylon);
 
-    const glow = new THREE.Mesh(new THREE.BoxGeometry(0.65, h * 0.86, 3.6), stripeMat);
-    glow.position.set(s * (span - 1.5), 0, 0);
+    const aeroWing = new THREE.Mesh(new THREE.BoxGeometry(11, 2.6, 5.4), trimSteelMat);
+    aeroWing.position.set(s * (span + 5.5), h * 0.44, 0);
+    aeroWing.rotation.z = s * 0.22;
+    g.add(aeroWing);
+
+    // Swept angled diagonal racing strut
+    const brace = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 16, 6), trimSteelMat);
+    brace.position.set(s * (span - 4.8), h * 0.38, 0);
+    brace.rotation.z = s * -0.78;
+    g.add(brace);
+
+    const glow = new THREE.Mesh(new THREE.BoxGeometry(0.75, h * 0.84, 3.8), stripeMat);
+    glow.position.set(s * (span - 1.45), 0, 0);
     g.add(glow);
 
-    const hoverPod = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 1.4, 3.2, 8), pillarMat);
-    hoverPod.position.set(s * span, -h * 0.5 - 1.6, 0);
+    // Decorative corner pennant spire + glowing beacon
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(1.4, 8.5, 6), goldFlagMat);
+    spire.position.set(s * (span + 1.5), h * 0.5 + 5.5, 0);
+    g.add(spire);
+
+    const hoverPod = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 1.5, 3.4, 8), pillarMat);
+    hoverPod.position.set(s * span, -h * 0.5 - 1.7, 0);
     g.add(hoverPod);
 
-    const jet = new THREE.Mesh(new THREE.ConeGeometry(1.5, 4.2, 8), thrusterMat);
+    const jet = new THREE.Mesh(new THREE.ConeGeometry(1.6, 4.4, 8), thrusterMat);
     jet.rotation.x = Math.PI;
-    jet.position.set(s * span, -h * 0.5 - 4.8, 0);
+    jet.position.set(s * span, -h * 0.5 - 4.9, 0);
     g.add(jet);
   }
 
-  const topBeam = new THREE.Mesh(new THREE.BoxGeometry(span * 2 + 5, 4.2, 3.8), pillarMat);
+  const topBeam = new THREE.Mesh(new THREE.BoxGeometry(span * 2 + 6, 4.4, 4.0), pillarMat);
   topBeam.position.set(0, h * 0.5, 0);
   g.add(topBeam);
 
@@ -547,16 +662,16 @@ function createStartFinishGantry(
     isFinish ? '#ff5a1f' : '#38bdf8'
   );
   const banner = new THREE.Mesh(
-    new THREE.PlaneGeometry(36, 8.6),
+    new THREE.PlaneGeometry(38, 9.2),
     new THREE.MeshBasicMaterial({ map: bannerTex })
   );
-  banner.position.set(0, h * 0.5 + 0.5, 2.1);
+  banner.position.set(0, h * 0.5 + 0.6, 2.2);
   g.add(banner);
   const bannerBack = new THREE.Mesh(
-    new THREE.PlaneGeometry(36, 8.6),
+    new THREE.PlaneGeometry(38, 9.2),
     new THREE.MeshBasicMaterial({ map: bannerTex })
   );
-  bannerBack.position.set(0, h * 0.5 + 0.5, -2.1);
+  bannerBack.position.set(0, h * 0.5 + 0.6, -2.2);
   bannerBack.rotation.y = Math.PI;
   g.add(bannerBack);
 
@@ -564,17 +679,20 @@ function createStartFinishGantry(
     for (let i = 0; i < 3; i++) {
       const mat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
       lights.push(mat);
-      const pod = new THREE.Mesh(new THREE.SphereGeometry(1.45, 10, 8), mat);
-      pod.position.set((i - 1) * 5.2, h * 0.5 - 5.2, -2.2);
+      const pod = new THREE.Mesh(new THREE.SphereGeometry(1.5, 10, 8), mat);
+      pod.position.set((i - 1) * 5.4, h * 0.5 - 5.2, -2.3);
       g.add(pod);
     }
   } else {
-    const finishLoop = new THREE.Mesh(
-      new THREE.TorusGeometry(24, 1.05, 10, 40),
-      new THREE.MeshBasicMaterial({ color: 0xff5a1f })
-    );
-    finishLoop.position.set(0, 0, 0);
-    g.add(finishLoop);
+    for (const s of [-1, 1]) {
+      const finishWing = new THREE.Mesh(
+        new THREE.BoxGeometry(16, 2.2, 2.8),
+        new THREE.MeshBasicMaterial({ color: 0xff5a1f })
+      );
+      finishWing.position.set(s * 18, 4, 0);
+      finishWing.rotation.z = s * -0.52;
+      g.add(finishWing);
+    }
   }
 
   return { group: g, lights };
@@ -661,12 +779,191 @@ function buildOrbitalSatellite(
   return sat;
 }
 
+function createTranslucentArrowMesh(
+  colorHex: number,
+  direction: 'up' | 'down' | 'left' | 'right' | 'forward',
+  scale = 1,
+  baseOpacity = 0.72
+): { group: THREE.Group; mat: THREE.MeshBasicMaterial } {
+  const mat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: baseOpacity,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const g = new THREE.Group();
+  const armW = 2.6 * scale;
+  const armH = 0.72 * scale;
+  const armD = 0.45 * scale;
+  const armGeo = new THREE.BoxGeometry(armW, armH, armD);
+  const leftWing = new THREE.Mesh(armGeo, mat);
+  leftWing.position.set(-0.92 * scale, 0, 0);
+  leftWing.rotation.z = 0.56;
+  const rightWing = new THREE.Mesh(armGeo, mat);
+  rightWing.position.set(0.92 * scale, 0, 0);
+  rightWing.rotation.z = -0.56;
+  g.add(leftWing, rightWing);
+
+  if (direction === 'down') {
+    g.rotation.z = Math.PI;
+  } else if (direction === 'left') {
+    g.rotation.z = Math.PI / 2;
+  } else if (direction === 'right') {
+    g.rotation.z = -Math.PI / 2;
+  } else if (direction === 'forward') {
+    g.rotation.x = Math.PI / 2;
+  }
+  return { group: g, mat };
+}
+
+/**
+ * Normalizes Three.js ExtrudeGeometry UVs (which default to raw shape meters)
+ * so tiled rock/ice/metal materials render crisp strata instead of solid flat color.
+ */
+function normalizeExtrudeUvs(geo: THREE.BufferGeometry, tileMeters = 105): void {
+  const uv = geo.getAttribute('uv');
+  if (!uv) return;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) / tileMeters, uv.getY(i) / tileMeters);
+  }
+  uv.needsUpdate = true;
+}
+
+/**
+ * Creates a true sculpted mountain/rock/ice/bunker massif with a carved front-to-back
+ * arched cave tunnel cutout, stalactites, interior guide strips, and clear exit silhouette.
+ */
+function buildSculptedCaveMassif(
+  boreR: number,
+  tunnelLen: number,
+  shellMat: THREE.Material,
+  innerGlowMat: THREE.Material,
+  accentMat: THREE.Material,
+  seed: number,
+  addStalactites = true
+): THREE.Group {
+  const cave = new THREE.Group();
+  const outer = new THREE.Shape();
+  const w = boreR + 13.5;
+  const hTop = boreR + 14.5;
+  const hBot = -boreR - 18;
+
+  // Organic craggy mountain massif exterior silhouette
+  outer.moveTo(-w * 1.18, hBot);
+  outer.lineTo(-w * 1.12, -boreR * 0.15);
+  outer.lineTo(-w * 0.96, boreR * 0.72 + Math.sin(seed) * 1.8);
+  outer.lineTo(-w * 0.56, hTop * 0.92 + Math.cos(seed * 1.7) * 2.2);
+  outer.lineTo(-w * 0.12, hTop + 3.2 + Math.sin(seed * 2.3) * 1.5);
+  outer.lineTo(w * 0.34, hTop * 0.96 + Math.cos(seed * 1.1) * 2.0);
+  outer.lineTo(w * 0.78, hTop * 0.78 + Math.sin(seed * 2.9) * 1.6);
+  outer.lineTo(w * 1.1, boreR * 0.12);
+  outer.lineTo(w * 1.18, hBot);
+  outer.closePath();
+
+  // Carved arched cave opening hole (entrance & exit visible straight through!)
+  const hole = new THREE.Path();
+  const segs = 16;
+  for (let s = 0; s <= segs; s++) {
+    const ang = (s / segs) * Math.PI * 2;
+    const jitter = 1 + Math.sin(ang * 3 + seed) * 0.055;
+    const hx = Math.cos(ang) * boreR * jitter;
+    const hy = Math.sin(ang) * (boreR * (ang > 0 && ang < Math.PI ? 1.02 : 0.88)) * jitter;
+    if (s === 0) hole.moveTo(hx, hy);
+    else hole.lineTo(hx, hy);
+  }
+  outer.holes.push(hole);
+
+  const geo = new THREE.ExtrudeGeometry(outer, {
+    depth: tunnelLen,
+    bevelEnabled: true,
+    bevelThickness: 2.2,
+    bevelSize: 1.4,
+    bevelSegments: 2,
+    curveSegments: 10,
+  });
+  geo.translate(0, 0, -tunnelLen * 0.5);
+  normalizeExtrudeUvs(geo, 105);
+  const massif = new THREE.Mesh(geo, shellMat);
+  cave.add(massif);
+
+  // Subtle recessed interior cave lighting rails along floor & vaulted ribs (guides eye straight through to exit!)
+  for (const sx of [-boreR * 0.56, boreR * 0.56]) {
+    const rail = new THREE.Mesh(
+      new THREE.BoxGeometry(0.55, 0.45, tunnelLen + 2.8),
+      innerGlowMat
+    );
+    rail.position.set(sx, -boreR * 0.76, 0);
+    cave.add(rail);
+  }
+
+  // Faceted chamfered square entrance & exit frame accents (warm golden mouth, cyan exit glow!)
+  for (const zPos of [-tunnelLen * 0.5 - 1.3, 0, tunnelLen * 0.5 + 1.3]) {
+    const rimMat = zPos < 0 ? accentMat : innerGlowMat;
+    const segLen = boreR * 1.15;
+    const topBar = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.55, 0.85), rimMat);
+    topBar.position.set(0, boreR * 0.96, zPos);
+    cave.add(topBar);
+    const botBar = new THREE.Mesh(new THREE.BoxGeometry(segLen * 1.25, 0.5, 0.85), rimMat);
+    botBar.position.set(0, -boreR * 0.84, zPos);
+    cave.add(botBar);
+  }
+
+  // Organic stalactites hanging around mouth lip (outside safe boreR clearance!)
+  if (addStalactites) {
+    for (const zSide of [-1, 1]) {
+      for (let i = -2; i <= 2; i++) {
+        if (i === 0) continue;
+        const angle = Math.PI * 0.5 + i * 0.34;
+        const coneH = 2.6 + ((Math.abs(i * 7 + seed) % 3) * 0.9);
+        const stal = new THREE.Mesh(
+          new THREE.ConeGeometry(0.95, coneH, 6),
+          shellMat
+        );
+        stal.rotation.x = Math.PI;
+        stal.position.set(
+          Math.cos(angle) * (boreR + 0.9),
+          Math.sin(angle) * (boreR + 0.9) - 0.8,
+          zSide * (tunnelLen * 0.5 + 0.4)
+        );
+        cave.add(stal);
+      }
+    }
+  }
+  return cave;
+}
+
+/**
+ * Builds a hollow chamfered neon square/diamond speed frame (Antarctica-inspired, zero circular rings!).
+ */
+function buildNeonSquareFrame(
+  halfSize: number,
+  thickness: number,
+  depth: number,
+  mat: THREE.Material
+): THREE.Group {
+  const frame = new THREE.Group();
+  const span = halfSize * 2 + thickness;
+  const top = new THREE.Mesh(new THREE.BoxGeometry(span, thickness, depth), mat);
+  top.position.y = halfSize;
+  const bot = new THREE.Mesh(new THREE.BoxGeometry(span, thickness, depth), mat);
+  bot.position.y = -halfSize;
+  const left = new THREE.Mesh(new THREE.BoxGeometry(thickness, span, depth), mat);
+  left.position.x = -halfSize;
+  const right = new THREE.Mesh(new THREE.BoxGeometry(thickness, span, depth), mat);
+  right.position.x = halfSize;
+  frame.add(top, bot, left, right);
+  return frame;
+}
+
 function buildBiomeObstacle(
   spec: ObstacleLogicSpec,
   spline: THREE.CatmullRomCurve3,
   map: MapDef,
   mats: BiomeMats,
-  glowAccentHex: number
+  glowAccentHex: number,
+  animatedArrows: AnimatedArrowNode[]
 ): ObstacleNode {
   const pt = spline.getPointAt(spec.t);
   const tan = spline.getTangentAt(spec.t).normalize();
@@ -676,34 +973,73 @@ function buildBiomeObstacle(
   const group = new THREE.Group();
   const basePos = pt
     .clone()
-    .addScaledVector(rightVec, spec.kind === 'beam' ? 0 : spec.offsetX)
-    .addScaledVector(upVec, spec.kind === 'slit' ? 0 : spec.offsetY);
+    .addScaledVector(rightVec, spec.kind === 'beam' || spec.kind === 'blocked_climb_ridge' ? 0 : spec.offsetX)
+    .addScaledVector(upVec, spec.kind === 'slit' || spec.kind === 'blocked_climb_ridge' ? 0 : spec.offsetY);
 
   group.position.copy(basePos);
   group.lookAt(basePos.clone().add(tan));
 
   const spinPivots: THREE.Object3D[] = [];
+  let doorLeft: THREE.Object3D | undefined;
+  let doorRight: THREE.Object3D | undefined;
+  let doorBaseHalfGap: number | undefined;
+  let bonusVisual: THREE.Object3D | undefined;
   const beaconMat = new THREE.MeshBasicMaterial({ color: glowAccentHex });
   const hazardMat = new THREE.MeshBasicMaterial({ color: 0xff3b1f });
+  const hazardYellowMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
   const cyanLaserMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
   const emeraldLaserMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
   const lavaMat = mats.magmaMat;
   const goldAccentMat = new THREE.MeshStandardMaterial({
-    color: 0xf5c249,
-    metalness: 0.88,
-    roughness: 0.18,
+    color: 0xfacc15,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.35,
+    metalness: 0.84,
+    roughness: 0.16,
   });
+  const anodizedTealMat = new THREE.MeshStandardMaterial({
+    color: 0x06b6d4,
+    emissive: 0x0e7490,
+    emissiveIntensity: 0.38,
+    metalness: 0.72,
+    roughness: 0.22,
+  });
+  const anodizedCobaltMat = new THREE.MeshStandardMaterial({
+    color: 0x2563eb,
+    emissive: 0x1d4ed8,
+    emissiveIntensity: 0.4,
+    metalness: 0.72,
+    roughness: 0.22,
+  });
+  const alertOrangeMat = new THREE.MeshStandardMaterial({
+    color: 0xf97316,
+    emissive: 0xc2410c,
+    emissiveIntensity: 0.42,
+    metalness: 0.62,
+    roughness: 0.26,
+  });
+
+  const addCornerBeacons = (ringR: number, beaconColorMat: THREE.Material) => {
+    for (let b = 0; b < 4; b++) {
+      const ang = (b * Math.PI) / 2 + Math.PI / 4;
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(1.55, 10, 8), beaconColorMat);
+      orb.position.set(Math.cos(ang) * ringR, Math.sin(ang) * ringR, 0);
+      group.add(orb);
+    }
+  };
 
   const theme = map.theme;
   const variant = spec.variant ?? 0;
 
   const techSurfaceMat =
-    theme === 'desert' || theme === 'canyon'
-      ? mats.solarBronzeMat
+    theme === 'desert' || theme === 'forest'
+      ? anodizedCobaltMat
+      : theme === 'canyon'
+      ? anodizedTealMat
       : theme === 'city_sunset'
       ? mats.pagodaWrapMat
       : theme === 'volcano'
-      ? mats.volcanoCalderaMat
+      ? alertOrangeMat
       : theme === 'stratosphere'
       ? mats.orbitalHullMat
       : theme === 'storm' || theme === 'abandoned_base'
@@ -711,8 +1047,12 @@ function buildBiomeObstacle(
       : mats.futuristicMat;
 
   const secondarySurfaceMat =
-    theme === 'volcano'
-      ? mats.volcanoCalderaMat
+    theme === 'canyon'
+      ? anodizedTealMat
+      : theme === 'desert' || theme === 'forest'
+      ? anodizedCobaltMat
+      : theme === 'volcano'
+      ? alertOrangeMat
       : theme === 'stratosphere'
       ? mats.orbitalHullMat
       : variant % 2 === 1
@@ -735,318 +1075,551 @@ function buildBiomeObstacle(
     parent.add(jet);
   };
 
-  if (spec.kind === 'arch') {
-    const gapR = spec.gapRadius;
+  const isNavalSeaTheme = theme === 'storm';
 
-    if (theme === 'volcano') {
-      // MAP 9: Sculpted Obsidian-Magma Caldera Ring Portal with glowing molten inner channel
-      const outer = new THREE.Mesh(
-        sculptCraggyGeometry(new THREE.TorusGeometry(gapR + 3.6, 2.9, 10, 22), spec.id * 11, 0.16),
-        mats.volcanoCalderaMat
-      );
-      group.add(outer);
-      const lavaRim = new THREE.Mesh(new THREE.TorusGeometry(gapR + 0.85, 0.68, 8, 28), lavaMat);
-      group.add(lavaRim);
-      const flareRing = new THREE.Group();
-      for (let a = 0; a < 4; a++) {
-        const ang = (a * Math.PI) / 2 + (variant % 2 === 0 ? 0 : Math.PI / 4);
-        const ember = new THREE.Mesh(new THREE.OctahedronGeometry(1.85, 0), lavaMat);
-        ember.position.set(Math.cos(ang) * (gapR + 4.4), Math.sin(ang) * (gapR + 4.4), 0);
-        flareRing.add(ember);
-      }
-      group.add(flareRing);
-      spinPivots.push(flareRing);
-    } else if (theme === 'stratosphere') {
-      // MAP 10: Aerospace Titanium & Gold Orbital Station Dock Ring
-      const hullRing = new THREE.Mesh(new THREE.TorusGeometry(gapR + 3.1, 2.4, 10, 32), mats.orbitalHullMat);
-      group.add(hullRing);
-      const trim = new THREE.Mesh(new THREE.TorusGeometry(gapR + 0.8, 0.48, 8, 32), goldAccentMat);
-      group.add(trim);
-      const chevronRing = new THREE.Mesh(new THREE.TorusGeometry(gapR + 1.5, 0.32, 6, 32), cyanLaserMat);
-      chevronRing.position.z = 1.6;
-      group.add(chevronRing);
-      const dishRotor = new THREE.Group();
-      for (let a = 0; a < 3; a++) {
-        const ang = (a * Math.PI * 2) / 3;
-        const fin = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.4, 5.2, 6), mats.satelliteMat);
-        fin.position.set(Math.cos(ang) * (gapR + 6.4), Math.sin(ang) * (gapR + 6.4), 0);
-        fin.rotation.z = ang - Math.PI / 2;
-        dishRotor.add(fin);
-      }
-      group.add(dishRotor);
-      spinPivots.push(dishRotor);
-    } else if (theme === 'city_sunset') {
-      // MAP 5: Ornate Circular Eastern Moon-Gate Ring wrapped in crimson-gold lacquer texture
-      const moonGate = new THREE.Mesh(new THREE.TorusGeometry(gapR + 3.4, 2.7, 10, 28), mats.pagodaWrapMat);
-      group.add(moonGate);
-      const goldTrim = new THREE.Mesh(new THREE.TorusGeometry(gapR + 0.9, 0.52, 8, 28), goldAccentMat);
-      group.add(goldTrim);
-      for (const s of [-1, 1]) {
-        const lantern = new THREE.Mesh(
-          new THREE.SphereGeometry(2.1, 10, 8),
-          new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
-        );
-        lantern.position.set(s * (gapR + 4.8), -gapR * 0.35, 0);
-        group.add(lantern);
-      }
-    } else if (variant === 1) {
-      // VARIANT 1: Spinning Turbine / Iris Ring Gate (zero vertical columns or boxes!)
-      const shell = new THREE.Mesh(
-        new THREE.TorusGeometry(gapR + 3.2, 2.5, 10, 24),
-        secondarySurfaceMat
-      );
-      group.add(shell);
+  if (spec.kind === 'blocked_climb_ridge') {
+    // 1. Sculpted Air-Path Break / Ski-Jump Cliff Rampart (ZERO ugly cube!)
+    const crestY = spec.gapRadius;
+    const wallMat =
+      theme === 'canyon' || theme === 'desert' || theme === 'forest'
+        ? mats.primaryMat
+        : theme === 'glacier'
+        ? mats.obsMat
+        : theme === 'volcano'
+        ? mats.volcanoCalderaMat
+        : techSurfaceMat;
+    const rimMat = theme === 'volcano' ? hazardMat : hazardYellowMat;
 
-      const innerBeacon = new THREE.Mesh(
-        new THREE.TorusGeometry(gapR + 0.9, 0.48, 8, 28),
-        cyanLaserMat
-      );
-      group.add(innerBeacon);
+    // Sweeping sloped cliff jump profile extruded across track width!
+    const rampShape = new THREE.Shape();
+    rampShape.moveTo(-36, -42); // back-left base deep below corridor
+    rampShape.lineTo(14, -42);  // sheer vertical drop cliff face after crest!
+    rampShape.lineTo(12, crestY);
+    rampShape.quadraticCurveTo(-4, crestY - 1.2, -34, -22); // smooth launch ski-jump curve!
+    rampShape.closePath();
 
-      const irisRotor = new THREE.Group();
-      for (let a = 0; a < 6; a++) {
-        const ang = (a * Math.PI) / 3;
-        const vane = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.5, 6.2, 6), mats.darkMat);
-        vane.position.set(Math.cos(ang) * (gapR + 5.6), Math.sin(ang) * (gapR + 5.6), 0);
-        vane.rotation.z = ang - Math.PI / 2 + 0.25;
-        irisRotor.add(vane);
-        const tipGlow = new THREE.Mesh(new THREE.SphereGeometry(0.85, 8, 6), beaconMat);
-        tipGlow.position.set(Math.cos(ang) * (gapR + 2.4), Math.sin(ang) * (gapR + 2.4), 0);
-        irisRotor.add(tipGlow);
-      }
-      group.add(irisRotor);
-      spinPivots.push(irisRotor);
-    } else if (variant === 2) {
-      // VARIANT 2: Twin-Arc Split Plasma Ring Gate (curved plasma crescents, zero box walls!)
-      for (const s of [-1, 1]) {
-        const arc = new THREE.Mesh(
-          new THREE.TorusGeometry(gapR + 3.4, 2.5, 8, 18, Math.PI * 0.72),
-          techSurfaceMat
-        );
-        arc.rotation.z = s === 1 ? -Math.PI * 0.36 : Math.PI * 0.64;
-        group.add(arc);
-      }
-      const guideRing = new THREE.Mesh(
-        new THREE.TorusGeometry(gapR + 0.8, 0.44, 8, 26),
-        emeraldLaserMat
-      );
-      group.add(guideRing);
-      const scannerRotor = new THREE.Group();
-      for (const sy of [-1, 1]) {
-        const node = new THREE.Mesh(new THREE.OctahedronGeometry(2.2, 0), goldAccentMat);
-        node.position.set(0, sy * (gapR + 3.6), 0);
-        scannerRotor.add(node);
-      }
-      group.add(scannerRotor);
-      spinPivots.push(scannerRotor);
-    } else if (variant === 3) {
-      // VARIANT 3: Dual-Ring Hyper Acceleration Portal (circular twin rings, zero square boxes!)
-      for (const dz of [-7.5, 7.5]) {
-        const ring = new THREE.Mesh(
-          new THREE.TorusGeometry(gapR + 3.2, 2.2, 8, 24),
-          secondarySurfaceMat
-        );
-        ring.position.z = dz;
-        group.add(ring);
+    const rampGeo = new THREE.ExtrudeGeometry(rampShape, {
+      depth: 74,
+      bevelEnabled: true,
+      bevelThickness: 2.2,
+      bevelSize: 1.5,
+      bevelSegments: 2,
+    });
+    rampGeo.translate(0, 0, -37);
+    rampGeo.rotateY(-Math.PI / 2); // ramp apron faces -Z (approaching pilot climbs smoothly up to +Z crest!)
+    normalizeExtrudeUvs(rampGeo, 105);
+    const rampMesh = new THREE.Mesh(rampGeo, wallMat);
+    group.add(rampMesh);
 
-        const plasmaLoop = new THREE.Mesh(
-          new THREE.TorusGeometry(gapR + 0.9, 0.48, 8, 24),
-          dz < 0 ? cyanLaserMat : goldAccentMat
-        );
-        plasmaLoop.position.z = dz;
-        group.add(plasmaLoop);
-      }
-      for (let a = 0; a < 4; a++) {
-        const ang = (a * Math.PI) / 2 + Math.PI / 4;
-        const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 16, 8), mats.darkMat);
-        strut.rotation.x = Math.PI / 2;
-        strut.position.set(Math.cos(ang) * (gapR + 4.0), Math.sin(ang) * (gapR + 4.0), 0);
-        group.add(strut);
-      }
-    } else if (theme === 'canyon') {
-      // MAP 1: Sculpted red sandstone canyon natural ring arch (zero rigid straight columns below!)
-      const archStone = new THREE.Mesh(
-        sculptCraggyGeometry(new THREE.TorusGeometry(gapR + 4.2, 3.8, 10, 24), spec.id * 11, 0.2),
-        mats.primaryMat
-      );
-      archStone.scale.set(1.04, 1.0, 1.8);
-      group.add(archStone);
-      const bronzeRing = new THREE.Mesh(new THREE.TorusGeometry(gapR + 0.9, 0.48, 8, 24), mats.solarBronzeMat);
-      group.add(bronzeRing);
-    } else if (theme === 'abandoned_base') {
-      // MAP 2: Curved Steel Airbase Hangar Ring Arch (clear circular tunnel without side box clutter!)
-      const ringArch = new THREE.Mesh(
-        new THREE.TorusGeometry(gapR + 3.4, 2.8, 10, 24),
-        mats.hydroSteelMat
-      );
-      ringArch.scale.set(1.0, 1.0, 2.8);
-      group.add(ringArch);
-      const beaconRing = new THREE.Mesh(new THREE.TorusGeometry(gapR + 0.95, 0.55, 8, 28), beaconMat);
-      group.add(beaconRing);
-      for (const s of [-1, 1]) {
-        addHoverPod(group, s * (gapR + 6.8), -gapR * 0.45, 0, glowAccentHex, 0.95);
-      }
-    } else if (theme === 'forest') {
-      // MAP 3: Alpine Circular Timber-and-Bronze Wind Ring (pure ring, zero square wooden crates!)
-      const timberRing = new THREE.Mesh(
-        new THREE.TorusGeometry(gapR + 3.2, 2.5, 10, 24),
-        mats.timberMat
-      );
-      group.add(timberRing);
-      const goldInner = new THREE.Mesh(
-        new THREE.TorusGeometry(gapR + 0.95, 0.52, 8, 24),
-        goldAccentMat
-      );
-      group.add(goldInner);
-      for (const s of [-1, 1]) {
-        const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 95, 6), mats.darkMat);
-        cable.position.set(s * (gapR + 32), gapR + 28, 0);
-        cable.rotation.z = s * -0.95;
-        group.add(cable);
-      }
-    } else if (theme === 'glacier') {
-      // MAP 4: Cryo-Canyon Ice Ring Portal + emerald/cyan aurora loop (zero box pylons below!)
-      const frame = new THREE.Mesh(new THREE.TorusGeometry(gapR + 3.2, 2.4, 8, 12), mats.obsMat);
-      group.add(frame);
-      const laserLoop = new THREE.Mesh(new THREE.TorusGeometry(gapR + 0.9, 0.52, 8, 28), emeraldLaserMat);
-      group.add(laserLoop);
-      const scanner = new THREE.Mesh(new THREE.TorusGeometry(gapR + 1.8, 0.4, 8, 24), cyanLaserMat);
-      scanner.position.z = 3.2;
-      group.add(scanner);
-    } else if (theme === 'desert') {
-      // MAP 6: Floating Sahara Solar Halo Ring Arch
-      const solarRing = new THREE.Mesh(new THREE.TorusGeometry(gapR + 3.0, 2.3, 10, 20), mats.solarBronzeMat);
-      group.add(solarRing);
-      const goldInner = new THREE.Mesh(new THREE.TorusGeometry(gapR + 0.9, 0.55, 8, 28), goldAccentMat);
-      group.add(goldInner);
-      const sunDisc = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 1.5, 16), goldAccentMat);
-      sunDisc.rotation.x = Math.PI / 2;
-      sunDisc.position.set(0, gapR + 5.6, 0);
-      group.add(sunDisc);
-    } else if (theme === 'city_night') {
-      // MAP 7: Neon Cyber Hex-Ring Portal
-      const hex = new THREE.Mesh(new THREE.TorusGeometry(gapR + 2.8, 2.1, 8, 12), mats.futuristicMat);
-      group.add(hex);
-      const neonInner = new THREE.Mesh(new THREE.TorusGeometry(gapR + 0.7, 0.52, 8, 24), cyanLaserMat);
-      group.add(neonInner);
-      const neonOuter = new THREE.Mesh(new THREE.TorusGeometry(gapR + 4.2, 0.35, 8, 12), hazardMat);
-      group.add(neonOuter);
-    } else {
-      // MAP 8: Hydro-Steel Storm Sea Ring
-      const isUnderwater = basePos.y < 50;
-      const shell = new THREE.Mesh(
-        new THREE.TorusGeometry(gapR + 3.0, 2.6, 8, isUnderwater ? 24 : 18),
-        mats.hydroSteelMat
-      );
-      group.add(shell);
-      const arc = new THREE.Mesh(
-        new THREE.TorusGeometry(gapR + 0.8, 0.55, 8, 24),
-        isUnderwater ? cyanLaserMat : new THREE.MeshBasicMaterial({ color: 0xfacc15 })
-      );
-      group.add(arc);
+    // Sculpted flanking geological rock buttresses framing the jump ramp
+    for (const s of [-1, 1]) {
+      const peakShape = new THREE.Shape();
+      peakShape.moveTo(-14, -40);
+      peakShape.lineTo(-9, crestY + 12);
+      peakShape.lineTo(3, crestY + 16);
+      peakShape.lineTo(11, -40);
+      peakShape.closePath();
+      const peakGeo = new THREE.ExtrudeGeometry(peakShape, {
+        depth: 22,
+        bevelEnabled: true,
+        bevelThickness: 1.6,
+        bevelSize: 1.1,
+        bevelSegments: 2,
+      });
+      peakGeo.translate(s * 38, 0, -11);
+      normalizeExtrudeUvs(peakGeo, 95);
+      group.add(new THREE.Mesh(peakGeo, wallMat));
+    }
+
+    // Glowing amber ski-jump runway guide strips climbing the curved apron toward the lip!
+    for (const lx of [-18, 0, 18]) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.75, 42), rimMat);
+      strip.position.set(lx, crestY - 12.2, -10.5);
+      strip.rotation.x = -0.58; // matches upward slope along +Z
+      group.add(strip);
+    }
+
+    // Glowing jump-lip chevron strip right at crest launch edge
+    const lipBar = new THREE.Mesh(new THREE.BoxGeometry(72, 1.5, 3.2), rimMat);
+    lipBar.position.set(0, crestY - 0.1, 11.2);
+    group.add(lipBar);
+
+    // Smooth translucent floating UP chevron arrows guiding sky-jump climb OVER crest
+    for (let ai = 0; ai < 3; ai++) {
+      const arrow = createTranslucentArrowMesh(0x38bdf8, 'up', 2.25, 0.85);
+      const baseY = crestY + 4.2 + ai * 4.2;
+      arrow.group.position.set(0, baseY, 1.5);
+      group.add(arrow.group);
+      animatedArrows.push({
+        obj: arrow.group,
+        mat: arrow.mat,
+        axis: 'y',
+        dir: 1,
+        basePos: baseY,
+        phase: ai * 0.9 + spec.id,
+        baseOpacity: 0.85,
+      });
+    }
+  } else if (spec.kind === 'tunnel_shortcut_missile') {
+    // 2. Realistic Sculpted Cave Tunnel (true entrance & exit!) + Jagged Flank Ridge (ZERO cubes!)
+    const boreR = Math.max(7.6, spec.gapRadius);
+    const tunnelX = spec.offsetX;
+    const tunnelY = spec.offsetY;
+    const blockerSign = tunnelX >= 0 ? -1 : 1;
+    const blockerCenterX = blockerSign * 7.5 - tunnelX;
+
+    const wallMat =
+      theme === 'canyon' || theme === 'desert' || theme === 'forest'
+        ? mats.primaryMat
+        : theme === 'glacier'
+        ? mats.obsMat
+        : theme === 'volcano'
+        ? mats.volcanoCalderaMat
+        : techSurfaceMat;
+    const caveGlowMat = theme === 'volcano' ? hazardMat : hazardYellowMat;
+
+    // Jagged sculpted mountain ridge blocking opposite main flank (no cube!)
+    const flankShape = new THREE.Shape();
+    flankShape.moveTo(-18, -32);
+    flankShape.lineTo(-14, 16);
+    flankShape.lineTo(-5, 31);
+    flankShape.lineTo(4, 24);
+    flankShape.lineTo(13, 33);
+    flankShape.lineTo(18, -32);
+    flankShape.closePath();
+    const flankGeo = new THREE.ExtrudeGeometry(flankShape, {
+      depth: 22,
+      bevelEnabled: true,
+      bevelThickness: 2.0,
+      bevelSize: 1.5,
+      bevelSegments: 2,
+    });
+    flankGeo.translate(blockerCenterX, -tunnelY, -11);
+    normalizeExtrudeUvs(flankGeo, 100);
+    group.add(new THREE.Mesh(flankGeo, wallMat));
+
+    // Real carved continuous mountain cave massif with entrance, interior glow, stalactites & bright exit!
+    const caveMassif = buildSculptedCaveMassif(
+      boreR,
+      36,
+      wallMat,
+      cyanLaserMat,
+      caveGlowMat,
+      spec.id * 1.9 + map.index,
+      theme !== 'city_night' && theme !== 'stratosphere'
+    );
+    group.add(caveMassif);
+
+    // Glowing +1 Rocket collectible visual hovering right inside cave belly
+    const rocketVisual = new THREE.Group();
+    const rBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.65, 0.72, 4.8, 10),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.6, roughness: 0.2 })
+    );
+    const rNose = new THREE.Mesh(new THREE.ConeGeometry(0.68, 2.0, 10), hazardMat);
+    rNose.position.y = 3.4;
+    rocketVisual.add(rBody, rNose);
+    rocketVisual.rotation.z = -Math.PI * 0.18;
+    rocketVisual.position.set(0, 0, -2);
+    group.add(rocketVisual);
+    spinPivots.push(rocketVisual);
+    bonusVisual = rocketVisual;
+
+    // Translucent directional arrows pointing INTO cave mouth
+    const intoDir = tunnelX >= 0 ? 'right' : 'left';
+    for (let ai = 0; ai < 2; ai++) {
+      const arrow = createTranslucentArrowMesh(0xfbbf24, intoDir, 1.65, 0.82);
+      const bx = -Math.sign(tunnelX) * (boreR + 5.2 + ai * 3.8);
+      arrow.group.position.set(bx, 0, -20.5);
+      group.add(arrow.group);
+      animatedArrows.push({
+        obj: arrow.group,
+        mat: arrow.mat,
+        axis: 'x',
+        dir: Math.sign(tunnelX) || 1,
+        basePos: bx,
+        phase: ai * 0.85 + spec.id,
+        baseOpacity: 0.82,
+      });
+    }
+  } else if (spec.kind === 'roller_crest_hills') {
+    // 3. Smooth Sculpted Roller-Coaster Wave Crest ("Горки") — ZERO boxy slabs!
+    const spanW = spec.gapRadius * 2;
+    const hillMat =
+      theme === 'forest' || theme === 'canyon' || theme === 'desert'
+        ? mats.primaryMat
+        : theme === 'glacier'
+        ? mats.obsMat
+        : techSurfaceMat;
+
+    const waveShape = new THREE.Shape();
+    waveShape.moveTo(-26, -40);
+    waveShape.quadraticCurveTo(-13, -6, 0, -0.2);
+    waveShape.quadraticCurveTo(13, -6, 26, -40);
+    waveShape.closePath();
+
+    const waveGeo = new THREE.ExtrudeGeometry(waveShape, {
+      depth: spanW,
+      bevelEnabled: true,
+      bevelThickness: 1.5,
+      bevelSize: 1.2,
+      bevelSegments: 2,
+      curveSegments: 14,
+    });
+    waveGeo.translate(0, 0, -spanW * 0.5);
+    waveGeo.rotateY(-Math.PI / 2);
+    normalizeExtrudeUvs(waveGeo, 105);
+    group.add(new THREE.Mesh(waveGeo, hillMat));
+
+    const crestLine = new THREE.Mesh(
+      new THREE.BoxGeometry(spanW * 0.94, 1.0, 2.2),
+      theme === 'glacier' ? emeraldLaserMat : hazardYellowMat
+    );
+    crestLine.position.set(0, -0.05, 0);
+    group.add(crestLine);
+
+    for (let ai = 0; ai < 2; ai++) {
+      const arrow = createTranslucentArrowMesh(0x34d399, 'up', 1.75, 0.78);
+      const baseY = 3.2 + ai * 3.6;
+      arrow.group.position.set(0, baseY, -7);
+      group.add(arrow.group);
+      animatedArrows.push({
+        obj: arrow.group,
+        mat: arrow.mat,
+        axis: 'y',
+        dir: 1,
+        basePos: baseY,
+        phase: ai * 0.75 + spec.id,
+        baseOpacity: 0.78,
+      });
+    }
+  } else if (spec.kind === 'razor_canyon_slot') {
+    // 4. Dramatic Diagonal Knife-Edge Cliff Crack ("НА КРЫЛО" — tilt plane to slice cleanly!)
+    const halfW = spec.gapRadius;
+    const tilt = spec.tiltAngle ?? 0.52;
+    const slotGroup = new THREE.Group();
+    slotGroup.rotation.z = tilt;
+
+    const wallMat =
+      theme === 'canyon' || theme === 'desert' || theme === 'forest'
+        ? mats.primaryMat
+        : theme === 'city_sunset'
+        ? mats.pagodaWrapMat
+        : theme === 'glacier'
+        ? mats.obsMat
+        : theme === 'volcano'
+        ? mats.volcanoCalderaMat
+        : techSurfaceMat;
+    const beamMat = theme === 'city_sunset' ? hazardYellowMat : cyanLaserMat;
+    const wallTop = spec.pillarTopY;
+
+    for (const s of [-1, 1]) {
+      // Tapered jagged spire silhouette (not boxy twin pillars!)
+      const fang = new THREE.Shape();
+      fang.moveTo(0, -56);
+      fang.lineTo(s * 24, -56);
+      fang.lineTo(s * 20, -6);
+      fang.lineTo(s * 12, wallTop - 2);
+      fang.lineTo(s * 2.5, wallTop + 6);
+      fang.lineTo(-s * 0.3, wallTop - 4);
+      fang.lineTo(0, -8);
+      fang.closePath();
+
+      const fangGeo = new THREE.ExtrudeGeometry(fang, {
+        depth: 13,
+        bevelEnabled: true,
+        bevelThickness: 1.5,
+        bevelSize: 1.0,
+        bevelSegments: 2,
+      });
+      fangGeo.translate(s * halfW, 0, -6.5);
+      normalizeExtrudeUvs(fangGeo, 100);
+      slotGroup.add(new THREE.Mesh(fangGeo, wallMat));
+
+      // Glowing razor edge neon blade guiding wing alignment angle
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.85, wallTop + 46, 14.5), beamMat);
+      blade.position.set(s * (halfW + 0.2), (wallTop - 46) * 0.5 + 8, 0);
+      slotGroup.add(blade);
+    }
+
+    const arrow = createTranslucentArrowMesh(0x38bdf8, 'forward', 1.85, 0.8);
+    arrow.group.position.set(0, 1.0, -7.5);
+    slotGroup.add(arrow.group);
+    animatedArrows.push({
+      obj: arrow.group,
+      mat: arrow.mat,
+      axis: 'z',
+      dir: 1,
+      basePos: -7.5,
+      phase: spec.id * 0.7,
+      baseOpacity: 0.8,
+    });
+    group.add(slotGroup);
+  } else if (spec.kind === 'closing_blast_doors') {
+    // 5. Heavy Chamfered Bunker Arch + Interlocking Trapezoidal Blast Jaws
+    const openHalfW = spec.gapRadius;
+    doorBaseHalfGap = openHalfW;
+
+    const frameMat = mats.darkMat;
+    const doorFaceMat = theme === 'volcano' ? mats.volcanoCalderaMat : techSurfaceMat;
+    const housingFrame = buildNeonSquareFrame(openHalfW + 17.5, 2.6, 6.2, frameMat);
+    group.add(housingFrame);
+
+    const buildJaw = (side: -1 | 1) => {
+      const jaw = new THREE.Group();
+      const jawShape = new THREE.Shape();
+      // Interlocking beveled chevron blade shape (NOT a flat cube!)
+      jawShape.moveTo(0, -15);
+      jawShape.lineTo(side * 15, -15);
+      jawShape.lineTo(side * 15, 15);
+      jawShape.lineTo(0, 15);
+      jawShape.lineTo(-side * 4.2, 0); // biting chevron edge pointing inward!
+      jawShape.closePath();
+
+      const jawGeo = new THREE.ExtrudeGeometry(jawShape, {
+        depth: 4.4,
+        bevelEnabled: true,
+        bevelThickness: 0.8,
+        bevelSize: 0.6,
+        bevelSegments: 2,
+      });
+      jawGeo.translate(0, 0, -2.2);
+      normalizeExtrudeUvs(jawGeo, 75);
+      jaw.add(new THREE.Mesh(jawGeo, doorFaceMat));
+
+      const edgeTop = new THREE.Mesh(new THREE.BoxGeometry(1.1, 15.8, 5.2), hazardMat);
+      edgeTop.position.set(-side * 2.1, 7.5, 0);
+      edgeTop.rotation.z = side * 0.27;
+      const edgeBot = new THREE.Mesh(new THREE.BoxGeometry(1.1, 15.8, 5.2), hazardMat);
+      edgeBot.position.set(-side * 2.1, -7.5, 0);
+      edgeBot.rotation.z = -side * 0.27;
+      jaw.add(edgeTop, edgeBot);
+
+      jaw.position.set(side * (openHalfW + 8), 0, 0);
+      return jaw;
+    };
+
+    doorLeft = buildJaw(-1);
+    doorRight = buildJaw(1);
+    group.add(doorLeft, doorRight);
+  } else if (spec.kind === 'bridge_underpass_skim') {
+    // 6. Sculpted Arched Stone/Steel Viaduct Bridge (ZERO bare vertical sticks!)
+    const deckHalfW = Math.max(15, spec.gapRadius);
+    const deckH = Math.max(2.3, spec.pillarRadius) * 2;
+    const deckMat =
+      theme === 'city_sunset'
+        ? mats.pagodaWrapMat
+        : theme === 'storm'
+        ? mats.hydroSteelMat
+        : theme === 'canyon' || theme === 'desert'
+        ? mats.primaryMat
+        : mats.darkMat;
+
+    // Sweeping Roman/Steel arch cutout spanning cleanly across canyon!
+    const bridgeShape = new THREE.Shape();
+    bridgeShape.moveTo(-deckHalfW - 18, -46);
+    bridgeShape.lineTo(-deckHalfW - 14, deckH * 0.85);
+    bridgeShape.lineTo(deckHalfW + 14, deckH * 0.85);
+    bridgeShape.lineTo(deckHalfW + 18, -46);
+    bridgeShape.lineTo(deckHalfW - 1.5, -46);
+    bridgeShape.quadraticCurveTo(deckHalfW - 2.0, -deckH * 0.5, 0, -deckH * 0.48);
+    bridgeShape.quadraticCurveTo(-deckHalfW + 2.0, -deckH * 0.5, -deckHalfW + 1.5, -46);
+    bridgeShape.closePath();
+
+    const bridgeGeo = new THREE.ExtrudeGeometry(bridgeShape, {
+      depth: 16,
+      bevelEnabled: true,
+      bevelThickness: 1.1,
+      bevelSize: 0.9,
+      bevelSegments: 2,
+      curveSegments: 16,
+    });
+    bridgeGeo.translate(0, 0, -8);
+    normalizeExtrudeUvs(bridgeGeo, 105);
+    group.add(new THREE.Mesh(bridgeGeo, deckMat));
+
+    // Glowing amber arch trim inviting pilot underneath
+    const trimBar = new THREE.Mesh(
+      new THREE.BoxGeometry(deckHalfW * 1.4, 0.9, 17.8),
+      hazardYellowMat
+    );
+    trimBar.position.set(0, -deckH * 0.45, 0);
+    group.add(trimBar);
+
+    // Smooth translucent DOWN arrows beckoning pilot under the arch!
+    for (let ai = 0; ai < 2; ai++) {
+      const arrow = createTranslucentArrowMesh(0xfbbf24, 'down', 2.05, 0.86);
+      const baseY = -deckH * 0.5 - 3.6 - ai * 3.4;
+      arrow.group.position.set(0, baseY, -9);
+      group.add(arrow.group);
+      animatedArrows.push({
+        obj: arrow.group,
+        mat: arrow.mat,
+        axis: 'y',
+        dir: -1,
+        basePos: baseY,
+        phase: ai * 0.8 + spec.id,
+        baseOpacity: 0.86,
+      });
+    }
+  } else if (spec.kind === 'aa_flak_curtain') {
+    // 7. Armored AA Flak Mine / Patrol Drone Cluster (faceted octo-mine + spinning warning spikes)
+    const r = Math.max(3.8, spec.pillarRadius);
+    const isUnderwater = isNavalSeaTheme && basePos.y < 50;
+    const drone = new THREE.Group();
+
+    const core = new THREE.Mesh(
+      new THREE.OctahedronGeometry(r * 0.78, 0),
+      isUnderwater ? mats.hydroSteelMat : mats.darkMat
+    );
+    drone.add(core);
+
+    const collar = new THREE.Mesh(
+      new THREE.TorusGeometry(r * 0.95, r * 0.14, 6, 6),
+      theme === 'city_night' ? mats.futuristicMat : alertOrangeMat
+    );
+    drone.add(collar);
+
+    const bladeCluster = new THREE.Group();
+    for (let k = 0; k < 4; k++) {
+      const ang = (k * Math.PI) / 2;
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(r * 0.22, r * 0.9, 6), hazardMat);
+      spike.position.set(Math.cos(ang) * r * 0.92, Math.sin(ang) * r * 0.92, 0);
+      spike.rotation.z = ang - Math.PI / 2;
+      bladeCluster.add(spike);
+    }
+    drone.add(bladeCluster);
+    spinPivots.push(bladeCluster);
+
+    const eye = new THREE.Mesh(new THREE.OctahedronGeometry(r * 0.34, 0), hazardMat);
+    eye.position.set(0, 0, -r * 0.78);
+    drone.add(eye);
+    group.add(drone);
+  } else if (spec.kind === 'wall_boost_bank') {
+    // 8. Banked Neon Wall-Run Boost Ramp! Ride along the curved flank wall for a massive speed slingshot!
+    const wallSide = spec.offsetX >= 0 ? 1 : -1;
+    const neonHex =
+      theme === 'glacier' || theme === 'storm'
+        ? 0x22d3ee
+        : theme === 'city_night' || theme === 'stratosphere'
+        ? 0xa855f7
+        : theme === 'volcano'
+        ? 0xff5a1f
+        : 0xfacc15;
+    const wallMat =
+      theme === 'canyon' || theme === 'desert' || theme === 'forest'
+        ? mats.primaryMat
+        : theme === 'glacier'
+        ? mats.obsMat
+        : mats.darkMat;
+    const boostMat = new THREE.MeshBasicMaterial({
+      color: neonHex,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    // Concave banked racing wall running 58 units along Z!
+    const wallShape = new THREE.Shape();
+    wallShape.moveTo(0, -18);
+    wallShape.quadraticCurveTo(wallSide * 5.8, 0, 0, 18);
+    wallShape.lineTo(wallSide * 6.5, 18);
+    wallShape.quadraticCurveTo(wallSide * 11.5, 0, wallSide * 6.5, -18);
+    wallShape.closePath();
+
+    const bankGeo = new THREE.ExtrudeGeometry(wallShape, {
+      depth: 58,
+      bevelEnabled: true,
+      bevelThickness: 0.9,
+      bevelSize: 0.6,
+      bevelSegments: 2,
+      curveSegments: 12,
+    });
+    bankGeo.translate(0, 0, -29);
+    normalizeExtrudeUvs(bankGeo, 95);
+    group.add(new THREE.Mesh(bankGeo, wallMat));
+
+    // Glowing racing speed strips seated flush on the concave curved wall inner face!
+    for (const sy of [-10, 0, 10]) {
+      const curveX = sy === 0 ? 2.9 : 2.0; // quadraticCurveTo control point (0, wallSide*5.8, 0) mid-values
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.5, 57), boostMat);
+      strip.position.set(wallSide * (curveX - 0.5), sy, 0);
+      group.add(strip);
+    }
+
+    // Animated giant forward boost arrows hugging the banked wall!
+    for (let ai = 0; ai < 3; ai++) {
+      const arrow = createTranslucentArrowMesh(neonHex, 'forward', 2.35, 0.88);
+      const baseZ = -18 + ai * 18;
+      arrow.group.position.set(-wallSide * 3.8, 0, baseZ);
+      arrow.group.rotation.z = wallSide * 0.45;
+      group.add(arrow.group);
+      animatedArrows.push({
+        obj: arrow.group,
+        mat: arrow.mat,
+        axis: 'z',
+        dir: 1,
+        basePos: baseZ,
+        phase: ai * 0.85 + spec.id,
+        baseOpacity: 0.88,
+      });
+    }
+  } else if (spec.kind === 'jetstream_slingshot') {
+    // 9. Antarctica-Inspired Hollow Neon Square Energy Portals (zero circular rings, massive speed burst!)
+    const halfS = Math.max(10, spec.gapRadius * 0.88);
+    const streamHex =
+      theme === 'desert' || theme === 'canyon'
+        ? 0xfbbf24
+        : theme === 'glacier' || theme === 'storm'
+        ? 0x22d3ee
+        : theme === 'volcano'
+        ? 0xf97316
+        : theme === 'stratosphere' || theme === 'city_night'
+        ? 0xa855f7
+        : 0x34d399;
+
+    const neonFrameMat = new THREE.MeshBasicMaterial({
+      color: streamHex,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    // 3 staggered hollow neon square gates (rotated subtly like sleek futuristic energy portals!)
+    for (let k = 0; k < 3; k++) {
+      const sq = buildNeonSquareFrame(halfS * (1 - k * 0.06), 1.05, 1.35, neonFrameMat);
+      sq.position.z = -15 + k * 15;
+      sq.rotation.z = k === 1 ? Math.PI / 4 : 0;
+      group.add(sq);
+    }
+
+    for (let ai = 0; ai < 2; ai++) {
+      const arrow = createTranslucentArrowMesh(streamHex, 'forward', 1.95, 0.82);
+      const baseZ = -10 + ai * 14;
+      arrow.group.position.set(0, 0, baseZ);
+      group.add(arrow.group);
+      animatedArrows.push({
+        obj: arrow.group,
+        mat: arrow.mat,
+        axis: 'z',
+        dir: 1,
+        basePos: baseZ,
+        phase: ai * 0.9 + spec.id,
+        baseOpacity: 0.82,
+      });
     }
   } else {
-    // 'pillar': Floating Compact Spherical / Gyro 3D Sky Hazards (ZERO vertical pillars, ZERO rectangular boxes!)
-    const r = spec.pillarRadius;
-
-    if (theme === 'stratosphere') {
-      // MAP 10: Orbiting Textured 3D Defense Satellite Pod!
-      const sat = buildOrbitalSatellite(
-        Math.max(0.65, r * 0.16),
-        mats.satelliteMat,
-        mats.darkMat,
-        goldAccentMat,
-        0x22d3ee
-      );
-      group.add(sat);
-      spinPivots.push(sat);
-    } else if (theme === 'volcano') {
-      // MAP 9: Incandescent Molten Magma Core Sphere wrapped in volcanoCaldera texture!
-      const core = new THREE.Mesh(new THREE.SphereGeometry(r * 0.92, 16, 12), mats.volcanoCalderaMat);
-      group.add(core);
-      const lavaRing = new THREE.Mesh(new THREE.TorusGeometry(r * 1.24, 0.55, 8, 22), lavaMat);
-      group.add(lavaRing);
-      spinPivots.push(core);
-      spinPivots.push(lavaRing);
-    } else if (theme === 'desert') {
-      const core = new THREE.Mesh(new THREE.OctahedronGeometry(r * 0.88, 0), mats.solarBronzeMat);
-      group.add(core);
-      spinPivots.push(core);
-      const sunHalo = new THREE.Mesh(new THREE.TorusGeometry(r * 1.2, 0.48, 8, 22), goldAccentMat);
-      group.add(sunHalo);
-      spinPivots.push(sunHalo);
-      addHoverPod(group, 0, -r * 1.15, 0, 0xfbbf24, 0.9);
-    } else if (theme === 'canyon') {
-      const boulder = new THREE.Mesh(
-        sculptCraggyGeometry(new THREE.DodecahedronGeometry(r * 1.05, 1), spec.id * 19, 0.26),
-        mats.primaryMat
-      );
-      group.add(boulder);
-      spinPivots.push(boulder);
-    } else if (theme === 'abandoned_base') {
-      // Hovering Spherical Radar Drone Buoy (no vertical post!)
-      const sphere = new THREE.Mesh(new THREE.SphereGeometry(r * 0.85, 12, 10), mats.hydroSteelMat);
-      group.add(sphere);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 1.22, 0.42, 8, 20), beaconMat);
-      group.add(ring);
-      spinPivots.push(ring);
-      addHoverPod(group, 0, -r * 1.1, 0, glowAccentHex, 0.9);
-    } else if (theme === 'forest') {
-      // Alpine Weather Gyro Sphere
-      const pod = new THREE.Mesh(new THREE.SphereGeometry(r * 0.86, 12, 10), mats.timberMat);
-      group.add(pod);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 1.24, 0.45, 8, 20), goldAccentMat);
-      group.add(ring);
-      spinPivots.push(ring);
-    } else if (theme === 'glacier') {
-      // Cryo Ice Prism Core
-      const prism = new THREE.Mesh(new THREE.OctahedronGeometry(r * 0.92, 0), mats.obsMat);
-      group.add(prism);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 1.24, 0.46, 8, 20), emeraldLaserMat);
-      group.add(ring);
-      spinPivots.push(prism);
-      spinPivots.push(ring);
-    } else if (theme === 'city_sunset') {
-      // Suspended Crimson-Gold Imperial Sky Lantern Sphere
-      const orb = new THREE.Mesh(new THREE.SphereGeometry(r * 0.92, 16, 12), mats.pagodaWrapMat);
-      group.add(orb);
-      const halo = new THREE.Mesh(new THREE.TorusGeometry(r * 1.2, 0.48, 8, 22), goldAccentMat);
-      group.add(halo);
-      spinPivots.push(halo);
-    } else if (theme === 'city_night') {
-      // Cyber Patrol Gyro-Drone Sphere (zero boxy tower!)
-      const droneCore = new THREE.Mesh(new THREE.SphereGeometry(r * 0.82, 14, 10), mats.futuristicMat);
-      group.add(droneCore);
-      const outerHalo = new THREE.Mesh(new THREE.TorusGeometry(r * 1.26, 0.44, 8, 22), cyanLaserMat);
-      group.add(outerHalo);
-      const alertLight = new THREE.Mesh(new THREE.SphereGeometry(r * 0.28, 8, 6), hazardMat);
-      alertLight.position.set(0, r * 1.15, 0);
-      group.add(alertLight);
-      spinPivots.push(outerHalo);
-    } else {
-      // Storm Sea: Underwater spiky sea mine OR atmospheric blimp
-      const isUnderwater = basePos.y < 50;
-      if (isUnderwater) {
-        const mine = new THREE.Mesh(new THREE.IcosahedronGeometry(r * 0.92, 1), mats.darkMat);
-        group.add(mine);
-        for (let a = 0; a < 8; a++) {
-          const ang = (a / 8) * Math.PI * 2;
-          const spike = new THREE.Mesh(new THREE.ConeGeometry(0.85, 3.4, 6), hazardMat);
-          spike.position.set(Math.cos(ang) * r * 0.88, Math.sin(ang) * r * 0.88, 0);
-          spike.rotation.z = ang - Math.PI / 2;
-          group.add(spike);
-        }
-        spinPivots.push(mine);
-      } else {
-        const hull = new THREE.Mesh(new THREE.SphereGeometry(r * 0.95, 14, 10), mats.hydroSteelMat);
-        hull.scale.set(0.92, 0.78, 2.8);
-        group.add(hull);
-        const noseLight = new THREE.Mesh(new THREE.SphereGeometry(1.1, 8, 6), cyanLaserMat);
-        noseLight.position.set(0, 0, r * 2.6);
-        group.add(noseLight);
-      }
-    }
+    // Legacy compatibility fallback
+    const gapR = spec.gapRadius;
+    const sq = buildNeonSquareFrame(gapR, 1.4, 2.2, cyanLaserMat);
+    group.add(sq);
   }
+
+  void addCornerBeacons;
+  void secondarySurfaceMat;
+  void addHoverPod;
 
   return {
     spec,
@@ -1055,6 +1628,10 @@ function buildBiomeObstacle(
     rightVec,
     upVec,
     spinPivots,
+    doorLeft,
+    doorRight,
+    doorBaseHalfGap,
+    bonusVisual,
   };
 }
 
@@ -1109,7 +1686,8 @@ export function buildRaceWorld(
 ): BuiltWorld {
   const rand = makeSeededRand(map.index * 97 + 13);
   const p = map.palette;
-  const profile = getMapDifficultyProfile(map.index);
+  const tier = map.difficultyTier ?? Math.min(10, map.index);
+  const profile = getMapDifficultyProfile(tier);
   const pts = map.waypoints.map(([x, y, z]) => new THREE.Vector3(x, y, z));
   const spline = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.45);
   const splineLength = spline.getLength();
@@ -1261,7 +1839,7 @@ export function buildRaceWorld(
     color: primaryTex ? 0xffffff : p.terrainTint,
     map: primaryTex,
     bumpMap: textures.bumpTex,
-    bumpScale: map.theme === 'glacier' ? 0.55 : 0.88,
+    bumpScale: map.theme === 'glacier' ? 0.45 : map.theme === 'canyon' ? 0.28 : 0.78,
     roughness: map.theme === 'glacier' ? 0.22 : map.theme === 'storm' ? 0.42 : isArchitecture ? 0.36 : 0.84,
     metalness:
       map.theme === 'stratosphere' || map.theme === 'abandoned_base'
@@ -1277,7 +1855,7 @@ export function buildRaceWorld(
   if (primaryTex) {
     primaryMat.color
       .setHex(map.theme === 'storm' ? 0x2f3b49 : p.terrainTint)
-      .lerp(new THREE.Color(0xffffff), map.theme === 'storm' ? 0.25 : 0.76);
+      .lerp(new THREE.Color(0xffffff), map.theme === 'storm' ? 0.25 : 0.42);
   }
 
   const darkMetalMat = new THREE.MeshStandardMaterial({
@@ -1526,9 +2104,10 @@ export function buildRaceWorld(
     map.theme === 'volcano'
   ) {
     const terrain = buildContinuousTerrainMesh(spline, map);
+    const forestProcTex = map.theme === 'forest' ? createAlpineForestTerrainTexture() : null;
     const terrainTex =
       map.theme === 'forest'
-        ? null
+        ? makeTiledTexture(textures.alpineRock, 2.4, 2.4) || forestProcTex
         : map.theme === 'canyon'
         ? makeTiledTexture(textures.canyonRock, 1, 1)
         : map.theme === 'glacier'
@@ -1540,9 +2119,9 @@ export function buildRaceWorld(
       vertexColors: terrain.useVertexColors,
       map: terrainTex,
       bumpMap: textures.bumpTex,
-      bumpScale: map.theme === 'glacier' ? 0.55 : 0.9,
-      roughness: map.theme === 'glacier' ? 0.26 : map.theme === 'volcano' ? 0.72 : 0.88,
-      metalness: map.theme === 'glacier' ? 0.14 : 0.08,
+      bumpScale: map.theme === 'forest' ? 1.15 : map.theme === 'glacier' ? 0.5 : map.theme === 'canyon' ? 0.42 : 0.78,
+      roughness: map.theme === 'glacier' ? 0.26 : map.theme === 'volcano' ? 0.72 : 0.86,
+      metalness: map.theme === 'glacier' ? 0.14 : 0.06,
       emissive: map.theme === 'volcano' ? 0xff4500 : 0x000000,
       emissiveMap: map.theme === 'volcano' ? terrainTex : null,
       emissiveIntensity: map.theme === 'volcano' ? 0.38 : 0,
@@ -1589,53 +2168,487 @@ export function buildRaceWorld(
   const buildingGeo = new THREE.BoxGeometry(46, 260, 46);
   const militaryBlastEvents: MilitaryBlastEvent[] = [];
 
-  // 4. Distinct Biome Landmarks & Architectural Horizon Skylines
-  const landmarkSteps = 44;
+  // Shared landmark materials & geometries for rich, high-FPS multi-part biome worlds
+  const warmWindowMat = new THREE.MeshBasicMaterial({ color: 0xfde68a });
+  const beaconRedMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
+  const beaconCyanMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const beaconAmberMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+  const pineDarkMat = new THREE.MeshStandardMaterial({ color: 0x18422b, roughness: 0.92, metalness: 0.04 });
+  const pineMidMat = new THREE.MeshStandardMaterial({ color: 0x265e3a, roughness: 0.9, metalness: 0.04 });
+  const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.65, metalness: 0.08 });
+  const iceCrystalMat = new THREE.MeshStandardMaterial({
+    color: 0x7dd3fc,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.55,
+    metalness: 0.35,
+    roughness: 0.12,
+    transparent: true,
+    opacity: 0.86,
+  });
+  const solarBlueMat = new THREE.MeshStandardMaterial({
+    color: 0x0f2f6a,
+    emissive: 0x0e4f9a,
+    emissiveIntensity: 0.32,
+    metalness: 0.82,
+    roughness: 0.18,
+  });
+  const neonMagentaMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+  const neonCyanMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+  const neonGoldMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  const goldAccentShared = new THREE.MeshStandardMaterial({
+    color: 0xf5c249,
+    metalness: 0.88,
+    roughness: 0.18,
+  });
+  const whitePaintMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.42, metalness: 0.15 });
+  const redStripeMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45, metalness: 0.12 });
+  const pineConeGeo = new THREE.ConeGeometry(10, 26, 7);
+  const pineTrunkGeo = new THREE.CylinderGeometry(1.6, 2.2, 10, 6);
+  const beaconSphereGeo = new THREE.SphereGeometry(2.6, 8, 6);
+
+  const pineLightMat = new THREE.MeshStandardMaterial({ color: 0x357c4b, roughness: 0.86, metalness: 0.04 });
+  const graniteBoulderMat = new THREE.MeshStandardMaterial({
+    color: 0x6b7680,
+    bumpMap: textures.bumpTex,
+    bumpScale: 0.85,
+    roughness: 0.88,
+    metalness: 0.06,
+  });
+  const pineBoughGeo = new THREE.ConeGeometry(9.5, 22, 8);
+  const alpineBoulderGeo = sculptCraggyGeometry(new THREE.DodecahedronGeometry(12, 1), 37, 0.28);
+
+  // Biome-specific atmospheric sky landmarks & scenic rivers
+  if (map.theme === 'canyon' || map.theme === 'forest') {
+    // Sparkling turquoise desert river (Map 1) OR crystal emerald alpine river (Map 3)!
+    const riverTex = makeTiledTexture(textures.oceanWaves, 2.5, 45);
+    const isForest = map.theme === 'forest';
+    const riverMat = new THREE.MeshStandardMaterial({
+      color: isForest ? 0x0284c7 : 0x0ea5e9,
+      map: riverTex,
+      roughness: 0.14,
+      metalness: 0.52,
+      emissive: isForest ? 0x0f766e : 0x0369a1,
+      emissiveIntensity: isForest ? 0.28 : 0.25,
+    });
+    const river = new THREE.Mesh(new THREE.PlaneGeometry(isForest ? 42 : 30, splineLength + 1800), riverMat);
+    river.rotation.x = -Math.PI / 2;
+    river.position.set(0, isForest ? 16.4 : 15.2, -splineLength * 0.48);
+    worldGroup.add(river);
+  } else if (map.theme === 'glacier') {
+    const auroraMatA = new THREE.MeshBasicMaterial({
+      color: 0x34d399,
+      transparent: true,
+      opacity: 0.36,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    const auroraMatB = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.32,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    const auroraMatC = new THREE.MeshBasicMaterial({
+      color: 0xa855f7,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    for (let ai = 0; ai < 9; ai++) {
+      const ribbon = new THREE.Mesh(
+        new THREE.PlaneGeometry(580 + (ai % 2) * 200, 138),
+        ai % 3 === 0 ? auroraMatA : ai % 3 === 1 ? auroraMatB : auroraMatC
+      );
+      const ap = spline.getPointAt(0.08 + ai * 0.105);
+      ribbon.position.set(ap.x + (ai % 2 === 0 ? -150 : 150), 330 + (ai % 3) * 38, ap.z - 220);
+      ribbon.rotation.set(0.28, ai % 2 === 0 ? 0.35 : -0.35, Math.sin(ai) * 0.2);
+      worldGroup.add(ribbon);
+    }
+  } else if (map.theme === 'abandoned_base') {
+    // Crisp glowing runway approach lights lining the military airstrip!
+    const rLightGeo = new THREE.SphereGeometry(1.6, 6, 6);
+    for (let rl = 0; rl < 42; rl++) {
+      const t = 0.04 + (rl / 41) * 0.92;
+      const p = spline.getPointAt(t);
+      for (const sx of [-42, 42]) {
+        const bulb = new THREE.Mesh(rLightGeo, rl % 3 === 0 ? beaconAmberMat : beaconCyanMat);
+        bulb.position.set(sx, floorY + 2.2, p.z);
+        worldGroup.add(bulb);
+      }
+    }
+  }
+
+  // Dramatic glowing sun/planet corona disc floating high downrange for cinematic horizon depth
+  if (
+    map.theme === 'canyon' ||
+    map.theme === 'desert' ||
+    map.theme === 'city_sunset' ||
+    map.theme === 'forest'
+  ) {
+    const sunColor =
+      map.theme === 'city_sunset'
+        ? 0xfb7185
+        : map.theme === 'desert'
+        ? 0xfde047
+        : map.theme === 'forest'
+        ? 0xe0f2fe
+        : 0xfdba74;
+    const endPt = spline.getPointAt(0.99);
+    const sunHalo = new THREE.Mesh(
+      new THREE.CircleGeometry(340, 32),
+      new THREE.MeshBasicMaterial({
+        color: sunColor,
+        transparent: true,
+        opacity: map.theme === 'forest' ? 0.28 : 0.45,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    sunHalo.position.set(endPt.x + 120, 390, endPt.z - 1600);
+    worldGroup.add(sunHalo);
+    const sunCore = new THREE.Mesh(
+      new THREE.CircleGeometry(120, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.75,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    sunCore.position.set(endPt.x + 120, 390, endPt.z - 1595);
+    worldGroup.add(sunCore);
+  }
+
+  const desertCactusMat = new THREE.MeshStandardMaterial({ color: 0x2d6a4f, roughness: 0.85, metalness: 0.04 });
+  const waterfallMat = new THREE.MeshBasicMaterial({
+    color: 0xe0f2fe,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+  });
+  const oasisWaterMat = new THREE.MeshStandardMaterial({
+    color: 0x06b6d4,
+    emissive: 0x0e7490,
+    emissiveIntensity: 0.35,
+    roughness: 0.14,
+    metalness: 0.55,
+  });
+  const searchlightMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.18,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
+  // 4. Distinct High-Detail Biome Landmarks & Architectural Horizon Skylines
+  const landmarkSteps = 54;
   for (let i = 1; i < landmarkSteps; i++) {
     const t = i / landmarkSteps;
     const pt = spline.getPointAt(t);
     const tan = spline.getTangentAt(t).normalize();
     const right = new THREE.Vector3().crossVectors(tan, WORLD_UP).normalize();
+    const yaw = Math.atan2(tan.x, tan.z);
 
     for (const side of [-1, 1]) {
-      if (map.theme === 'abandoned_base') {
-        // MAP 2: Authentic Military Airbase — arched Quonset hangars, radar domes, fuel tanks & parked jets!
-        const dist = 88 + rand() * 56;
+      if (map.theme === 'canyon') {
+        // MAP 1 / 11 / 21: Flanking Red-Rock Mesas, Bright Frontier Lookouts & Hoodoo Spires (ZERO stone arches blocking flight line!)
+        if (t < 0.11) continue; // Keep Hangar backdrop vista clean & uncluttered
+        const dist = 128 + rand() * 88;
         const lx = pt.x + right.x * side * dist;
         const lz = pt.z + right.z * side * dist;
-        const yaw = Math.atan2(tan.x, tan.z);
 
-        if (i % 3 === 0) {
-          const padHangar = new THREE.Mesh(
+        if (i % 6 === 0) {
+          // Flat-topped monument mesa towering outside the canyon corridor
+          const mh = 86 + rand() * 58;
+          const mesa = new THREE.Mesh(
+            sculptCraggyGeometry(new THREE.CylinderGeometry(28, 42, mh, 10, 3), i * 13 + side, 0.2),
+            primaryMat
+          );
+          mesa.position.set(lx, 18 + mh * 0.45, lz);
+          const capRim = new THREE.Mesh(
+            sculptCraggyGeometry(new THREE.CylinderGeometry(31, 29, 12, 10, 2), i * 17 + side, 0.14),
+            obsMat
+          );
+          capRim.position.set(lx, 18 + mh * 0.92, lz);
+          worldGroup.add(mesa, capRim);
+        } else if (i % 4 === 2) {
+          const tower = new THREE.Group();
+          tower.position.set(lx, 28, lz);
+          const rockPedestal = new THREE.Mesh(
+            sculptCraggyGeometry(new THREE.CylinderGeometry(11, 18, 24, 8, 2), i * 5, 0.16),
+            primaryMat
+          );
+          rockPedestal.position.y = 12;
+          const base = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 9.5, 28, 8), timberMat);
+          base.position.y = 36;
+          const deck = new THREE.Mesh(new THREE.CylinderGeometry(13.5, 11.5, 4.2, 8), timberMat);
+          deck.position.y = 51;
+          const roof = new THREE.Mesh(new THREE.ConeGeometry(16, 11, 8), solarBronzeMat);
+          roof.position.y = 60;
+          const lamp = new THREE.Mesh(beaconSphereGeo, beaconCyanMat);
+          lamp.position.y = 55;
+          tower.add(rockPedestal, base, deck, roof, lamp);
+          worldGroup.add(tower);
+        } else {
+          // Hoodoo spire with sculpted plateau cap + stylized canyon cacti on foreground sandy shelf
+          const h = 72 + rand() * 68;
+          const spire = new THREE.Mesh(
+            sculptCraggyGeometry(new THREE.CylinderGeometry(13, 24, h, 9, 3), i * 11 + side, 0.2),
+            primaryMat
+          );
+          spire.position.set(lx, 22 + h * 0.45, lz);
+          const cap = new THREE.Mesh(
+            sculptCraggyGeometry(new THREE.CylinderGeometry(21, 14, 11, 8, 2), i * 17 + side, 0.16),
+            obsMat
+          );
+          cap.position.set(lx, 22 + h * 0.92, lz);
+          cap.rotation.y = rand() * Math.PI;
+          worldGroup.add(spire, cap);
+
+          if (i % 2 === 1) {
+            const cx = pt.x + right.x * side * (44 + rand() * 14);
+            const cz = pt.z + right.z * side * (44 + rand() * 14);
+            const cactus = new THREE.Group();
+            cactus.position.set(cx, 17, cz);
+            const stem = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.8, 14, 7), desertCactusMat);
+            stem.position.y = 7;
+            const arm = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.1, 7, 6), desertCactusMat);
+            arm.position.set(2.4, 9, 0);
+            arm.rotation.z = -0.5;
+            cactus.add(stem, arm);
+            worldGroup.add(cactus);
+          }
+        }
+      } else if (map.theme === 'abandoned_base') {
+        // MAP 2 / 12 / 22: Airbase — Hangars, Tarmac Parked Jets, Floodlights, Radar Towers & Fuel Berms!
+        const dist = 84 + rand() * 62;
+        const lx = pt.x + right.x * side * dist;
+        const lz = pt.z + right.z * side * dist;
+
+        if (i % 4 === 0) {
+          const hangar = new THREE.Group();
+          hangar.position.set(lx, floorY + 2, lz);
+          hangar.rotation.y = yaw + Math.PI / 2;
+          const shell = new THREE.Mesh(
             new THREE.CylinderGeometry(24, 24, 62, 12, 1, false, 0, Math.PI),
             obsMat
           );
-          padHangar.rotation.z = Math.PI / 2;
-          padHangar.rotation.y = yaw + Math.PI / 2;
-          padHangar.position.set(lx, floorY + 2, lz);
-          worldGroup.add(padHangar);
-        } else if (i % 3 === 1) {
-          const tower = new THREE.Mesh(new THREE.BoxGeometry(14, 78, 14), darkMetalMat);
-          tower.position.set(lx, floorY + 39, lz);
-          worldGroup.add(tower);
-          const radome = new THREE.Mesh(new THREE.SphereGeometry(11, 10, 8), obsMat);
-          radome.position.set(lx, floorY + 84, lz);
-          worldGroup.add(radome);
+          shell.rotation.z = Math.PI / 2;
+          const door = new THREE.Mesh(new THREE.BoxGeometry(44, 18, 2.4), darkMetalMat);
+          door.position.set(0, 9, 22);
+          const trim = new THREE.Mesh(new THREE.BoxGeometry(48, 2.6, 3.0), beaconAmberMat);
+          trim.position.set(0, 19.5, 22.5);
+          hangar.add(shell, door, trim);
+          worldGroup.add(hangar);
+        } else if (i % 4 === 1) {
+          const towerGrp = new THREE.Group();
+          towerGrp.position.set(lx, floorY, lz);
+          const tower = new THREE.Mesh(new THREE.BoxGeometry(15, 82, 15), darkMetalMat);
+          tower.position.y = 41;
+          const cab = new THREE.Mesh(new THREE.BoxGeometry(24, 10, 24), whitePaintMat);
+          cab.position.y = 84;
+          const glass = new THREE.Mesh(new THREE.BoxGeometry(25, 5, 25), beaconCyanMat);
+          glass.position.y = 85;
+          const radome = new THREE.Mesh(new THREE.SphereGeometry(10, 10, 8), obsMat);
+          radome.position.y = 97;
+          const strobe = new THREE.Mesh(beaconSphereGeo, beaconRedMat);
+          strobe.position.y = 109;
+          towerGrp.add(tower, cab, glass, radome, strobe);
+          worldGroup.add(towerGrp);
+        } else if (i % 4 === 2) {
+          // Parked Static Fighter Jet Silhouette + Floodlight Mast on Apron Pad!
+          const apron = new THREE.Group();
+          apron.position.set(pt.x + right.x * side * 66, floorY + 1.2, pt.z + right.z * side * 66);
+          apron.rotation.y = yaw + side * 0.45;
+          const pad = new THREE.Mesh(new THREE.BoxGeometry(28, 1.0, 30), darkMetalMat);
+          const jetFuse = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, 16, 8), obsMat);
+          jetFuse.rotation.x = Math.PI / 2;
+          jetFuse.position.y = 3.2;
+          const jetWing = new THREE.Mesh(new THREE.BoxGeometry(14, 0.4, 5.2), obsMat);
+          jetWing.position.set(0, 3.0, 1.5);
+          const jetTail = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4.2, 3.4), beaconAmberMat);
+          jetTail.position.set(0, 5.2, -5.8);
+          apron.add(pad, jetFuse, jetWing, jetTail);
+          worldGroup.add(apron);
         } else {
-          // Twin fuel storage silos + perimeter blast berm
-          for (const fz of [-16, 16]) {
-            const silo = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 22, 12), obsMat);
-            silo.position.set(lx, floorY + 11, lz + fz);
-            worldGroup.add(silo);
+          const depot = new THREE.Group();
+          depot.position.set(lx, floorY, lz);
+          for (const fz of [-17, 17]) {
+            const silo = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 24, 12), obsMat);
+            silo.position.set(0, 12, fz);
+            const band = new THREE.Mesh(new THREE.CylinderGeometry(11.3, 11.3, 3, 12), redStripeMat);
+            band.position.set(0, 18, fz);
+            depot.add(silo, band);
           }
+          const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 2.6, 56, 6), darkMetalMat);
+          mast.position.set(16, 28, 0);
+          const topLight = new THREE.Mesh(beaconSphereGeo, beaconRedMat);
+          topLight.position.set(16, 58, 0);
+          depot.add(mast, topLight);
+          worldGroup.add(depot);
         }
-      } else if (map.theme === 'city_sunset') {
-        // MAP 5: Eastern Sunset Metropolis — stepped podiums + tiered high-rises + upturned pagoda roofs!
-        const dist = 88 + rand() * 92;
+      } else if (map.theme === 'forest') {
+        // MAP 3 / 13 / 23: Rich Multi-Layer Pines, Stratified Granite Cliffs, Misty Waterfalls & Timber Chalets!
+        const dist = 62 + rand() * 108;
         const lx = pt.x + right.x * side * dist;
         const lz = pt.z + right.z * side * dist;
-        const hScale = 0.75 + rand() * 1.1;
-        const baseW = 1.0 + rand() * 0.45;
+        const slopeLift = Math.max(0, (dist - 55) * 0.44);
+        const baseY = 18 + slopeLift;
+
+        if (side === 1 && i % 14 === 0) {
+          // Scenic Alpine Timber Suspension Span high over the valley!
+          const susp = new THREE.Group();
+          susp.position.set(pt.x, pt.y + 42, pt.z);
+          susp.rotation.y = yaw;
+          const deck = new THREE.Mesh(new THREE.BoxGeometry(195, 4.5, 11), timberMat);
+          const cableL = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 195, 6), darkMetalMat);
+          cableL.rotation.z = Math.PI / 2;
+          cableL.position.set(0, 9, -5.5);
+          const cableR = cableL.clone();
+          cableR.position.set(0, 9, 5.5);
+          susp.add(deck, cableL, cableR);
+          worldGroup.add(susp);
+        }
+
+        if (i % 7 === 0) {
+          // Sculpted rock ledge flanking cascading alpine waterfall + frothy white mist plume!
+          const cliffRock = new THREE.Mesh(alpineBoulderGeo, graniteBoulderMat);
+          cliffRock.position.set(pt.x + right.x * side * 140, 54, pt.z + right.z * side * 140);
+          cliffRock.scale.set(2.4, 3.6, 2.2);
+          worldGroup.add(cliffRock);
+
+          const wf = new THREE.Mesh(new THREE.PlaneGeometry(20, 128), waterfallMat);
+          wf.position.set(pt.x + right.x * side * 136, 74, pt.z + right.z * side * 136);
+          wf.rotation.y = yaw + side * -Math.PI * 0.45;
+          wf.rotation.x = side * 0.22;
+          worldGroup.add(wf);
+
+          const splash = new THREE.Mesh(
+            new THREE.SphereGeometry(14, 10, 8),
+            new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.42 })
+          );
+          splash.scale.set(1.5, 0.65, 1.5);
+          splash.position.set(pt.x + right.x * side * 114, 20, pt.z + right.z * side * 114);
+          worldGroup.add(splash);
+        } else if (i % 5 === 0) {
+          const chalet = new THREE.Group();
+          chalet.position.set(lx, baseY, lz);
+          chalet.rotation.y = yaw + side * 0.3;
+          const stoneBase = new THREE.Mesh(new THREE.BoxGeometry(27, 5, 21), graniteBoulderMat);
+          stoneBase.position.y = 2.5;
+          const walls = new THREE.Mesh(new THREE.BoxGeometry(24, 13, 18), timberMat);
+          walls.position.y = 10.5;
+          const roof = new THREE.Mesh(new THREE.ConeGeometry(21, 12, 4), snowCapMat);
+          roof.rotation.y = Math.PI / 4;
+          roof.position.y = 22;
+          const win = new THREE.Mesh(new THREE.BoxGeometry(24.8, 4.2, 8.5), warmWindowMat);
+          win.position.y = 11.2;
+          chalet.add(stoneBase, walls, roof, win);
+          worldGroup.add(chalet);
+        } else {
+          // Exposed mossy granite shoreline rock cluster alongside forest groves
+          if (i % 2 === 0) {
+            const boulder = new THREE.Mesh(alpineBoulderGeo, graniteBoulderMat);
+            boulder.position.set(pt.x + right.x * side * (46 + rand() * 14), 17, pt.z + right.z * side * (46 + rand() * 14));
+            boulder.scale.set(1.1 + rand() * 0.8, 0.75 + rand() * 0.5, 1.2 + rand() * 0.8);
+            boulder.rotation.y = rand() * Math.PI;
+            worldGroup.add(boulder);
+          }
+
+          for (let pIdx = 0; pIdx < 4; pIdx++) {
+            const ox = (pIdx - 1.5) * 15 + (rand() - 0.5) * 9;
+            const oz = (rand() - 0.5) * 28;
+            const sc = 0.88 + rand() * 0.76;
+            const tree = new THREE.Group();
+            tree.position.set(lx + ox, baseY + pIdx * 1.9, lz + oz);
+            tree.rotation.z = (rand() - 0.5) * 0.06;
+
+            const trunk = new THREE.Mesh(pineTrunkGeo, timberMat);
+            trunk.position.y = 5.5 * sc;
+            trunk.scale.set(sc, sc, sc);
+
+            const tier1 = new THREE.Mesh(pineBoughGeo, pineDarkMat);
+            tier1.position.y = 17 * sc;
+            tier1.rotation.y = rand() * Math.PI;
+            tier1.scale.set(sc * 1.22, sc * 1.05, sc * 1.22);
+
+            const tier2 = new THREE.Mesh(pineBoughGeo, pineMidMat);
+            tier2.position.y = 27 * sc;
+            tier2.rotation.y = rand() * Math.PI;
+            tier2.scale.set(sc * 0.94, sc * 0.98, sc * 0.94);
+
+            const tier3 = new THREE.Mesh(pineBoughGeo, pineLightMat);
+            tier3.position.y = 36 * sc;
+            tier3.rotation.y = rand() * Math.PI;
+            tier3.scale.set(sc * 0.68, sc * 0.86, sc * 0.68);
+
+            tree.add(trunk, tier1, tier2, tier3);
+            if (dist > 95) {
+              const tip = new THREE.Mesh(pineConeGeo, snowCapMat);
+              tip.position.y = 43.5 * sc;
+              tip.scale.set(sc * 0.42, sc * 0.45, sc * 0.42);
+              tree.add(tip);
+            }
+            worldGroup.add(tree);
+          }
+        }
+      } else if (map.theme === 'glacier') {
+        // MAP 4 / 14 / 24: Crystal Ice Arches, Floating Icebergs, Glowing Spires & Research Domes!
+        const dist = 76 + rand() * 82;
+        const lx = pt.x + right.x * side * dist;
+        const lz = pt.z + right.z * side * dist;
+
+        if (side === 1 && i % 11 === 0) {
+          const iceArch = new THREE.Mesh(
+            sculptCraggyGeometry(new THREE.TorusGeometry(92, 10, 6, 16, Math.PI), i * 13, 0.2),
+            iceCrystalMat
+          );
+          iceArch.position.set(pt.x, pt.y - 4, pt.z);
+          iceArch.rotation.y = yaw;
+          worldGroup.add(iceArch);
+        }
+
+        if (i % 5 === 0) {
+          const station = new THREE.Group();
+          station.position.set(lx, 22, lz);
+          const dome = new THREE.Mesh(new THREE.SphereGeometry(18, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), whitePaintMat);
+          const ring = new THREE.Mesh(new THREE.TorusGeometry(17.5, 1.5, 6, 16), redStripeMat);
+          ring.rotation.x = Math.PI / 2;
+          ring.position.y = 2;
+          const beacon = new THREE.Mesh(beaconSphereGeo, beaconAmberMat);
+          beacon.position.y = 22;
+          station.add(dome, ring, beacon);
+          worldGroup.add(station);
+        } else {
+          const h = 62 + rand() * 92;
+          const spire = new THREE.Mesh(
+            new THREE.ConeGeometry(12 + rand() * 11, h, 6),
+            iceCrystalMat
+          );
+          spire.position.set(lx, 18 + h * 0.42, lz);
+          spire.rotation.set((rand() - 0.5) * 0.28, rand() * Math.PI, side * -0.14);
+          worldGroup.add(spire);
+        }
+      } else if (map.theme === 'city_sunset') {
+        // MAP 5 / 15 / 25: Eastern Sunset Metropolis — Flared Pagoda Roofs, Illuminated Windows & Lantern Skybridges!
+        const dist = 88 + rand() * 95;
+        const lx = pt.x + right.x * side * dist;
+        const lz = pt.z + right.z * side * dist;
+        const hScale = 0.78 + rand() * 1.12;
+        const baseW = 1.0 + rand() * 0.42;
         const podium = new THREE.Mesh(new THREE.BoxGeometry(62 * baseW, 44, 62 * baseW), darkMetalMat);
         podium.position.set(lx, floorY + 22, lz);
         worldGroup.add(podium);
@@ -1646,49 +2659,213 @@ export function buildRaceWorld(
         worldGroup.add(tower);
 
         const topY = floorY + hScale * 260;
-        const pagodaEave = new THREE.Mesh(new THREE.BoxGeometry(64 * baseW, 5, 64 * baseW), easternMat);
-        pagodaEave.position.set(lx, topY, lz);
+        const pagodaEave = new THREE.Mesh(new THREE.ConeGeometry(50 * baseW, 14, 4), easternMat);
+        pagodaEave.rotation.y = Math.PI / 4;
+        pagodaEave.position.set(lx, topY + 3, lz);
         worldGroup.add(pagodaEave);
-        const tier2 = new THREE.Mesh(new THREE.BoxGeometry(44 * baseW, 4.5, 44 * baseW), easternMat);
-        tier2.position.set(lx, topY + 7, lz);
+        const lanternTrim = new THREE.Mesh(new THREE.BoxGeometry(64 * baseW, 2.6, 64 * baseW), warmWindowMat);
+        lanternTrim.position.set(lx, topY - 4.2, lz);
+        worldGroup.add(lanternTrim);
+        const tier2 = new THREE.Mesh(new THREE.ConeGeometry(34 * baseW, 12, 4), easternMat);
+        tier2.rotation.y = Math.PI / 4;
+        tier2.position.set(lx, topY + 14, lz);
         worldGroup.add(tier2);
-        const spire = new THREE.Mesh(new THREE.ConeGeometry(18 * baseW, 28, 4), easternMat);
-        spire.rotation.y = Math.PI / 4;
-        spire.position.set(lx, topY + 22, lz);
+        const spire = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 3.2, 28, 6), goldAccentShared);
+        spire.position.set(lx, topY + 30, lz);
         worldGroup.add(spire);
-      } else if (map.theme === 'desert') {
-        // MAP 6: Wide sunlit sandstone arches & desert plateau mesas strictly outside the flight lane
-        if (i % 3 === 0) {
-          const dist = 138 + rand() * 85;
-          const lx = pt.x + right.x * side * dist;
-          const lz = pt.z + right.z * side * dist;
-          const mesa = new THREE.Mesh(new THREE.BoxGeometry(58, 52, 74), africanMat);
-          mesa.position.set(lx, 32, lz);
-          mesa.rotation.y = rand() * Math.PI;
-          worldGroup.add(mesa);
+
+        if (side === 1 && i % 6 === 0) {
+          const bridge = new THREE.Group();
+          bridge.position.set(pt.x, pt.y + 52, pt.z);
+          bridge.rotation.y = yaw;
+          const beam = new THREE.Mesh(new THREE.BoxGeometry(dist * 2.0, 6.5, 14), easternMat);
+          bridge.add(beam);
+          for (let li = -3; li <= 3; li++) {
+            const lantern = new THREE.Mesh(new THREE.SphereGeometry(2.8, 8, 8), beaconAmberMat);
+            lantern.position.set(li * 22, -5.5, 0);
+            bridge.add(lantern);
+          }
+          worldGroup.add(bridge);
         }
-      } else if (map.theme === 'city_night') {
-        const dist = 94 + rand() * 98;
+      } else if (map.theme === 'desert') {
+        // MAP 6 / 16 / 26: Golden Pyramids, Emerald Palm Oases, Ancient Obelisks, Wind Turbines & Solar Fields!
+        const dist = 104 + rand() * 90;
         const lx = pt.x + right.x * side * dist;
         const lz = pt.z + right.z * side * dist;
-        const hScale = 0.85 + rand() * 1.15;
+        if (i % 5 === 0) {
+          const pyrH = 88 + rand() * 58;
+          const pyr = new THREE.Mesh(new THREE.ConeGeometry(68 + rand() * 28, pyrH, 4), africanMat);
+          pyr.rotation.y = Math.PI / 4 + rand() * 0.25;
+          pyr.position.set(lx, 18 + pyrH * 0.46, lz);
+          worldGroup.add(pyr);
+          const capstone = new THREE.Mesh(new THREE.ConeGeometry(14, 18, 4), goldAccentShared);
+          capstone.rotation.y = pyr.rotation.y;
+          capstone.position.set(lx, 18 + pyrH * 0.9, lz);
+          worldGroup.add(capstone);
+        } else if (i % 5 === 1) {
+          // Ancient Desert Colonnade / Obelisk Monument
+          const obH = 74 + rand() * 34;
+          const ob = new THREE.Mesh(new THREE.CylinderGeometry(4, 9, obH, 4), africanMat);
+          ob.rotation.y = Math.PI / 4;
+          ob.position.set(lx, 20 + obH * 0.5, lz);
+          worldGroup.add(ob);
+        } else if (i % 5 === 2) {
+          // Sleek Desert Wind Turbine
+          const mast = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 3.6, 86, 8), whitePaintMat);
+          mast.position.set(lx, 60, lz);
+          const hub = new THREE.Group();
+          hub.position.set(lx, 102, lz);
+          hub.rotation.y = yaw;
+          for (let b = 0; b < 3; b++) {
+            const blade = new THREE.Mesh(new THREE.BoxGeometry(2.4, 34, 0.8), whitePaintMat);
+            blade.position.set(Math.sin((b * Math.PI * 2) / 3) * 16, Math.cos((b * Math.PI * 2) / 3) * 16, 2);
+            blade.rotation.z = -(b * Math.PI * 2) / 3;
+            hub.add(blade);
+          }
+          worldGroup.add(mast, hub);
+        } else if (i % 5 === 3) {
+          // Sparkling Turquoise Desert Oasis with Palm Clusters!
+          const oasis = new THREE.Group();
+          oasis.position.set(lx, 17, lz);
+          const pool = new THREE.Mesh(new THREE.CylinderGeometry(28, 28, 1.4, 18), oasisWaterMat);
+          oasis.add(pool);
+          for (let pi = 0; pi < 5; pi++) {
+            const ang = (pi / 5) * Math.PI * 2;
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.6, 22, 6), timberMat);
+            trunk.position.set(Math.cos(ang) * 26, 11, Math.sin(ang) * 26);
+            const crown = new THREE.Mesh(new THREE.ConeGeometry(8.5, 6.5, 6), pineMidMat);
+            crown.position.set(Math.cos(ang) * 26, 22, Math.sin(ang) * 26);
+            oasis.add(trunk, crown);
+          }
+          worldGroup.add(oasis);
+        } else {
+          for (let sIdx = -1; sIdx <= 1; sIdx++) {
+            const panel = new THREE.Mesh(new THREE.BoxGeometry(22, 1.2, 34), solarBlueMat);
+            panel.position.set(lx + sIdx * 28, 30, lz);
+            panel.rotation.x = 0.38;
+            worldGroup.add(panel);
+          }
+        }
+      } else if (map.theme === 'city_night') {
+        // MAP 7 / 17 / 27: Multi-Layer Cyberpunk Skyline — Neon Skyscrapers, Parallax Distant Towers & Searchlights!
+        const dist = 92 + rand() * 96;
+        const lx = pt.x + right.x * side * dist;
+        const lz = pt.z + right.z * side * dist;
+        const hScale = 0.88 + rand() * 1.25;
+        const sx = 0.85 + rand() * 0.62;
         const b = new THREE.Mesh(buildingGeo, primaryMat);
-        b.scale.set(0.85 + rand() * 0.65, hScale, 0.85 + rand() * 0.65);
+        b.scale.set(sx, hScale, sx);
         b.position.set(lx, floorY + hScale * 130, lz);
         worldGroup.add(b);
-        const neonRing = new THREE.Mesh(
-          new THREE.BoxGeometry(50, 2.6, 50),
-          new THREE.MeshBasicMaterial({ color: rand() > 0.5 ? 0x22d3ee : 0xf43f5e })
+
+        const trimMat = i % 2 === 0 ? neonCyanMat : neonMagentaMat;
+        const topY = floorY + hScale * 255;
+        const neonTop = new THREE.Mesh(new THREE.BoxGeometry(49 * sx, 3.2, 49 * sx), trimMat);
+        neonTop.position.set(lx, topY, lz);
+        worldGroup.add(neonTop);
+
+        // Vertical glowing light strips running down skyscraper face
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(2.8, hScale * 230, 2.8), trimMat);
+        strip.position.set(lx - side * 23 * sx, floorY + hScale * 125, lz);
+        worldGroup.add(strip);
+
+        const midY = floorY + hScale * 145;
+        const billboard = new THREE.Mesh(
+          new THREE.BoxGeometry(4.0, 32, 38),
+          i % 3 === 0 ? neonGoldMat : i % 2 === 0 ? neonMagentaMat : neonCyanMat
         );
-        neonRing.position.set(lx, floorY + hScale * 255, lz);
-        worldGroup.add(neonRing);
+        billboard.position.set(lx - side * 24 * sx, midY, lz);
+        billboard.rotation.y = yaw;
+        worldGroup.add(billboard);
+
+        const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 2.2, 48, 6), darkMetalMat);
+        spire.position.set(lx, topY + 24, lz);
+        const beacon = new THREE.Mesh(beaconSphereGeo, beaconRedMat);
+        beacon.position.set(lx, topY + 49, lz);
+        worldGroup.add(spire, beacon);
+
+        // Distant second-tier parallax skyline tower + upward searchlight beam!
+        if (i % 2 === 0) {
+          const farDist = dist + 115 + rand() * 55;
+          const fh = 1.1 + rand() * 1.1;
+          const farB = new THREE.Mesh(buildingGeo, darkMetalMat);
+          farB.scale.set(1.25, fh, 1.25);
+          farB.position.set(pt.x + right.x * side * farDist, floorY + fh * 130, pt.z + right.z * side * farDist);
+          worldGroup.add(farB);
+        }
+        if (i % 4 === 0) {
+          const beam = new THREE.Mesh(new THREE.ConeGeometry(28, 360, 10, 1, true), searchlightMat);
+          beam.position.set(lx, topY + 170, lz);
+          beam.rotation.z = side * 0.24;
+          worldGroup.add(beam);
+        }
+        if (side === 1 && i % 6 === 0) {
+          const skyBridge = new THREE.Mesh(new THREE.BoxGeometry(dist * 1.95, 5, 10), neonCyanMat);
+          skyBridge.position.set(pt.x, pt.y + 44, pt.z);
+          skyBridge.rotation.y = yaw;
+          worldGroup.add(skyBridge);
+        }
       } else if (map.theme === 'storm') {
-        // MAP 8: Wet dark-slate coastal sea-stack mesas (NO lava cracks, NO sharp cones!) + Storm Dirigibles!
+        // MAP 8 / 18 / 28: Lighthouses, Offshore Helipad Rigs, Storm Freighters, Sea Stacks & Zeppelins!
         if (pt.y > 52) {
-          if (i % 2 === 0) {
-            const dist = 122 + rand() * 72;
-            const lx = pt.x + right.x * side * dist;
-            const lz = pt.z + right.z * side * dist;
+          const dist = 110 + rand() * 75;
+          const lx = pt.x + right.x * side * dist;
+          const lz = pt.z + right.z * side * dist;
+          if (i % 5 === 0) {
+            const lh = new THREE.Group();
+            lh.position.set(lx, 52, lz);
+            const rock = new THREE.Mesh(new THREE.CylinderGeometry(20, 30, 18, 10), primaryMat);
+            rock.position.y = 4;
+            const b1 = new THREE.Mesh(new THREE.CylinderGeometry(9, 13, 34, 12), whitePaintMat);
+            b1.position.y = 29;
+            const b2 = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 9, 24, 12), redStripeMat);
+            b2.position.y = 58;
+            const b3 = new THREE.Mesh(new THREE.CylinderGeometry(5.8, 7.2, 22, 12), whitePaintMat);
+            b3.position.y = 81;
+            const lantern = new THREE.Mesh(new THREE.SphereGeometry(8.2, 10, 8), beaconAmberMat);
+            lantern.position.y = 97;
+            lh.add(rock, b1, b2, b3, lantern);
+            worldGroup.add(lh);
+          } else if (i % 5 === 1) {
+            const ship = new THREE.Group();
+            ship.position.set(lx, 124 + rand() * 34, lz);
+            ship.rotation.y = yaw;
+            const hull = new THREE.Mesh(new THREE.SphereGeometry(15, 14, 12), obsMat);
+            hull.scale.set(0.92, 0.86, 3.25);
+            const stripe = new THREE.Mesh(new THREE.CylinderGeometry(14.0, 14.0, 8, 14), redStripeMat);
+            stripe.rotation.x = Math.PI / 2;
+            const gondola = new THREE.Mesh(new THREE.BoxGeometry(7, 5, 22), darkMetalMat);
+            gondola.position.y = -15;
+            const finH = new THREE.Mesh(new THREE.BoxGeometry(28, 1.4, 12), redStripeMat);
+            finH.position.set(0, 0, -34);
+            const finV = new THREE.Mesh(new THREE.BoxGeometry(1.4, 24, 12), redStripeMat);
+            finV.position.set(0, 0, -34);
+            const noseLight = new THREE.Mesh(beaconSphereGeo, beaconAmberMat);
+            noseLight.position.set(0, 0, 49);
+            ship.add(hull, stripe, gondola, finH, finV, noseLight);
+            worldGroup.add(ship);
+          } else if (i % 5 === 2) {
+            // Offshore Steel Oil Rig with Helipad Deck & Flare Stack!
+            const rig = new THREE.Group();
+            rig.position.set(lx, 52, lz);
+            for (const sx of [-18, 18]) {
+              for (const sz of [-18, 18]) {
+                const leg = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.2, 42, 8), darkMetalMat);
+                leg.position.set(sx, 16, sz);
+                rig.add(leg);
+              }
+            }
+            const deck = new THREE.Mesh(new THREE.BoxGeometry(52, 6, 52), obsMat);
+            deck.position.y = 36;
+            const heli = new THREE.Mesh(new THREE.CylinderGeometry(13, 13, 1.5, 16), beaconAmberMat);
+            heli.position.set(14, 40, 14);
+            const crane = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.8, 38, 6), redStripeMat);
+            crane.position.set(-14, 56, -12);
+            const flare = new THREE.Mesh(beaconSphereGeo, beaconRedMat);
+            flare.position.set(-14, 76, -12);
+            rig.add(deck, heli, crane, flare);
+            worldGroup.add(rig);
+          } else {
             const rockMass = new THREE.Mesh(
               sculptCraggyGeometry(new THREE.BoxGeometry(56, 130, 82, 3, 4, 3), i * 13 + side, 0.24),
               primaryMat
@@ -1696,8 +2873,6 @@ export function buildRaceWorld(
             rockMass.position.set(lx, 44, lz);
             rockMass.rotation.y = rand() * Math.PI;
             worldGroup.add(rockMass);
-
-            // White churning sea-foam surf collar around sea-stack waterline
             const surf = new THREE.Mesh(
               new THREE.TorusGeometry(46, 2.2, 6, 18),
               new THREE.MeshBasicMaterial({ color: 0xcbeafe, transparent: true, opacity: 0.45 })
@@ -1705,25 +2880,26 @@ export function buildRaceWorld(
             surf.rotation.x = Math.PI / 2;
             surf.position.set(lx, 52.4, lz);
             worldGroup.add(surf);
-          } else if (i % 4 === 1) {
-            // Moored Sky Storm Dirigibles flanking the turbulent ocean horizon!
-            const dist = 110 + rand() * 55;
-            const lx = pt.x + right.x * side * dist;
-            const lz = pt.z + right.z * side * dist;
-            const hull = new THREE.Mesh(new THREE.SphereGeometry(14, 12, 10), obsMat);
-            hull.scale.set(0.9, 0.85, 3.2);
-            hull.position.set(lx, 128 + rand() * 28, lz);
-            hull.rotation.y = Math.atan2(tan.x, tan.z);
-            worldGroup.add(hull);
           }
         }
       } else if (map.theme === 'volcano') {
-        // MAP 9: Sculpted Erupting Volcano Cones + Glowing Magma Craters flanking the canyon!
+        // MAP 9 / 19 / 29: Erupting Volcanoes, Molten Lava Waterfalls, Overhead Basalt Arches & Obsidian Spires!
+        const dist = 112 + rand() * 94;
+        const lx = pt.x + right.x * side * dist;
+        const lz = pt.z + right.z * side * dist;
+
+        if (side === 1 && i % 12 === 0) {
+          const lavaArch = new THREE.Mesh(
+            sculptCraggyGeometry(new THREE.TorusGeometry(96, 11, 6, 18, Math.PI), i * 23, 0.25),
+            volcanoCalderaMat
+          );
+          lavaArch.position.set(pt.x, pt.y - 6, pt.z);
+          lavaArch.rotation.y = yaw;
+          worldGroup.add(lavaArch);
+        }
+
         if (i % 3 === 0) {
-          const dist = 128 + rand() * 88;
-          const lx = pt.x + right.x * side * dist;
-          const lz = pt.z + right.z * side * dist;
-          const coneH = 95 + rand() * 75;
+          const coneH = 95 + rand() * 82;
           const baseR = 52 + rand() * 24;
           const topR = 16 + rand() * 8;
           const volcanoCone = new THREE.Mesh(
@@ -1746,35 +2922,59 @@ export function buildRaceWorld(
           magmaPool.rotation.x = -Math.PI / 2;
           magmaPool.position.set(lx, 12 + coneH * 0.93, lz);
           worldGroup.add(magmaPool);
+
+          const plume = new THREE.Mesh(
+            new THREE.ConeGeometry(topR * 0.65, 68 + rand() * 32, 8),
+            new THREE.MeshBasicMaterial({
+              color: 0xff6b2b,
+              transparent: true,
+              opacity: 0.52,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            })
+          );
+          plume.position.set(lx, 12 + coneH * 0.95 + 32, lz);
+          plume.rotation.x = Math.PI;
+          worldGroup.add(plume);
+        } else if (i % 3 === 1) {
+          // Glowing lava cascade pouring down caldera cliff wall!
+          const lavaFall = new THREE.Mesh(new THREE.BoxGeometry(12, 110, 4), magmaMat);
+          lavaFall.position.set(pt.x + right.x * side * 96, 62, pt.z + right.z * side * 96);
+          lavaFall.rotation.y = yaw + side * -Math.PI * 0.48;
+          lavaFall.rotation.x = side * 0.28;
+          worldGroup.add(lavaFall);
+        } else {
+          const h = 68 + rand() * 54;
+          const spike = new THREE.Mesh(new THREE.ConeGeometry(15, h, 5), darkMetalMat);
+          spike.position.set(lx, 18 + h * 0.46, lz);
+          spike.rotation.z = side * 0.16;
+          worldGroup.add(spike);
         }
       } else if (map.theme === 'stratosphere') {
-        // MAP 10: Authentic Multi-Part 3D Satellites & Orbital Relay Rings (zero random flat boxes!)
-        const goldAccent = new THREE.MeshStandardMaterial({
-          color: 0xf5c249,
-          metalness: 0.88,
-          roughness: 0.18,
-        });
+        // MAP 10 / 20 / 30: Detailed Orbital Satellites, Huge Habitat Rings & Glowing Ion Relay Gates!
         if (i % 3 === 1 || i === 2) {
-          const dist = 115 + rand() * 78;
-          const sat = buildOrbitalSatellite(1.65 + rand() * 0.55, satelliteMat, darkMetalMat, goldAccent);
+          const dist = 110 + rand() * 82;
+          const sat = buildOrbitalSatellite(1.85 + rand() * 0.55, satelliteMat, darkMetalMat, goldAccentShared);
           sat.position.set(
             pt.x + right.x * side * dist,
             pt.y + (rand() - 0.35) * 65,
             pt.z + right.z * side * dist
           );
-          sat.rotation.set(rand() * 0.35, Math.atan2(tan.x, tan.z) + rand() * 0.6, rand() * 0.25);
+          sat.rotation.set(rand() * 0.35, yaw + rand() * 0.6, rand() * 0.25);
           worldGroup.add(sat);
-        } else if (i % 6 === 2 && side === 1) {
-          // Occasional distant Orbital Relay Ring Module outside flight lane
-          const dist = 160 + rand() * 55;
-          const relay = new THREE.Mesh(new THREE.TorusGeometry(28, 3.2, 10, 28), orbitalHullMat);
-          relay.position.set(
-            pt.x + right.x * side * dist,
-            pt.y + 38,
-            pt.z + right.z * side * dist
-          );
-          relay.lookAt(pt);
-          worldGroup.add(relay);
+        } else if (i % 5 === 2 && side === 1) {
+          const dist = 154 + rand() * 58;
+          const stationGrp = new THREE.Group();
+          stationGrp.position.set(pt.x + right.x * side * dist, pt.y + 38, pt.z + right.z * side * dist);
+          stationGrp.lookAt(pt);
+          const relay = new THREE.Mesh(new THREE.TorusGeometry(34, 3.8, 10, 32), orbitalHullMat);
+          const innerGlow = new THREE.Mesh(new THREE.TorusGeometry(30.0, 0.9, 8, 32), neonCyanMat);
+          const hub = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 8.5, 22, 12), darkMetalMat);
+          hub.rotation.x = Math.PI / 2;
+          const spokeA = new THREE.Mesh(new THREE.BoxGeometry(66, 2.2, 2.2), whitePaintMat);
+          const spokeB = new THREE.Mesh(new THREE.BoxGeometry(2.2, 66, 2.2), whitePaintMat);
+          stationGrp.add(relay, innerGlow, hub, spokeA, spokeB);
+          worldGroup.add(stationGrp);
         }
       }
     }
@@ -1807,18 +3007,43 @@ export function buildRaceWorld(
       roughness: 0.3,
     });
     const tunnelGlowMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
-    for (let ti = 0; ti < 14; ti++) {
-      const tt = 0.25 + (ti / 13) * 0.38; // underwater segment
+    const coralPinkMat = new THREE.MeshStandardMaterial({
+      color: 0xf472b6,
+      emissive: 0xdb2777,
+      emissiveIntensity: 0.45,
+      roughness: 0.65,
+    });
+    const kelpTealMat = new THREE.MeshStandardMaterial({
+      color: 0x2dd4bf,
+      emissive: 0x0d9488,
+      emissiveIntensity: 0.35,
+      roughness: 0.72,
+    });
+    for (let ti = 0; ti < 16; ti++) {
+      const tt = 0.25 + (ti / 15) * 0.38; // underwater segment
       const tPt = spline.getPointAt(tt);
       const tTan = spline.getTangentAt(tt).normalize();
+      const tRight = new THREE.Vector3().crossVectors(tTan, WORLD_UP).normalize();
       const ringGroup = new THREE.Group();
       ringGroup.position.copy(tPt);
       ringGroup.lookAt(tPt.clone().add(tTan));
-      const outer = new THREE.Mesh(new THREE.TorusGeometry(42, 2.2, 8, 20), tunnelFrameMat);
+      const outer = new THREE.Mesh(new THREE.TorusGeometry(42, 2.2, 6, 8), tunnelFrameMat);
       ringGroup.add(outer);
-      const inner = new THREE.Mesh(new THREE.TorusGeometry(39, 0.45, 8, 24), tunnelGlowMat);
+      const inner = new THREE.Mesh(new THREE.TorusGeometry(39, 0.5, 6, 8), tunnelGlowMat);
       ringGroup.add(inner);
       worldGroup.add(ringGroup);
+
+      // Bioluminescent deep-sea reef clusters & glowing coral along tunnel seabed!
+      for (const s of [-1, 1]) {
+        const reef = new THREE.Mesh(
+          new THREE.ConeGeometry(4.5 + (ti % 3) * 1.5, 14, 6),
+          ti % 2 === 0 ? coralPinkMat : kelpTealMat
+        );
+        reef.position.copy(tPt).addScaledVector(tRight, s * 30);
+        reef.position.y = floorY + 7;
+        reef.rotation.z = s * 0.18;
+        worldGroup.add(reef);
+      }
     }
 
     // Dead-End Tunnel Bulkhead Wall right ahead of the escape shaft (at y ~ 19, t ~ 0.642)
@@ -1841,25 +3066,27 @@ export function buildRaceWorld(
     bulkhead.add(sign);
     worldGroup.add(bulkhead);
 
-    // Upward Escape Shaft guide rings pulling out through y = 52!
+    // Upward Escape Shaft golden V-chevron climb guides pulling out through y = 52!
+    const escMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     for (const et of [0.64, 0.675, 0.71]) {
       const ePt = spline.getPointAt(et);
       const eTan = spline.getTangentAt(et).normalize();
       const eg = new THREE.Group();
       eg.position.copy(ePt);
       eg.lookAt(ePt.clone().add(eTan));
-      const glow = new THREE.Mesh(
-        new THREE.TorusGeometry(34, 0.8, 8, 24),
-        new THREE.MeshBasicMaterial({ color: 0xfacc15 })
-      );
-      eg.add(glow);
+      for (const s of [-1, 1]) {
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(16, 1.4, 2.2), escMat);
+        wing.position.set(s * 11, 2, 0);
+        wing.rotation.z = s * -0.58;
+        eg.add(wing);
+      }
       worldGroup.add(eg);
     }
   }
 
-  // 5. ESCALATING RING PORTALS & COMPACT FLOATING SKY HAZARDS (ZERO column slits, ZERO rectangular planks!)
+  // 5. HIGH-STAKES AERIAL SET-PIECES (Max 3 mechanics per track + smooth translucent directional arrows!)
   const obstacles: ObstacleNode[] = [];
-  const obstacleCount = profile.obstacleCount;
+  const animatedArrows: AnimatedArrowNode[] = [];
   const biomeMats: BiomeMats = {
     primaryMat,
     obsMat,
@@ -1879,111 +3106,16 @@ export function buildRaceWorld(
     forbiddenTex,
   };
 
-  // Weighted cleanly toward 3D Ring/Portal fly-throughs (~75%) + compact floating hazards (~25%), zero 'slit' or 'beam'!
-  const allKinds: ObstacleKind[] = ['arch', 'arch', 'arch', 'pillar'];
-  let prevVariant = -1;
-
-  for (let o = 0; o < obstacleCount; o++) {
-    const t = 0.095 + (o / Math.max(1, obstacleCount - 1)) * 0.84;
-    // Skip placing obstacles during Map 8 sharp vertical climb shaft (t=0.61..0.72) so climb feels clean!
-    if (map.theme === 'storm' && t >= 0.61 && t <= 0.72) continue;
-
-    // Place a floating hazard orb every 4th spawn (starting index 2), and crisp ring portals everywhere else!
-    const kind: ObstacleKind = o % 4 === 2 ? 'pillar' : 'arch';
-
-    let variant = (o + map.index + Math.floor(rand() * 4)) % 4;
-    if (variant === prevVariant) variant = (variant + 1) % 4;
-    prevVariant = variant;
-
-    const signX = o % 2 === 0 ? -1 : 1;
-    const magFrac = 0.38 + ((o * 37 + map.index * 13 + Math.floor(rand() * 23)) % 56) / 100;
-    const stuntX = signX * Math.min(24, profile.stuntOffsetXMax * magFrac);
-    const stuntY = Math.sin(o * 1.65 + map.index) * Math.min(9.5, profile.stuntOffsetYMax * 0.65);
-
-    let motionType: ObstacleMotionType = 'static';
-    let motionAmp = 0;
-    let motionSpeed = 1.25;
-    const motionPhase = o * 1.15;
-    let spinSpeed = 0;
-    let surpriseShift = false;
-
-    if (kind === 'pillar') {
-      motionType = o % 2 === 0 ? 'oscillate_x' : 'oscillate_y';
-      motionAmp = motionType === 'oscillate_x' ? Math.min(11, 5.5 + map.index * 0.5) : 6.0;
-      motionSpeed = 1.15 + map.index * 0.07;
-      surpriseShift = o % 3 === 1;
-      spinSpeed = (o % 2 === 0 ? 1 : -1) * 1.25;
-    } else if (variant >= 2 && map.index >= 4) {
-      motionType = 'oscillate_x';
-      motionAmp = 4.5 + (map.index - 4) * 0.55;
-      motionSpeed = 0.95 + map.index * 0.05;
-      surpriseShift = o % 3 === 1;
-    }
-
-    if (
-      kind === 'arch' &&
-      (variant >= 1 ||
-        map.theme === 'volcano' ||
-        map.theme === 'desert' ||
-        map.theme === 'stratosphere' ||
-        map.theme === 'city_night')
-    ) {
-      spinSpeed = (o % 2 === 0 ? 1 : -1) * (1.0 + (map.index % 4) * 0.3);
-    }
-
-    // Map 9 Volcano retains its signature lethal lava touch rule!
-    const isLethal = map.theme === 'volcano';
-
-    let spec: ObstacleLogicSpec;
-    if (kind === 'arch') {
-      spec = {
-        id: o + 1,
-        kind: 'arch',
-        variant,
-        t,
-        offsetX: Math.round(stuntX * 0.68),
-        offsetY: Math.round(stuntY * 0.6),
-        gapRadius: profile.archGapRadius,
-        pillarRadius: 0,
-        pillarTopY: 0,
-        motionType,
-        motionAmp,
-        motionSpeed,
-        motionPhase,
-        surpriseShift,
-        spinSpeed,
-        damageMultiplier: profile.damageScale,
-        lethal: isLethal,
-        resolved: false,
-      };
-    } else {
-      const centerY = Math.round(Math.sin(o * 1.3 + map.index) * 5.0);
-      const halfSpanY = 6.2;
-      spec = {
-        id: o + 1,
-        kind: 'pillar',
-        variant,
-        t,
-        offsetX: Math.round(signX * (11 + magFrac * 10)),
-        offsetY: centerY,
-        gapRadius: 0,
-        pillarRadius: profile.pillarRadius,
-        pillarBottomY: centerY - halfSpanY,
-        pillarTopY: centerY + halfSpanY,
-        motionType,
-        motionAmp,
-        motionSpeed,
-        motionPhase,
-        surpriseShift,
-        spinSpeed,
-        damageMultiplier: profile.damageScale,
-        lethal: isLethal,
-        resolved: false,
-      };
-    }
-
-    void allKinds;
-    const obsNode = buildBiomeObstacle(spec, spline, map, biomeMats, p.ringAccent);
+  const encounterSpecs = buildMapEncounterSpecs(map, profile.archGapRadius, profile.damageScale);
+  for (const spec of encounterSpecs) {
+    const obsNode = buildBiomeObstacle(
+      spec,
+      spline,
+      map,
+      biomeMats,
+      p.ringAccent,
+      animatedArrows
+    );
     worldGroup.add(obsNode.group);
     obstacles.push(obsNode);
   }
@@ -2024,29 +3156,97 @@ export function buildRaceWorld(
   const finishGantry = createStartFinishGantry(finishPt, finishTan, true, 0xff5a1f, lang);
   worldGroup.add(finishGantry.group);
 
-  // 7. Spinning 3D Gold Flys Coins (+10 Flys each) routed cleanly THROUGH safe lines!
+  // Shared soft additive radial glow textures positioned BEHIND pickups (never slicing across or covering!)
+  const makeRadialGlowTex = (inner: string, mid: string, outer: string) => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
+    grad.addColorStop(0, inner);
+    grad.addColorStop(0.42, mid);
+    grad.addColorStop(0.76, outer);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+  // Combat amber/crimson missile badge ("×1" rocket icon — ZERO green medkit "+" cross!)
+  const makeRocketBadgeTex = () => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.save();
+    ctx.translate(64, 64);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+    ctx.fillRect(-38, -38, 76, 76);
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#f97316';
+    ctx.strokeRect(-38, -38, 76, 76);
+    ctx.restore();
+    // Crisp white rocket silhouette + "×1" label
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 42px "Chakra Petch", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('×1', 64, 67);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+
+  // Hollow-center soft golden corona behind coin spin sphere (NEVER covers or slices across coin mid-spin!)
+  const coinCoronaCanvas = document.createElement('canvas');
+  coinCoronaCanvas.width = 128;
+  coinCoronaCanvas.height = 128;
+  const ccCtx = coinCoronaCanvas.getContext('2d')!;
+  const ccGrad = ccCtx.createRadialGradient(64, 64, 16, 64, 64, 62);
+  ccGrad.addColorStop(0.0, 'rgba(255, 244, 179, 0.14)');
+  ccGrad.addColorStop(0.38, 'rgba(253, 224, 71, 0.34)');
+  ccGrad.addColorStop(0.62, 'rgba(251, 191, 36, 0.46)');
+  ccGrad.addColorStop(0.84, 'rgba(245, 158, 11, 0.14)');
+  ccGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+  ccCtx.fillStyle = ccGrad;
+  ccCtx.fillRect(0, 0, 128, 128);
+  const coinGlowTex = new THREE.CanvasTexture(coinCoronaCanvas);
+  coinGlowTex.colorSpace = THREE.SRGBColorSpace;
+  const coinGlowMat = new THREE.SpriteMaterial({
+    map: coinGlowTex,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
+  // 7. Spinning Glowing 3D Gold Flys Coins (+10 Flys each) — full-clearance halo placed behind spin sphere!
   const gates: RingGateNode[] = [];
   const coinFaceTex = createFlysCoinEmblemTexture();
   const coinEdgeMat = new THREE.MeshStandardMaterial({
-    color: 0xf5b82e,
-    emissive: 0x92400e,
-    emissiveIntensity: 0.42,
-    metalness: 0.9,
-    roughness: 0.16,
+    color: 0xffc83b,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.78,
+    metalness: 0.85,
+    roughness: 0.14,
+    depthWrite: true,
+    depthTest: true,
   });
   const coinFaceMat = new THREE.MeshStandardMaterial({
-    color: 0xffe49e,
+    color: 0xfff3b0,
     map: coinFaceTex,
-    emissive: 0x78350f,
-    emissiveIntensity: 0.34,
-    metalness: 0.8,
-    roughness: 0.18,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.58,
+    metalness: 0.68,
+    roughness: 0.16,
+    depthWrite: true,
+    depthTest: true,
   });
-  const coinRimMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
-  const coinDiscGeo = new THREE.CylinderGeometry(4.8, 4.8, 0.92, 24);
+  const coinDiscGeo = new THREE.CylinderGeometry(5.2, 5.2, 0.98, 28);
   coinDiscGeo.rotateX(Math.PI / 2);
-  const coinEmblemGeo = new THREE.CircleGeometry(4.5, 24);
-  const coinHaloGeo = new THREE.TorusGeometry(6.15, 0.24, 8, 28);
+  const coinEmblemGeo = new THREE.CircleGeometry(4.9, 28);
 
   const gateCount = map.ringCount;
   for (let i = 0; i < gateCount; i++) {
@@ -2061,15 +3261,26 @@ export function buildRaceWorld(
 
     for (const obs of obstacles) {
       if (Math.abs(obs.spec.t - t) < 0.032) {
-        if (obs.spec.kind === 'arch' || obs.spec.kind === 'slit') {
+        if (obs.spec.kind === 'blocked_climb_ridge') {
+          offX = Math.sin(i * 1.15) * 10;
+          offY = obs.spec.gapRadius + 5.6;
+        } else if (obs.spec.kind === 'bridge_underpass_skim') {
+          offX = obs.spec.offsetX;
+          offY = obs.spec.offsetY - 6.8;
+        } else if (obs.spec.kind === 'roller_crest_hills') {
+          offX = obs.spec.offsetX;
+          offY = obs.spec.offsetY + 5.2;
+        } else if (
+          obs.spec.kind === 'tunnel_shortcut_missile' ||
+          obs.spec.kind === 'razor_canyon_slot' ||
+          obs.spec.kind === 'closing_blast_doors' ||
+          obs.spec.kind === 'jetstream_slingshot'
+        ) {
           offX = obs.spec.offsetX;
           offY = obs.spec.offsetY;
-        } else if (obs.spec.kind === 'beam') {
-          offY =
-            obs.spec.offsetY >= 0
-              ? obs.spec.offsetY - obs.spec.pillarRadius - 8.2
-              : obs.spec.offsetY + obs.spec.pillarRadius + 8.2;
-          offX = 0;
+        } else if (obs.spec.kind === 'aa_flak_curtain') {
+          offX = obs.spec.offsetX >= 0 ? -13 : 13;
+          offY = obs.spec.offsetY;
         } else {
           offX = obs.spec.offsetX >= 0 ? -15 : 15;
           offY = 2;
@@ -2082,20 +3293,26 @@ export function buildRaceWorld(
     group.position.copy(center);
     group.lookAt(center.clone().add(tan));
 
+    // Positioned cleanly BEHIND the full 5.2-radius coin spin sphere (z = +6.8 > 5.2) so rotation NEVER clips half!
+    const glowSprite = new THREE.Sprite(coinGlowMat);
+    glowSprite.position.set(0, 0, 6.8);
+    glowSprite.scale.set(21, 21, 1);
+    glowSprite.renderOrder = -2;
+    group.add(glowSprite);
+
     const coinPivot = new THREE.Group();
     const disc = new THREE.Mesh(coinDiscGeo, coinEdgeMat);
+    disc.renderOrder = 2;
     coinPivot.add(disc);
-    // Upright front & back emblem faces so "F" never mirrors or flips upside down
     const emblemFront = new THREE.Mesh(coinEmblemGeo, coinFaceMat);
-    emblemFront.position.z = 0.48;
+    emblemFront.position.z = 0.51;
+    emblemFront.renderOrder = 3;
     coinPivot.add(emblemFront);
     const emblemBack = new THREE.Mesh(coinEmblemGeo, coinFaceMat);
     emblemBack.rotation.y = Math.PI;
-    emblemBack.position.z = -0.48;
+    emblemBack.position.z = -0.51;
+    emblemBack.renderOrder = 3;
     coinPivot.add(emblemBack);
-
-    const halo = new THREE.Mesh(coinHaloGeo, coinRimMat);
-    coinPivot.add(halo);
 
     group.add(coinPivot);
     worldGroup.add(group);
@@ -2104,68 +3321,132 @@ export function buildRaceWorld(
       index: i,
       t,
       center,
-      radius: 10.5,
+      radius: 10.8,
       group,
       innerMesh: coinPivot,
+      glowSprite,
       passed: false,
       kind: 'coin',
     });
   }
 
-  // 7b. Collectible 3D In-Flight Missile Pickups (+1 live rocket per pickup, placed on challenging side/altitude lines!)
-  const missileTStops = [0.16, 0.34, 0.52, 0.7, 0.85];
+  // 7b. Risk-Reward Collectible 3D In-Flight Missile Pickups (high climb ↑, crimson water/lava danger ↓, side tunnels!)
+  const pickupCount = computeMapMissilePickupCount(map.courseLengthMeters, tier);
+  const stopPresets: Record<number, number[]> = {
+    2: [0.3, 0.72],
+    3: [0.22, 0.52, 0.81],
+    4: [0.18, 0.4, 0.63, 0.84],
+    5: [0.16, 0.34, 0.52, 0.7, 0.85],
+  };
+  const missileTStops = stopPresets[pickupCount] ?? stopPresets[2];
+  const surfaceDanger = getMapSurfaceDangerKind(map);
+
+  const mGlowTex = makeRadialGlowTex(
+    'rgba(255, 224, 178, 0.76)',
+    'rgba(249, 115, 22, 0.48)',
+    'rgba(244, 63, 94, 0.16)'
+  );
+  const mGlowMat = new THREE.SpriteMaterial({
+    map: mGlowTex,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const mRedGlowTex = makeRadialGlowTex(
+    'rgba(255, 195, 200, 0.88)',
+    'rgba(239, 68, 68, 0.68)',
+    'rgba(185, 28, 28, 0.25)'
+  );
+  const mRedGlowMat = new THREE.SpriteMaterial({
+    map: mRedGlowTex,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const rocketBadgeTex = makeRocketBadgeTex();
+  const rocketBadgeMat = new THREE.SpriteMaterial({
+    map: rocketBadgeTex,
+    transparent: true,
+    depthWrite: false,
+  });
+
   const mBodyMat = new THREE.MeshStandardMaterial({
-    color: 0xf8fafc,
+    color: 0xffffff,
     emissive: 0x334155,
-    emissiveIntensity: 0.25,
-    metalness: 0.6,
-    roughness: 0.25,
+    emissiveIntensity: 0.45,
+    metalness: 0.55,
+    roughness: 0.22,
+  });
+  const mDangerBodyMat = new THREE.MeshStandardMaterial({
+    color: 0xff2b3d,
+    emissive: 0xdc2626,
+    emissiveIntensity: 1.05,
+    metalness: 0.4,
+    roughness: 0.2,
   });
   const mNoseMat = new THREE.MeshStandardMaterial({
     color: 0xf43f5e,
-    emissive: 0xe11d48,
-    emissiveIntensity: 0.55,
+    emissive: 0xf43f5e,
+    emissiveIntensity: 0.9,
     metalness: 0.35,
-    roughness: 0.3,
+    roughness: 0.24,
   });
   const mFinMat = new THREE.MeshStandardMaterial({
-    color: 0xf59e0b,
-    emissive: 0xd97706,
-    emissiveIntensity: 0.45,
+    color: 0xfbbf24,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.75,
     metalness: 0.5,
-    roughness: 0.3,
+    roughness: 0.25,
   });
-  const mHaloMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
-  const mInnerRingMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
-  const mBodyGeo = new THREE.CylinderGeometry(0.68, 0.72, 5.4, 12);
-  const mNoseGeo = new THREE.ConeGeometry(0.68, 2.0, 12);
-  const mFinGeo = new THREE.BoxGeometry(2.6, 1.5, 0.22);
-  const mHaloGeo = new THREE.TorusGeometry(6.3, 0.28, 8, 26);
-  const mInnerRingGeo = new THREE.TorusGeometry(4.6, 0.16, 8, 22);
+  const mTunnelShellMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    emissive: 0x0f172a,
+    emissiveIntensity: 0.32,
+    metalness: 0.78,
+    roughness: 0.24,
+  });
+  const mTunnelGlowMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+  const mTunnelWarnMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+  const mDangerHaloMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const mHaloMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+  const mBodyGeo = new THREE.CylinderGeometry(0.82, 0.88, 6.2, 12);
+  const mNoseGeo = new THREE.ConeGeometry(0.82, 2.4, 12);
+  const mFinGeo = new THREE.BoxGeometry(3.1, 1.75, 0.26);
+  const mHaloGeo = new THREE.TorusGeometry(6.8, 0.28, 6, 4);
+
+  const challengeCycle: MissilePickupChallengeKind[] = ['high_climb', 'tunnel_risk', 'low_dive'];
 
   for (let mIdx = 0; mIdx < missileTStops.length; mIdx++) {
-    const t = missileTStops[mIdx];
+    let t = missileTStops[mIdx];
+    const challenge = challengeCycle[(mIdx + (map.index % 2)) % challengeCycle.length];
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const clash = obstacles.some((obs) => Math.abs(obs.spec.t - t) < 0.036);
+      if (!clash) break;
+      t = Math.min(0.89, t + 0.022);
+    }
+
     const pt = spline.getPointAt(t);
     const tan = spline.getTangentAt(t).normalize();
     const right = new THREE.Vector3().crossVectors(tan, WORLD_UP).normalize();
     const up = new THREE.Vector3().crossVectors(right, tan).normalize();
 
-    // Deliberately off-center & alternating elevation so grabbing a rocket takes skillful steering
     const sideSign = (mIdx + map.index) % 2 === 0 ? 1 : -1;
-    let offX = sideSign * (15.5 + (mIdx % 3) * 2.4);
-    let offY = mIdx % 2 === 0 ? 6.4 : -5.4;
+    let offX = sideSign * (15.5 + (mIdx % 2) * 3.0);
+    let offY = 6.0;
 
-    // Avoid overlapping directly inside any nearby obstacle solid geometry
-    for (const obs of obstacles) {
-      if (Math.abs(obs.spec.t - t) < 0.036) {
-        if (obs.spec.kind === 'arch' || obs.spec.kind === 'slit') {
-          offX = obs.spec.offsetX + sideSign * Math.min(6.5, obs.spec.gapRadius * 0.45);
-          offY = obs.spec.offsetY + (mIdx % 2 === 0 ? 3.5 : -3.5);
-        } else {
-          offX = obs.spec.offsetX >= 0 ? -17 : 17;
-          offY = 4.5;
-        }
-      }
+    if (challenge === 'high_climb') {
+      // High-altitude missile climb: burns cruise speed vs rivals in exchange for a lethal rocket!
+      offX = sideSign * (10.5 + (mIdx % 2) * 4.0);
+      offY = 21.0;
+    } else if (challenge === 'low_dive') {
+      // Danger surface skim over water/lava (glows red on ocean/lava maps!)
+      offX = sideSign * (13.0 + (mIdx % 2) * 3.5);
+      offY = -14.8;
+    } else {
+      // Carved mountain/armor side tunnel with glowing entry chevrons
+      offX = sideSign * 16.5;
+      offY = mIdx % 2 === 0 ? 4.5 : -4.5;
     }
 
     const center = pt.clone().addScaledVector(right, offX).addScaledVector(up, offY);
@@ -2173,45 +3454,165 @@ export function buildRaceWorld(
     group.position.copy(center);
     group.lookAt(center.clone().add(tan));
 
+    const isRedSurfaceDanger = challenge === 'low_dive' && surfaceDanger !== 'none';
+    const glowSprite = new THREE.Sprite(isRedSurfaceDanger ? mRedGlowMat : mGlowMat);
+    glowSprite.position.set(0, 0, 2.2);
+    glowSprite.scale.set(isRedSurfaceDanger ? 28 : 24, isRedSurfaceDanger ? 28 : 24, 1);
+    glowSprite.renderOrder = -2;
+    group.add(glowSprite);
+
     const rocketPivot = new THREE.Group();
     const rocketModel = new THREE.Group();
-    const bodyMesh = new THREE.Mesh(mBodyGeo, mBodyMat);
+    const bodyMesh = new THREE.Mesh(mBodyGeo, isRedSurfaceDanger ? mDangerBodyMat : mBodyMat);
+    bodyMesh.renderOrder = 2;
     rocketModel.add(bodyMesh);
 
     const noseMesh = new THREE.Mesh(mNoseGeo, mNoseMat);
-    noseMesh.position.y = 3.7;
+    noseMesh.position.y = 4.1;
+    noseMesh.renderOrder = 2;
     rocketModel.add(noseMesh);
 
-    const finA = new THREE.Mesh(mFinGeo, mFinMat);
-    finA.position.y = -2.1;
+    const finA = new THREE.Mesh(mFinGeo, isRedSurfaceDanger ? mNoseMat : mFinMat);
+    finA.position.y = -2.35;
+    finA.renderOrder = 2;
     rocketModel.add(finA);
-    const finB = new THREE.Mesh(mFinGeo, mFinMat);
-    finB.position.y = -2.1;
+    const finB = new THREE.Mesh(mFinGeo, isRedSurfaceDanger ? mNoseMat : mFinMat);
+    finB.position.y = -2.35;
     finB.rotation.y = Math.PI / 2;
+    finB.renderOrder = 2;
     rocketModel.add(finB);
 
-    // Tilt missile dramatically inside its pulsing crimson-gold pickup ring
-    rocketModel.rotation.z = -Math.PI * 0.22;
+    rocketModel.rotation.z = -Math.PI * 0.2;
     rocketPivot.add(rocketModel);
 
-    const outerHalo = new THREE.Mesh(mHaloGeo, mHaloMat);
-    rocketPivot.add(outerHalo);
-    const innerRing = new THREE.Mesh(mInnerRingGeo, mInnerRingMat);
-    innerRing.rotation.x = Math.PI * 0.35;
-    rocketPivot.add(innerRing);
+    const outerHalo = new THREE.Mesh(mHaloGeo, isRedSurfaceDanger ? mDangerHaloMat : mHaloMat);
+    outerHalo.rotation.z = Math.PI / 4;
+    group.add(outerHalo);
+
+    const rocketBadge = new THREE.Sprite(rocketBadgeMat);
+    rocketBadge.position.set(5.8, 5.4, -0.5);
+    rocketBadge.scale.set(5.8, 5.8, 1);
+    rocketBadge.renderOrder = 4;
+    group.add(rocketBadge);
 
     group.add(rocketPivot);
     worldGroup.add(group);
+
+    if (challenge === 'high_climb') {
+      // Smooth translucent rising cyan/gold UP-arrows underneath high missile climb
+      const flareCol = new THREE.Group();
+      flareCol.position.copy(center);
+      flareCol.lookAt(center.clone().add(tan));
+      for (let step = 1; step <= 3; step++) {
+        const arrow = createTranslucentArrowMesh(step === 1 ? 0xfbbf24 : 0x38bdf8, 'up', 1.85, 0.84);
+        const baseY = -step * 5.2;
+        arrow.group.position.set(0, baseY, 0);
+        flareCol.add(arrow.group);
+        animatedArrows.push({
+          obj: arrow.group,
+          mat: arrow.mat,
+          axis: 'y',
+          dir: 1,
+          basePos: baseY,
+          phase: step * 0.85 + mIdx,
+          baseOpacity: 0.84,
+        });
+      }
+      worldGroup.add(flareCol);
+    } else if (challenge === 'low_dive') {
+      // Translucent RED/gold DOWN-arrows pointing directly toward low surface-skim rocket!
+      const diveFrame = new THREE.Group();
+      diveFrame.position.copy(center);
+      diveFrame.lookAt(center.clone().add(tan));
+      const arrowColor = isRedSurfaceDanger ? 0xff2b3d : 0xfbbf24;
+      for (let step = 1; step <= 2; step++) {
+        const arrow = createTranslucentArrowMesh(arrowColor, 'down', 2.0, 0.88);
+        const baseY = 5.4 + step * 3.8;
+        arrow.group.position.set(0, baseY, 0);
+        diveFrame.add(arrow.group);
+        animatedArrows.push({
+          obj: arrow.group,
+          mat: arrow.mat,
+          axis: 'y',
+          dir: -1,
+          basePos: baseY,
+          phase: step * 0.8 + mIdx,
+          baseOpacity: 0.88,
+        });
+      }
+      for (const sx of [-10.8, 10.8]) {
+        const buoy = new THREE.Mesh(new THREE.OctahedronGeometry(2.4, 0), mNoseMat);
+        buoy.position.set(sx, 0, 0);
+        diveFrame.add(buoy);
+      }
+      worldGroup.add(diveFrame);
+    } else {
+      // Realistic Sculpted Cave Tunnel with Entrance, Stalactites, Glow Guide & Exit Light (ZERO floating cubes!)
+      const tunnelGapR = 9.2;
+      const tunnelGroup = buildSculptedCaveMassif(
+        tunnelGapR,
+        30,
+        mTunnelShellMat,
+        mTunnelGlowMat,
+        mTunnelWarnMat,
+        mIdx * 2.3 + map.index,
+        map.theme !== 'city_night' && map.theme !== 'stratosphere'
+      );
+      tunnelGroup.position.copy(center);
+      tunnelGroup.lookAt(center.clone().add(tan));
+
+      const intoDir = offX >= 0 ? 'right' : 'left';
+      const sideArrow = createTranslucentArrowMesh(0xfbbf24, intoDir, 1.6, 0.82);
+      const bx = -Math.sign(offX) * (tunnelGapR + 5.6);
+      sideArrow.group.position.set(bx, 0, -17.5);
+      tunnelGroup.add(sideArrow.group);
+      animatedArrows.push({
+        obj: sideArrow.group,
+        mat: sideArrow.mat,
+        axis: 'x',
+        dir: Math.sign(offX) || 1,
+        basePos: bx,
+        phase: mIdx * 0.9,
+        baseOpacity: 0.82,
+      });
+
+      worldGroup.add(tunnelGroup);
+
+      obstacles.push({
+        spec: {
+          id: 900 + mIdx,
+          kind: 'arch',
+          variant: 0,
+          t,
+          offsetX: offX,
+          offsetY: offY,
+          gapRadius: tunnelGapR,
+          pillarRadius: 0,
+          pillarTopY: 0,
+          motionType: 'static',
+          damageMultiplier: profile.damageScale * 1.1,
+          lethal: false,
+          resolved: false,
+        },
+        group: tunnelGroup,
+        basePos: center.clone(),
+        rightVec: right.clone(),
+        upVec: up.clone(),
+        spinPivots: [],
+      });
+    }
 
     gates.push({
       index: gateCount + mIdx,
       t,
       center,
-      radius: 8.6,
+      radius: challenge === 'tunnel_risk' ? 8.8 : 9.4,
       group,
       innerMesh: rocketPivot,
+      glowSprite,
       passed: false,
       kind: 'missile',
+      challengeKind: challenge,
     });
   }
 
@@ -2267,6 +3668,7 @@ export function buildRaceWorld(
     splineLength,
     gates,
     obstacles,
+    animatedArrows,
     turrets,
     militaryBlastEvents,
     startLights: startGantry.lights,

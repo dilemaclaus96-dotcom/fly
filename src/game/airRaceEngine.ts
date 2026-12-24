@@ -5,29 +5,35 @@ import { AirAudioEngine } from './airAudio';
 import {
   MapDef,
   PlaneDef,
+  PlaneId,
   PLANES,
 } from './airCatalog';
 import {
   applyIncomingDamage,
   ComputedCombatStats,
+  evaluateMissionProgress,
   RaceFinishInput,
+  tryCollectTrackMissile,
 } from './airEconomy';
 import {
   AppLang,
   getEngineStrings,
   getLocalizedRivalCallsigns,
 } from './airI18n';
+import { getMapSurfaceDangerKind } from './courseEncounters';
 import {
   AircraftRig,
   AircraftTextures,
   buildAircraftRig,
   buildPlaneFromDef,
 } from './aircraftBuilder';
+import { createPlaneMatchedMissile } from './models/aircraftGeoUtils';
 import {
   canEnemyFireForward,
   computeCombatIntensityProfile,
   computeFlightAgility,
-  computeRivalRankRatios,
+  computeHullDamageFxPlan,
+  computeRivalBaseSpeedKmh,
   computeRivalTargetSpeedKmh,
   evaluateObstacleInteraction,
   getBoostCombatDefense,
@@ -36,14 +42,35 @@ import {
   getTrackSurpriseEvents,
   selectDistinctRivalModelIndices,
 } from './obstaclePhysics';
+import {
+  buildPodiumLineup,
+  computeAirshowCameraShot,
+  PodiumRank,
+  shouldShowPodiumCeremony,
+} from './podiumCeremony';
+import { PodiumCeremonyController } from './podiumScene';
 import { buildRaceWorld, BuiltWorld, WorldTextures } from './worldBuilder';
 
-export type AirEngineMode = 'hangar' | 'countdown' | 'playing' | 'paused' | 'finished';
-export type CameraViewMode = 'first_person' | 'chase';
+export type AirEngineMode = 'hangar' | 'countdown' | 'playing' | 'paused' | 'podium' | 'finished';
+
+export interface UpcomingRouteHint {
+  kind:
+    | 'rocket_high'
+    | 'rocket_water'
+    | 'rocket_lava'
+    | 'rocket_low'
+    | 'tunnel_rocket'
+    | 'climb_ridge'
+    | 'under_bridge'
+    | 'wall_boost'
+    | 'knife_edge';
+  dir: 'up' | 'down' | 'left' | 'right';
+  label: string;
+  tone: 'cyan' | 'red' | 'gold';
+}
 
 export interface AirHudSnapshot {
   mode: AirEngineMode;
-  cameraView: CameraViewMode;
   mouseCursorX: number; // -1..1 normalized viewport aim
   mouseCursorY: number; // -1..1 normalized viewport aim
   mouseSteerActive: boolean;
@@ -76,8 +103,20 @@ export interface AirHudSnapshot {
   incomingAlert: boolean;
   sunGlare: number; // 0..1 blinding sunset glare on Map 5
   underwaterMode: boolean; // true inside Map 8 underwater tunnel
+  missionCurrent: number;
+  missionTarget: number;
+  missionCompleted: boolean;
+  stuntsPassed: number;
+  nearMisses: number;
+  barrelRolls: number;
+  boostTimeSec: number;
+  obstacleHits: number;
+  missilesCollected: number;
   eventBanner: string | null;
   eventTone: 'gold' | 'cyan' | 'rose';
+  takedownSeq: number;
+  takedownBadgeActive: boolean;
+  upcomingHint: UpcomingRouteHint | null;
 }
 
 export interface AirEngineCallbacks {
@@ -88,6 +127,7 @@ export interface AirEngineCallbacks {
 interface RivalUnit {
   id: number;
   rankIndex: number;
+  planeId: PlaneId;
   name: string;
   rig: AircraftRig;
   splineT: number;
@@ -119,6 +159,7 @@ interface TracerBolt {
 interface HomingMissile {
   mesh: THREE.Group;
   target: RivalUnit | null;
+  targetDrone?: BuiltWorld['obstacles'][number] | null;
   vel: THREE.Vector3;
   life: number;
   smokeAccum: number;
@@ -143,10 +184,16 @@ interface ExplosionFx {
 }
 
 interface SmokePuff {
-  mesh: THREE.Mesh;
+  mesh: THREE.Sprite;
   vel: THREE.Vector3;
   age: number;
   maxAge: number;
+  kind: 'smoke' | 'flame' | 'spark';
+  isFire?: boolean;
+  baseScale: number;
+  rotVel: number;
+  baseOpacity: number;
+  stretchY?: number;
 }
 
 interface TrailRibbon {
@@ -203,6 +250,106 @@ function createProceduralBump(): THREE.CanvasTexture {
   return t;
 }
 
+// Organic wispy volumetric billowing smoke texture (eliminates low-poly sphere artifacts!)
+function createSmokeCloudTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 256, 256);
+
+  // Overlapping multi-octave Gaussian smoke lobes for natural turbulent curl
+  const lobes = [
+    { x: 128, y: 128, r: 78, a: 0.56 },
+    { x: 96, y: 112, r: 58, a: 0.42 },
+    { x: 162, y: 118, r: 54, a: 0.38 },
+    { x: 114, y: 158, r: 62, a: 0.44 },
+    { x: 156, y: 152, r: 50, a: 0.35 },
+    { x: 128, y: 86, r: 46, a: 0.32 },
+    { x: 84, y: 144, r: 44, a: 0.28 },
+    { x: 174, y: 146, r: 42, a: 0.26 },
+  ];
+  for (const l of lobes) {
+    const g = ctx.createRadialGradient(l.x, l.y, l.r * 0.08, l.x, l.y, l.r);
+    g.addColorStop(0, `rgba(255,255,255,${l.a})`);
+    g.addColorStop(0.45, `rgba(235,235,235,${l.a * 0.65})`);
+    g.addColorStop(0.82, `rgba(195,195,195,${l.a * 0.16})`);
+    g.addColorStop(1, 'rgba(180,180,180,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(l.x, l.y, l.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Fiery turbulent combustion plume texture (white-yellow hot core -> amber -> jagged crimson edge)
+function createFlameTongueTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 128, 128);
+
+  const flameLobes = [
+    { x: 64, y: 74, r: 42, c0: 'rgba(255,252,220,0.95)', c1: 'rgba(255,155,35,0.62)' },
+    { x: 52, y: 58, r: 30, c0: 'rgba(255,215,90,0.82)', c1: 'rgba(249,68,22,0.38)' },
+    { x: 76, y: 54, r: 28, c0: 'rgba(255,195,65,0.78)', c1: 'rgba(220,38,38,0.34)' },
+    { x: 64, y: 36, r: 26, c0: 'rgba(255,140,20,0.62)', c1: 'rgba(185,28,28,0.18)' },
+  ];
+  for (const fl of flameLobes) {
+    const g = ctx.createRadialGradient(fl.x, fl.y, 2, fl.x, fl.y, fl.r);
+    g.addColorStop(0, fl.c0);
+    g.addColorStop(0.5, fl.c1);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(fl.x, fl.y, fl.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Sharp glowing hot ember streak texture
+function createEmberSparkTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 28);
+  g.addColorStop(0, 'rgba(255,255,240,1)');
+  g.addColorStop(0.35, 'rgba(255,180,45,0.88)');
+  g.addColorStop(0.75, 'rgba(249,68,22,0.28)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Soft radial golden glow aura used in hangar showcase (ascending intensity: Mirage < Striker < Falcon Gold)
+function createGoldenAuraTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(128, 128, 6, 128, 128, 124);
+  g.addColorStop(0, 'rgba(255, 248, 200, 0.95)');
+  g.addColorStop(0.26, 'rgba(255, 210, 82, 0.72)');
+  g.addColorStop(0.58, 'rgba(245, 166, 35, 0.28)');
+  g.addColorStop(1, 'rgba(245, 158, 11, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export class AirRaceEngine {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
@@ -223,6 +370,12 @@ export class AirRaceEngine {
   private cloudGroup = new THREE.Group();
   private fxGroup = new THREE.Group();
   private hangarPlatformGroup = new THREE.Group();
+  private hangarGoldHalo: THREE.Sprite | null = null;
+  private hangarGoldRingOuter: THREE.Mesh | null = null;
+  private hangarGoldRingInner: THREE.Mesh | null = null;
+  private hangarGoldLight: THREE.PointLight | null = null;
+  private goldAuraTex = createGoldenAuraTexture();
+  private podiumCeremony!: PodiumCeremonyController;
   private sunLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
   private rimLight: THREE.DirectionalLight;
@@ -238,12 +391,14 @@ export class AirRaceEngine {
   private trailsPrimed = false;
   private rivals: RivalUnit[] = [];
 
-  // Shared FX geometries & materials
+  // Shared FX geometries, procedural textures & materials
   private playerBoltGeo = new THREE.CylinderGeometry(0.11, 0.11, 4.2, 6);
   private enemyBoltGeo = new THREE.CylinderGeometry(0.24, 0.24, 6.8, 6);
   private playerBoltMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
   private enemyBoltMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
-  private smokeGeo = new THREE.SphereGeometry(0.85, 7, 6);
+  private smokeTex = createSmokeCloudTexture();
+  private flameTex = createFlameTongueTexture();
+  private emberTex = createEmberSparkTexture();
 
   private tracers: TracerBolt[] = [];
   private missiles: HomingMissile[] = [];
@@ -281,10 +436,23 @@ export class AirRaceEngine {
   private startAmmo = 0;
   private raceMissiles = 0;
   private startMissiles = 0;
+  private tempPickedMissiles = 0;
+  private hangarMissilesFired = 0;
   private missileCooldown = 0;
   private kills = 0;
   private ringsPassed = 0; // collected Flys coins
+  private encounterBonusFlys = 0; // bonus Flys from convoy skims & patrol drone takedowns
+  private cleanStuntsPassed = 0;
+  private nearMissesCount = 0;
+  private barrelRollsCount = 0;
+  private boostTimeSec = 0;
+  private obstacleHitsCount = 0;
+  private missilesCollectedCount = 0;
+  private coinCombo = 0;
+  private coinComboTimer = 0;
+  private missionCompleteAnnounced = false;
   private lockedTarget: RivalUnit | null = null;
+  private lockedDrone: BuiltWorld['obstacles'][number] | null = null;
   private lockedDistM = 0;
 
   // Slow-mo kill cam & visual feedback
@@ -311,9 +479,14 @@ export class AirRaceEngine {
   private climbWarnShown = false;
   private surfacedBannerShown = false;
   private glareWarnCooldown = 0;
+  private fireSeed = 17;
+  private damageSmokeAccum = 0;
+  private damageFireAccum = 0;
+  private surfaceSprayAccum = 0;
+  private takedownSeq = 0;
+  private takedownBadgeTimer = 0;
 
-  // Camera & Mouse Flight Controls
-  private cameraView: CameraViewMode = 'chase';
+  // Mouse Flight Controls
   private mouseSteerActive = false;
   private mouseNormX = 0; // -1..1 right
   private mouseNormY = 0; // -1..1 up
@@ -376,7 +549,7 @@ export class AirRaceEngine {
     }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    this.renderer.toneMappingExposure = 1.24;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -399,14 +572,14 @@ export class AirRaceEngine {
     }
 
     // 3-point sunlight + atmospheric hemisphere + silhouette rim light
-    this.sunLight = new THREE.DirectionalLight(0xffd59e, 2.5);
+    this.sunLight = new THREE.DirectionalLight(0xffd59e, 2.75);
     this.sunLight.position.set(240, 380, 220);
     this.scene.add(this.sunLight);
 
-    this.hemiLight = new THREE.HemisphereLight(0x8cc8f8, 0x334155, 1.15);
+    this.hemiLight = new THREE.HemisphereLight(0x8cc8f8, 0x334155, 1.25);
     this.scene.add(this.hemiLight);
 
-    this.rimLight = new THREE.DirectionalLight(0x7dd3fc, 1.05);
+    this.rimLight = new THREE.DirectionalLight(0x7dd3fc, 1.24);
     this.rimLight.position.set(-180, 120, -240);
     this.scene.add(this.rimLight);
 
@@ -451,6 +624,11 @@ export class AirRaceEngine {
     };
 
     this.buildHangarShowcaseRig();
+    this.podiumCeremony = new PodiumCeremonyController(
+      (pan) => this.audio.playFireworkBurst(pan),
+      () => this.audio.playAirshowFlyby()
+    );
+    this.scene.add(this.podiumCeremony.root);
     this.rebuildWorld(initialMap);
     this.spawnPlayerAircraft(initialPlane, this.raceMissiles);
     this.spawnRivals(initialMap);
@@ -504,6 +682,61 @@ export class AirRaceEngine {
     ringInner.rotation.x = -Math.PI / 2;
     ringInner.position.y = -2.16;
     this.hangarPlatformGroup.add(ringInner);
+
+    // Progressive golden aura rig (Mirage < Striker < Falcon Gold); hidden for tiers 1..7
+    const haloMat = new THREE.SpriteMaterial({
+      map: this.goldAuraTex,
+      color: 0xffd24c,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const halo = new THREE.Sprite(haloMat);
+    halo.position.set(0, 0.25, 0);
+    halo.scale.set(14, 14, 1);
+    halo.visible = false;
+    this.hangarGoldHalo = halo;
+    this.hangarPlatformGroup.add(halo);
+
+    const goldOuter = new THREE.Mesh(
+      new THREE.RingGeometry(4.55, 5.25, 64),
+      new THREE.MeshBasicMaterial({
+        color: 0xffd15c,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    goldOuter.rotation.x = -Math.PI / 2;
+    goldOuter.position.y = -2.08;
+    goldOuter.visible = false;
+    this.hangarGoldRingOuter = goldOuter;
+    this.hangarPlatformGroup.add(goldOuter);
+
+    const goldInner = new THREE.Mesh(
+      new THREE.RingGeometry(2.65, 3.25, 64),
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    goldInner.rotation.x = -Math.PI / 2;
+    goldInner.position.y = -2.02;
+    goldInner.visible = false;
+    this.hangarGoldRingInner = goldInner;
+    this.hangarPlatformGroup.add(goldInner);
+
+    const goldLight = new THREE.PointLight(0xffcb45, 0, 22, 1.6);
+    goldLight.position.set(0, 1.4, 2.2);
+    this.hangarGoldLight = goldLight;
+    this.hangarPlatformGroup.add(goldLight);
   }
 
   private loadStudioTextures(): void {
@@ -975,7 +1208,7 @@ export class AirRaceEngine {
     this.leftTrail = this.createTrailRibbon(plane.trailColor);
     this.rightTrail = this.createTrailRibbon(plane.trailColor);
     this.trailsPrimed = false;
-    this.audio.setAircraftProfile(plane.silhouette, plane.index);
+    this.audio.setAircraftProfile(plane.id, plane.silhouette, plane.index);
 
     if (this.mode === 'hangar' && this.world) {
       this.updateHangarShowcasePose(0);
@@ -984,7 +1217,7 @@ export class AirRaceEngine {
 
   private updateHangarShowcasePose(rawDt: number): void {
     const anchor = this.world.spline.getPointAt(0.06);
-    anchor.y += 42;
+    anchor.y += 96;
     this.hangarPlatformGroup.position.copy(anchor);
     this.hangarPlatformGroup.rotation.y = this.hangarClock * 0.25;
 
@@ -1000,9 +1233,49 @@ export class AirRaceEngine {
         this.animateAircraftParts(this.playerRig, rawDt, 0.55, false);
       }
 
-      // Clean 3/4 hero studio camera framing the entire aircraft cleanly in open sky above the bottom dock!
-      this.camera.position.set(anchor.x + 8.8, anchor.y + 2.6, anchor.z + 10.4);
-      this.camera.lookAt(anchor.x, anchor.y - 1.35, anchor.z);
+      // Ascending golden showcase aura: Mirage (8) < Striker (9) < Falcon Gold (10)
+      const glowLevel =
+        this.planeDef.index === 10
+          ? 3
+          : this.planeDef.index === 9
+          ? 2
+          : this.planeDef.index === 8
+          ? 1
+          : 0;
+      const pulse = 0.88 + 0.12 * Math.sin(this.hangarClock * (glowLevel === 3 ? 3.2 : 2.3));
+      if (this.hangarGoldHalo) {
+        this.hangarGoldHalo.visible = glowLevel > 0;
+        if (glowLevel > 0) {
+          const baseScale = glowLevel === 3 ? 21.5 : glowLevel === 2 ? 16.5 : 12.6;
+          const baseOpacity = glowLevel === 3 ? 0.56 : glowLevel === 2 ? 0.34 : 0.19;
+          this.hangarGoldHalo.scale.set(baseScale * pulse, baseScale * pulse, 1);
+          (this.hangarGoldHalo.material as THREE.SpriteMaterial).opacity = baseOpacity * pulse;
+        }
+      }
+      if (this.hangarGoldRingOuter) {
+        this.hangarGoldRingOuter.visible = glowLevel > 0;
+        if (glowLevel > 0) {
+          const ringScale = glowLevel === 3 ? 1.18 : glowLevel === 2 ? 1.07 : 1.0;
+          this.hangarGoldRingOuter.scale.setScalar(ringScale * (0.96 + 0.04 * pulse));
+          (this.hangarGoldRingOuter.material as THREE.MeshBasicMaterial).opacity =
+            (glowLevel === 3 ? 0.62 : glowLevel === 2 ? 0.38 : 0.2) * pulse;
+        }
+      }
+      if (this.hangarGoldRingInner) {
+        this.hangarGoldRingInner.visible = glowLevel >= 2;
+        if (glowLevel >= 2) {
+          (this.hangarGoldRingInner.material as THREE.MeshBasicMaterial).opacity =
+            (glowLevel === 3 ? 0.72 : 0.32) * pulse;
+        }
+      }
+      if (this.hangarGoldLight) {
+        this.hangarGoldLight.intensity =
+          glowLevel === 3 ? 6.2 * pulse : glowLevel === 2 ? 3.2 * pulse : glowLevel === 1 ? 1.45 * pulse : 0;
+      }
+
+      // High-altitude hero 3/4 camera framing the jet cleanly against sky & distant horizon with canyon valley below
+      this.camera.position.set(anchor.x + 8.6, anchor.y - 1.35, anchor.z + 10.4);
+      this.camera.lookAt(anchor.x, anchor.y + 0.35, anchor.z);
       if (Math.abs(this.camera.fov - 42) > 0.2) {
         this.camera.fov = 42;
         this.camera.updateProjectionMatrix();
@@ -1014,9 +1287,8 @@ export class AirRaceEngine {
 
   private syncCockpitMeshVisibility(): void {
     if (!this.playerRig) return;
-    const inCockpit = this.mode !== 'hangar' && this.cameraView === 'first_person';
-    this.playerRig.canopyMesh.visible = !inCockpit;
-    this.playerRig.cockpitFrame.visible = inCockpit;
+    this.playerRig.canopyMesh.visible = true;
+    this.playerRig.cockpitFrame.visible = false;
     if (this.playerRig.landingGearGroup) {
       this.playerRig.landingGearGroup.visible = this.mode === 'hangar';
     }
@@ -1035,22 +1307,6 @@ export class AirRaceEngine {
     this.emitHud();
   }
 
-  public toggleCameraView(): void {
-    this.cameraView = this.cameraView === 'first_person' ? 'chase' : 'first_person';
-    this.syncCockpitMeshVisibility();
-    if (this.mode === 'playing' || this.mode === 'countdown') {
-      this.snapFlightCamera();
-      this.renderer.render(this.scene, this.camera);
-      const t = getEngineStrings(this.lang);
-      this.showBanner(
-        this.cameraView === 'first_person' ? t.camCockpit : t.camChase,
-        'cyan',
-        1.1
-      );
-    }
-    this.emitHud();
-  }
-
   private spawnRivals(map: MapDef): void {
     for (const r of this.rivals) {
       this.scene.remove(r.rig.root);
@@ -1058,11 +1314,11 @@ export class AirRaceEngine {
     this.rivals = [];
 
     // Spread rivals across 5 strictly distinct aircraft models calibrated to plane tier & map difficulty
-    const effectiveTier = Math.max(map.index, this.planeDef.index);
-    const rankRatios = computeRivalRankRatios(this.planeDef.index, map.index);
+    const tier = map.difficultyTier ?? Math.min(10, map.index);
+    const effectiveTier = Math.max(tier, this.planeDef.index);
     const rivalModelIndices = selectDistinctRivalModelIndices(
       this.planeDef.index,
-      map.index,
+      tier,
       PLANES.length
     );
 
@@ -1084,14 +1340,18 @@ export class AirRaceEngine {
       rig.root.scale.setScalar(1.18);
       this.scene.add(rig.root);
 
-      const baseSpeedKmh = Math.round(
-        Math.max(map.rivalBaseSpeedKmh * (0.98 - idx * 0.028), this.stats.topSpeedKmh * rankRatios[idx])
+      const baseSpeedKmh = computeRivalBaseSpeedKmh(
+        this.stats.topSpeedKmh,
+        this.planeDef.index,
+        tier,
+        idx
       );
       const maxHp = 85 + effectiveTier * 20;
 
       this.rivals.push({
         id: idx + 1,
         rankIndex: idx,
+        planeId: refPlane.id,
         name,
         rig,
         splineT: 0.0044 + (4 - idx) * 0.0005,
@@ -1123,7 +1383,10 @@ export class AirRaceEngine {
     this.enemyMissiles = [];
     for (const e of this.explosions) this.fxGroup.remove(e.group);
     this.explosions = [];
-    for (const s of this.smokePuffs) this.fxGroup.remove(s.mesh);
+    for (const s of this.smokePuffs) {
+      this.fxGroup.remove(s.mesh);
+      s.mesh.material.dispose();
+    }
     this.smokePuffs = [];
   }
 
@@ -1135,6 +1398,7 @@ export class AirRaceEngine {
     ammoReserve: number,
     missileStock: number
   ): void {
+    if (this.mode === 'podium') return;
     const mapChanged = map.id !== this.mapDef.id;
     const desiredVisibleMissiles = stats.hasMissiles
       ? Math.min(stats.missileCarryCap, Math.max(stats.missileCarryCap, missileStock > 0 ? Math.min(stats.missileCarryCap, missileStock) : stats.missileCarryCap))
@@ -1166,6 +1430,9 @@ export class AirRaceEngine {
 
   public startRace(ammoReserve: number, missileStock: number): void {
     this.clearCombatFx();
+    this.podiumCeremony.hide();
+    this.worldGroup.visible = true;
+    this.cloudGroup.visible = true;
     this.mode = 'countdown';
     this.countdownSec = 1.85;
     this.lastCountdownInt = 4;
@@ -1194,9 +1461,23 @@ export class AirRaceEngine {
       ? Math.min(this.stats.missileCarryCap, missileStock)
       : 0;
     this.startMissiles = this.raceMissiles;
+    this.tempPickedMissiles = 0;
+    this.hangarMissilesFired = 0;
     this.missileCooldown = 0;
     this.kills = 0;
     this.ringsPassed = 0;
+    this.encounterBonusFlys = 0;
+    this.cleanStuntsPassed = 0;
+    this.nearMissesCount = 0;
+    this.barrelRollsCount = 0;
+    this.boostTimeSec = 0;
+    this.obstacleHitsCount = 0;
+    this.missilesCollectedCount = 0;
+    this.coinCombo = 0;
+    this.coinComboTimer = 0;
+    this.missionCompleteAnnounced = false;
+    this.lockedTarget = null;
+    this.lockedDrone = null;
     this.slowMoTimer = 0;
     this.slowMoTargetRival = null;
     this.hitFlash = 'none';
@@ -1219,13 +1500,18 @@ export class AirRaceEngine {
     this.climbWarnShown = false;
     this.surfacedBannerShown = false;
     this.glareWarnCooldown = 0;
+    this.fireSeed = 17 + Math.floor(Math.random() * 900);
+    this.damageSmokeAccum = 0;
+    this.damageFireAccum = 0;
+    this.takedownSeq = 0;
+    this.takedownBadgeTimer = 0;
     if (this.scene.fog instanceof THREE.FogExp2) {
       this.scene.fog.color.setHex(this.mapDef.palette.fogColor);
       this.scene.fog.density = this.mapDef.palette.fogDensity;
     }
     this.scene.background = new THREE.Color(this.mapDef.palette.fogColor);
 
-    const diffProfile = getMapDifficultyProfile(this.mapDef.index);
+    const diffProfile = getMapDifficultyProfile(this.mapDef.difficultyTier);
     this.enemyRocketCooldown =
       diffProfile.enemyRocketIntervalSec > 0 ? Math.max(6.0, diffProfile.enemyRocketIntervalSec * 0.68) : 999;
     this.incomingAlertTimer = 0;
@@ -1235,6 +1521,8 @@ export class AirRaceEngine {
     }
     for (const o of this.world.obstacles) {
       o.spec.resolved = false;
+      o.group.visible = true;
+      if (o.bonusVisual) o.bonusVisual.visible = true;
     }
     for (const t of this.world.turrets) {
       t.cooldown = 0.45;
@@ -1266,7 +1554,7 @@ export class AirRaceEngine {
     this.snapFlightCamera();
     this.renderer.render(this.scene, this.camera);
 
-    this.audio.setAircraftProfile(this.planeDef.silhouette, this.planeDef.index);
+    this.audio.setAircraftProfile(this.planeDef.id, this.planeDef.silhouette, this.planeDef.index);
     this.audio.startEngine();
     this.emitHud();
   }
@@ -1275,6 +1563,11 @@ export class AirRaceEngine {
     this.mode = mode;
     if (mode === 'hangar') {
       this.clearCombatFx();
+      this.podiumCeremony.hide();
+      this.worldGroup.visible = true;
+      this.cloudGroup.visible = true;
+      if (this.playerRig) this.playerRig.root.visible = true;
+      for (const r of this.rivals) r.rig.root.visible = true;
       this.hangarPlatformGroup.visible = true;
       this.sunGlare = 0;
       this.underwaterMode = false;
@@ -1289,17 +1582,91 @@ export class AirRaceEngine {
       this.touchSteer = { x: 0, y: 0, boost: false };
       this.boostLatched = false;
       this.boosting = false;
-    } else if (mode === 'paused' || mode === 'finished') {
+    } else if (mode === 'paused' || mode === 'finished' || mode === 'podium') {
       this.audio.stopEngine();
       this.keys.clear();
       this.boostLatched = false;
       this.boosting = false;
     } else {
+      this.podiumCeremony.hide();
+      this.worldGroup.visible = true;
+      this.cloudGroup.visible = true;
+      if (this.playerRig) this.playerRig.root.visible = true;
+      for (const r of this.rivals) r.rig.root.visible = true;
       this.hangarPlatformGroup.visible = false;
       this.audio.startEngine();
     }
     this.syncCockpitMeshVisibility();
     this.emitHud();
+  }
+
+  public showPodiumPreview(placement: PodiumRank, initialElapsedSec = 0): void {
+    this.enterPodiumCeremony(placement, initialElapsedSec);
+    this.emitHud();
+  }
+
+  private enterPodiumCeremony(placement: PodiumRank, initialElapsedSec = 0): void {
+    this.clearCombatFx();
+    this.mode = 'podium';
+    this.hangarPlatformGroup.visible = false;
+    // Isolate the victory airshow from busy race track geometry so the flying jets, 1-2-3 numerals, smoke & fireworks pop!
+    this.worldGroup.visible = false;
+    this.cloudGroup.visible = false;
+    this.sunGlare = 0;
+    this.underwaterMode = false;
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.setHex(0x0b1630);
+      this.scene.fog.density = 0.0022;
+    }
+    this.scene.background = new THREE.Color(0x070d1e);
+
+    if (this.playerRig) this.playerRig.root.visible = false;
+    if (this.leftTrail) this.leftTrail.mesh.visible = false;
+    if (this.rightTrail) this.rightTrail.mesh.visible = false;
+    for (const r of this.rivals) r.rig.root.visible = false;
+
+    const anchor = this.world.spline.getPointAt(0.06);
+    anchor.y += 168;
+
+    const playerCallsign = this.lang === 'ru' ? 'ВЫ' : 'YOU';
+    const lineup = buildPodiumLineup(
+      placement,
+      this.planeDef.id,
+      playerCallsign,
+      this.rivals.map((r) => ({
+        planeId: r.planeId,
+        name: r.name,
+        finished: r.finished,
+        splineT: r.splineT,
+        state: r.state,
+        rankIndex: r.rankIndex,
+      }))
+    );
+
+    this.podiumCeremony.show(
+      lineup,
+      anchor,
+      this.aircraftTextures,
+      this.isSoftwareGl,
+      initialElapsedSec
+    );
+    const playerEntry = lineup.find((e) => e.isPlayer) ?? lineup[0];
+    const initShot = computeAirshowCameraShot(initialElapsedSec, playerEntry.layout);
+    this.camera.position.set(
+      anchor.x + initShot.camX,
+      anchor.y + initShot.camY,
+      anchor.z + initShot.camZ
+    );
+    this.camera.lookAt(
+      anchor.x + initShot.lookX,
+      anchor.y + initShot.lookY,
+      anchor.z + initShot.lookZ
+    );
+    this.camera.fov = initShot.fov;
+    this.camera.updateProjectionMatrix();
+    if (initialElapsedSec <= 0.1) {
+      this.audio.playVictoryMelody(placement);
+    }
   }
 
   public setTouchSteer(x: number, y: number): void {
@@ -1337,6 +1704,7 @@ export class AirRaceEngine {
     this.barrelRollDuration = agility.barrelRollDurationSec;
     this.barrelRollTimer = agility.barrelRollDurationSec;
     this.barrelRollDir = dir;
+    this.barrelRollsCount++;
     this.velX += dir * agility.barrelEvadeBurst;
   }
 
@@ -1363,38 +1731,35 @@ export class AirRaceEngine {
     const primaryTarget = this.lockedTarget || aliveTargets[0] || null;
     const secondaryTarget =
       aliveTargets.find((r) => r !== primaryTarget) || primaryTarget;
+    const fallbackDrone =
+      !primaryTarget ? this.lockedDrone || this.findBestForwardDrone().drone : null;
 
     const lateralOffsets = launchCount >= 2 ? [-1.95, 1.95] : [0];
 
     for (let s = 0; s < launchCount; s++) {
       this.raceMissiles--;
+      if (this.tempPickedMissiles > 0) {
+        this.tempPickedMissiles--;
+      } else {
+        this.hangarMissilesFired++;
+      }
       // Hide corresponding underwing missile mesh so wing rack visually empties!
       if (this.playerRig && this.playerRig.missileMeshes[this.raceMissiles]) {
         this.playerRig.missileMeshes[this.raceMissiles].visible = false;
       }
 
-      const rocket = new THREE.Group();
-      const body = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.16, 0.16, 2.2, 8),
-        new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.5, roughness: 0.3 })
-      );
-      body.rotation.x = Math.PI / 2;
-      rocket.add(body);
-
-      const cone = new THREE.Mesh(
-        new THREE.ConeGeometry(0.16, 0.55, 8),
-        new THREE.MeshBasicMaterial({ color: 0xf43f5e })
-      );
-      cone.rotation.x = -Math.PI / 2;
-      cone.position.z = -1.35;
-      rocket.add(cone);
+      const rocket = createPlaneMatchedMissile(this.planeDef.id, 1.48);
 
       const plume = new THREE.Mesh(
-        new THREE.ConeGeometry(0.24, 1.4, 8),
-        new THREE.MeshBasicMaterial({ color: 0xff5a1f })
+        new THREE.ConeGeometry(0.24, 1.45, 8),
+        new THREE.MeshBasicMaterial({
+          color: this.planeDef.id === 'sokol_x_gold' ? 0xfbbf24 : 0xff5a1f,
+          transparent: true,
+          opacity: 0.9,
+        })
       );
       plume.rotation.x = Math.PI / 2;
-      plume.position.z = 1.65;
+      plume.position.z = 2.05;
       rocket.add(plume);
 
       if (this.playerRig) {
@@ -1413,21 +1778,28 @@ export class AirRaceEngine {
       this.missiles.push({
         mesh: rocket,
         target,
+        targetDrone: target ? null : fallbackDrone,
         vel: forward.multiplyScalar(335),
         life: 4.2,
         smokeAccum: 0,
       });
     }
 
+    const lockedLabel = primaryTarget
+      ? primaryTarget.name
+      : fallbackDrone
+      ? t.droneLockLabel
+      : null;
+
     if (launchCount >= 2) {
       this.showBanner(
-        primaryTarget ? t.salvoTwinTarget(primaryTarget.name) : t.salvoTwin,
+        lockedLabel ? t.salvoTwinTarget(lockedLabel) : t.salvoTwin,
         'gold',
         1.2
       );
     } else {
       this.showBanner(
-        primaryTarget ? t.salvoSingleTarget(primaryTarget.name) : t.salvoSingle,
+        lockedLabel ? t.salvoSingleTarget(lockedLabel) : t.salvoSingle,
         'gold',
         1.1
       );
@@ -1452,20 +1824,12 @@ export class AirRaceEngine {
       this.mouseSteerActive = false;
     }
     if (this.mode !== 'playing' && this.mode !== 'countdown') return;
-    if (e.code === 'Tab') {
-      e.preventDefault();
-    }
     if (e.repeat) return;
-    if (e.code === 'KeyV' || e.code === 'KeyC') {
-      this.toggleCameraView();
-      return;
-    }
     if (this.mode !== 'playing') return;
     if (
-      e.code === 'Space' ||
       e.code === 'ShiftLeft' ||
       e.code === 'ShiftRight' ||
-      e.code === 'Tab'
+      e.code === 'KeyB'
     ) {
       e.preventDefault();
       this.triggerBoostAction();
@@ -1637,11 +2001,11 @@ export class AirRaceEngine {
     group.position.copy(pos);
 
     const fireball = new THREE.Mesh(
-      new THREE.SphereGeometry(huge ? 3.8 : 2.2, 12, 10),
+      new THREE.SphereGeometry(huge ? 2.3 : 1.45, 12, 10),
       new THREE.MeshBasicMaterial({
         color: 0xf97316,
         transparent: true,
-        opacity: 0.95,
+        opacity: 0.64,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
@@ -1649,11 +2013,11 @@ export class AirRaceEngine {
     group.add(fireball);
 
     const shockRing = new THREE.Mesh(
-      new THREE.TorusGeometry(huge ? 3.2 : 1.8, 0.45, 8, 22),
+      new THREE.TorusGeometry(huge ? 2.6 : 1.55, 0.34, 8, 22),
       new THREE.MeshBasicMaterial({
         color: 0xfef08a,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.72,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
@@ -1679,26 +2043,199 @@ export class AirRaceEngine {
     }
 
     this.fxGroup.add(group);
-    this.explosions.push({ group, fireball, shockRing, shards, age: 0, maxAge: huge ? 1.25 : 0.65 });
+    this.explosions.push({ group, fireball, shockRing, shards, age: 0, maxAge: huge ? 0.72 : 0.45 });
   }
 
-  private spawnSmokePuff(pos: THREE.Vector3, dark: boolean): void {
-    if (this.smokePuffs.length > 70) return;
-    const mat = new THREE.MeshBasicMaterial({
-      color: dark ? 0x1f2937 : 0xe2e8f0,
+  private spawnSmokePuff(
+    pos: THREE.Vector3,
+    dark: boolean,
+    scale = 1.0,
+    windBack?: THREE.Vector3
+  ): void {
+    if (this.smokePuffs.length > 120) return;
+    const shade = dark
+      ? Math.random() < 0.55
+        ? 0x181b22
+        : 0x333b48
+      : 0xe2e8f0;
+    const baseOpacity = dark ? 0.68 : 0.42;
+    const mat = new THREE.SpriteMaterial({
+      map: this.smokeTex,
+      color: shade,
       transparent: true,
-      opacity: dark ? 0.72 : 0.45,
+      opacity: baseOpacity,
       depthWrite: false,
+      rotation: Math.random() * Math.PI * 2,
     });
-    const m = new THREE.Mesh(this.smokeGeo, mat);
-    m.position.copy(pos);
-    this.fxGroup.add(m);
+    const sp = new THREE.Sprite(mat);
+    sp.position.copy(pos);
+    const startSize = (dark ? 2.6 : 1.9) * scale;
+    sp.scale.set(startSize, startSize, 1);
+    this.fxGroup.add(sp);
+
+    const drift = new THREE.Vector3(
+      (Math.random() - 0.5) * 4.5,
+      2.2 + Math.random() * 4.2,
+      (Math.random() - 0.5) * 4.5
+    );
+    if (windBack) drift.addScaledVector(windBack, -1);
+
     this.smokePuffs.push({
-      mesh: m,
-      vel: new THREE.Vector3((Math.random() - 0.5) * 4, 3 + Math.random() * 4, (Math.random() - 0.5) * 4),
+      mesh: sp,
+      vel: drift,
       age: 0,
-      maxAge: dark ? 1.1 : 0.65,
+      maxAge: dark ? 1.05 + Math.random() * 0.35 : 0.58 + Math.random() * 0.2,
+      kind: 'smoke',
+      isFire: false,
+      baseScale: startSize,
+      rotVel: (Math.random() - 0.5) * 1.9,
+      baseOpacity,
     });
+  }
+
+  private spawnFireBurstPuff(
+    pos: THREE.Vector3,
+    intensity: number,
+    windBack?: THREE.Vector3
+  ): void {
+    if (this.smokePuffs.length > 135) return;
+
+    // 1. Multi-layer volumetric flickering combustion tongue
+    const isWhiteHot = Math.random() < 0.35;
+    const flameOpacity = Math.min(0.95, 0.72 + intensity * 0.24);
+    const flameMat = new THREE.SpriteMaterial({
+      map: this.flameTex,
+      color: isWhiteHot ? 0xfff5c0 : 0xff7b22,
+      transparent: true,
+      opacity: flameOpacity,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      rotation: (Math.random() - 0.5) * 0.85,
+    });
+    const sp = new THREE.Sprite(flameMat);
+    sp.position.copy(pos);
+    const baseScale = (1.9 + Math.random() * 0.95) * (0.75 + intensity * 0.62);
+    sp.scale.set(baseScale, baseScale * 1.38, 1);
+    this.fxGroup.add(sp);
+
+    const fVel = new THREE.Vector3(
+      (Math.random() - 0.5) * 3.8,
+      1.6 + Math.random() * 3.5,
+      (Math.random() - 0.5) * 3.8
+    );
+    if (windBack) fVel.addScaledVector(windBack, -1);
+
+    this.smokePuffs.push({
+      mesh: sp,
+      vel: fVel,
+      age: 0,
+      maxAge: 0.2 + Math.random() * 0.14,
+      kind: 'flame',
+      isFire: true,
+      baseScale,
+      rotVel: (Math.random() - 0.5) * 3.4,
+      baseOpacity: flameOpacity,
+      stretchY: 1.38,
+    });
+
+    // 2. Whipping incandescent ember sparks!
+    if (Math.random() < 0.55 + intensity * 0.35 && this.smokePuffs.length < 138) {
+      const sparkMat = new THREE.SpriteMaterial({
+        map: this.emberTex,
+        color: Math.random() < 0.5 ? 0xfef08a : 0xf97316,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const spark = new THREE.Sprite(sparkMat);
+      spark.position.copy(pos);
+      const sSize = 0.72 + Math.random() * 0.55;
+      spark.scale.set(sSize, sSize, 1);
+      this.fxGroup.add(spark);
+      const sVel = new THREE.Vector3(
+        (Math.random() - 0.5) * 14,
+        (Math.random() - 0.35) * 11,
+        (Math.random() - 0.5) * 14
+      );
+      if (windBack) sVel.addScaledVector(windBack, -1.45);
+      this.smokePuffs.push({
+        mesh: spark,
+        vel: sVel,
+        age: 0,
+        maxAge: 0.26 + Math.random() * 0.18,
+        kind: 'spark',
+        isFire: true,
+        baseScale: sSize,
+        rotVel: 0,
+        baseOpacity: 0.95,
+      });
+    }
+  }
+
+  private spawnPlayerHullDamageFx(dt: number): void {
+    if (!this.playerRig || this.mode !== 'playing') return;
+    const plan = computeHullDamageFxPlan(
+      this.armor,
+      this.hp,
+      this.stats.maxHp,
+      this.elapsedSec,
+      this.fireSeed
+    );
+    if (!plan.emitSmoke && !plan.fireActive) return;
+
+    const pPos = this.playerRig.root.position;
+    const q = this.playerRig.root.quaternion;
+    const backWash = _v2.set(0, 0, 26).applyQuaternion(q); // Whipping slipstream pushes soot & flames smoothly aft!
+
+    if (plan.emitSmoke) {
+      this.damageSmokeAccum += dt;
+      if (this.damageSmokeAccum >= plan.smokeIntervalSec) {
+        this.damageSmokeAccum = 0;
+        _v1
+          .set((Math.random() - 0.5) * 1.1, 0.2 + Math.random() * 0.3, 2.5)
+          .applyQuaternion(q)
+          .add(pPos);
+        this.spawnSmokePuff(
+          _v1,
+          true,
+          0.95 + (1 - this.hp / Math.max(1, this.stats.maxHp)) * 0.48,
+          backWash
+        );
+      }
+    }
+
+    if (plan.fireActive && plan.fireIntensity > 0.05) {
+      this.damageFireAccum += dt;
+      if (this.damageFireAccum >= plan.fireIntervalSec) {
+        this.damageFireAccum = 0;
+        let lx = 0;
+        let ly = 0.25;
+        let lz = 1.9;
+        if (plan.activeZone === 'left_wing') {
+          lx = -2.1;
+          ly = 0.1;
+          lz = 0.6;
+        } else if (plan.activeZone === 'right_wing') {
+          lx = 2.1;
+          ly = 0.1;
+          lz = 0.6;
+        } else if (plan.activeZone === 'tail_root') {
+          lx = (Math.random() - 0.5) * 0.4;
+          ly = 0.45;
+          lz = 2.6;
+        } else {
+          lx = (Math.random() - 0.5) * 0.5;
+          ly = 0.18;
+          lz = 1.8;
+        }
+        _v1
+          .set(lx + (Math.random() - 0.5) * 0.35, ly, lz)
+          .applyQuaternion(q)
+          .add(pPos);
+        this.spawnFireBurstPuff(_v1, plan.fireIntensity, backWash);
+      }
+    }
   }
 
   private findRankedLockTargets(): RivalUnit[] {
@@ -1723,16 +2260,33 @@ export class AirRaceEngine {
   private damageRival(rival: RivalUnit, dmg: number, fromMissile: boolean): void {
     if (rival.state !== 'alive') return;
     rival.hp -= dmg;
+
+    let pan = 0;
+    let distNorm = 0.35;
+    if (this.playerRig) {
+      const pPos = this.playerRig.root.position;
+      _v3.subVectors(rival.rig.root.position, pPos);
+      const dist = _v3.length();
+      distNorm = THREE.MathUtils.clamp(dist / 420, 0, 1);
+      _right.set(1, 0, 0).applyQuaternion(this.playerRig.root.quaternion);
+      pan = THREE.MathUtils.clamp(_v3.dot(_right) / Math.max(24, dist * 0.45), -0.9, 0.9);
+    }
+
+    this.audio.playRivalHitImpact(pan, distNorm, rival.hp <= 0);
+
     if (rival.hp <= 0) {
       rival.state = 'crashing';
       rival.crashTimer = 4.2;
       rival.crashVel.set((Math.random() - 0.5) * 28, -22, -45);
       rival.crashSpin.set(2.4, 1.2, (Math.random() > 0.5 ? 1 : -1) * 5.8);
       this.kills++;
+      this.takedownSeq++;
+      this.takedownBadgeTimer = 1.65;
 
       const pos = rival.rig.root.position;
       this.spawnExplosion(pos, true);
-      this.audio.playExplosion(fromMissile);
+      this.audio.playExplosion(fromMissile, pan);
+      this.audio.playKillConfirm(pan);
       this.cameraTrauma = Math.min(1, this.cameraTrauma + (fromMissile ? 0.65 : 0.38));
 
       const t = getEngineStrings(this.lang);
@@ -1780,6 +2334,40 @@ export class AirRaceEngine {
     return { rival: best, distM: bestDist };
   }
 
+  private findBestForwardDrone(): {
+    drone: BuiltWorld['obstacles'][number] | null;
+    distM: number;
+  } {
+    if (!this.playerRig) return { drone: null, distM: 0 };
+    const pPos = this.playerRig.root.position;
+    const pFwd = _v4.set(0, 0, -1).applyQuaternion(this.playerRig.root.quaternion).normalize();
+
+    let best: BuiltWorld['obstacles'][number] | null = null;
+    let bestScore = Infinity;
+    let bestDist = 0;
+
+    for (const obs of this.world.obstacles) {
+      if (
+        (obs.spec.kind !== 'drone_wave' && obs.spec.kind !== 'aa_flak_curtain') ||
+        obs.spec.resolved ||
+        !obs.group.visible
+      )
+        continue;
+      _v3.subVectors(obs.group.position, pPos);
+      const dist = _v3.length();
+      if (dist < 14 || dist > 380) continue;
+      const dot = _v3.normalize().dot(pFwd);
+      if (dot < 0.82) continue;
+      const score = dist * (1.2 - dot);
+      if (score < bestScore) {
+        bestScore = score;
+        best = obs;
+        bestDist = Math.round(dist);
+      }
+    }
+    return { drone: best, distM: bestDist };
+  }
+
   private update(rawDt: number): void {
     this.hangarClock += rawDt;
     if (this.eventBannerTimer > 0) {
@@ -1789,6 +2377,9 @@ export class AirRaceEngine {
     if (this.hitFlashTimer > 0) {
       this.hitFlashTimer -= rawDt;
       if (this.hitFlashTimer <= 0) this.hitFlash = 'none';
+    }
+    if (this.takedownBadgeTimer > 0) {
+      this.takedownBadgeTimer = Math.max(0, this.takedownBadgeTimer - rawDt);
     }
 
     // Slow-motion time dilation during dramatic close-up missile takedowns!
@@ -1808,10 +2399,15 @@ export class AirRaceEngine {
       this.world.waterTex.offset.x = (this.world.waterTex.offset.x + dt * 0.04) % 1;
     }
 
-    // Spin 3D Flys Coin medallions + animate dynamic sky obstacles & spinning turbine/harvester rotors
+    if (this.coinComboTimer > 0) {
+      this.coinComboTimer = Math.max(0, this.coinComboTimer - rawDt);
+      if (this.coinComboTimer === 0) this.coinCombo = 0;
+    }
+
+    // Spin 3D Flys Coin medallions with a steady static glow behind them + animate dynamic sky obstacles
     for (const g of this.world.gates) {
       if (!g.passed) {
-        g.innerMesh.rotation.y += dt * 2.5;
+        g.innerMesh.rotation.y += dt * (g.kind === 'missile' ? 2.1 : 2.65);
       }
     }
     for (const obs of this.world.obstacles) {
@@ -1819,6 +2415,20 @@ export class AirRaceEngine {
         for (const pivot of obs.spinPivots) {
           pivot.rotation.z += dt * obs.spec.spinSpeed;
         }
+      }
+      if (
+        obs.spec.kind === 'closing_blast_doors' &&
+        obs.doorLeft &&
+        obs.doorRight &&
+        obs.doorBaseHalfGap
+      ) {
+        const amp = obs.spec.motionAmp ?? 6.2;
+        const speed = obs.spec.motionSpeed ?? 2.2;
+        const phase = obs.spec.motionPhase ?? 0;
+        const jawClosure = Math.abs(Math.sin(this.elapsedSec * speed + phase)) * amp;
+        const curHalfGap = Math.max(5.2, obs.doorBaseHalfGap - jawClosure);
+        obs.doorLeft.position.x = -(curHalfGap + 8);
+        obs.doorRight.position.x = curHalfGap + 8;
       }
       if (obs.spec.motionType && obs.spec.motionType !== 'static' && obs.spec.motionAmp) {
         const dyn = getDynamicObstacleOffsets(obs.spec, this.elapsedSec);
@@ -1830,12 +2440,25 @@ export class AirRaceEngine {
           .addScaledVector(obs.upVec, dy);
       }
     }
+    for (const arr of this.world.animatedArrows) {
+      const wave = (this.hangarClock * 1.9 + arr.phase) % 1;
+      const shift = (wave - 0.5) * 2.2 * arr.dir;
+      if (arr.axis === 'x') arr.obj.position.x = arr.basePos + shift;
+      else if (arr.axis === 'y') arr.obj.position.y = arr.basePos + shift;
+      else arr.obj.position.z = arr.basePos + shift;
+      arr.mat.opacity = arr.baseOpacity * (0.55 + Math.sin(wave * Math.PI) * 0.45);
+    }
 
     // =========================================================================
     // MODE 1: LIVE 3D HANGAR SHOWCASE (100% IDENTICAL AIRCRAFT PREVIEW!)
     // =========================================================================
     if (this.mode === 'hangar') {
       this.updateHangarShowcasePose(rawDt);
+      return;
+    }
+
+    if (this.mode === 'podium') {
+      this.podiumCeremony.update(rawDt, this.camera);
       return;
     }
 
@@ -1901,6 +2524,7 @@ export class AirRaceEngine {
     // One-tap latching afterburner: tactical burst drains at 35%/s and recharges slowly at 9.5%/s!
     if (this.boostLatched) {
       this.boosting = true;
+      this.boostTimeSec += rawDt;
       this.nitroPct = Math.max(0, this.nitroPct - 35 * dt);
       if (this.nitroPct <= 0.5) {
         this.nitroPct = 0;
@@ -1909,15 +2533,45 @@ export class AirRaceEngine {
       }
     } else {
       this.boosting = false;
-      this.nitroPct = Math.min(100, this.nitroPct + 9.5 * dt);
+      this.nitroPct = Math.min(100, this.nitroPct + 7.5 * dt);
     }
 
-    // 2. Speed & Skill Flow Bonus (clean obstacle passes & coin pickups reward pace WITHOUT breaking AI competition!)
+    // 2. Speed & Skill Flow Bonus + Climb Airspeed Gamble vs Downhill "Горки" Dive Momentum + Water/Lava Skim Drag!
     this.flowBonusKmh = Math.max(0, this.flowBonusKmh - 6.0 * dt);
-    const targetSpeed = this.boosting
-      ? this.stats.boostSpeedKmh + Math.min(14, this.flowBonusKmh * 0.3)
-      : this.stats.topSpeedKmh + this.flowBonusKmh;
+    const climbEffort =
+      Math.max(0, this.velY * 0.42) + Math.max(0, (this.offsetY - 9) * 2.1);
+    const offLineDrag = Math.max(0, (Math.abs(this.offsetX) - 24) * 0.8);
+    const dangerSurface = getMapSurfaceDangerKind(this.mapDef);
+    const surfaceSkimDrag =
+      dangerSurface !== 'none' && this.offsetY < -10.5
+        ? Math.min(38, (-10.5 - this.offsetY) * 4.5)
+        : 0;
+    const maneuverSpeedTax = Math.min(82, climbEffort + offLineDrag + surfaceSkimDrag);
+    const diveMomentum = Math.min(36, Math.max(0, -this.velY * 0.46));
+    const targetSpeed =
+      (this.boosting
+        ? this.stats.boostSpeedKmh + Math.min(14, this.flowBonusKmh * 0.3)
+        : this.stats.topSpeedKmh + this.flowBonusKmh) +
+      diveMomentum -
+      maneuverSpeedTax;
     this.speedKmh = THREE.MathUtils.damp(this.speedKmh, targetSpeed, 2.8, dt);
+
+    if (surfaceSkimDrag > 2 && this.playerRig) {
+      this.surfaceSprayAccum += dt;
+      if (this.surfaceSprayAccum >= 0.055) {
+        this.surfaceSprayAccum = 0;
+        const sprayPos = this.playerRig.root.position.clone();
+        sprayPos.y -= 2.2;
+        sprayPos.x += (Math.random() - 0.5) * 3.0;
+        if (dangerSurface === 'lava') {
+          this.spawnFireBurstPuff(sprayPos, 0.72);
+        } else {
+          this.spawnSmokePuff(sprayPos, false, 1.35);
+        }
+      }
+    } else {
+      this.surfaceSprayAccum = 0;
+    }
 
     const agility = computeFlightAgility(this.planeDef.index, this.stats.handling);
     const latSpeed = agility.lateralSpeed;
@@ -1956,7 +2610,7 @@ export class AirRaceEngine {
     }
 
     // Unexpected mid-flight wind gusts, thermal updrafts & storm turbulence moments!
-    for (const ev of getTrackSurpriseEvents(this.mapDef.index, this.lang)) {
+    for (const ev of getTrackSurpriseEvents(this.mapDef.difficultyTier, this.lang)) {
       if (!this.firedSurpriseIds.has(ev.id) && this.playerT >= ev.triggerT) {
         this.firedSurpriseIds.add(ev.id);
         this.velX += ev.impulseX;
@@ -2093,13 +2747,29 @@ export class AirRaceEngine {
       this.underwaterMode = false;
     }
 
-    // 4. Missile Target Lock (Zero autocannon — missiles only on planes 3..10!)
-    const prevLockId = this.lockedTarget?.id ?? null;
-    const lockRes = this.findBestLockTarget();
+    // 4. Missile Target Lock (Zero autocannon — missiles only on planes 3..10, can also lock patrol drones!)
+    const prevLockKey = this.lockedTarget
+      ? `r:${this.lockedTarget.id}`
+      : this.lockedDrone
+      ? `d:${this.lockedDrone.spec.id}`
+      : null;
     const canLock = this.stats.hasMissiles || this.raceMissiles > 0;
-    this.lockedTarget = canLock ? lockRes.rival : null;
-    this.lockedDistM = canLock ? lockRes.distM : 0;
-    if (this.lockedTarget && this.lockedTarget.id !== prevLockId) {
+    const lockRes = canLock ? this.findBestLockTarget() : { rival: null, distM: 0 };
+    this.lockedTarget = lockRes.rival;
+    if (!this.lockedTarget && canLock) {
+      const droneRes = this.findBestForwardDrone();
+      this.lockedDrone = droneRes.drone;
+      this.lockedDistM = droneRes.distM;
+    } else {
+      this.lockedDrone = null;
+      this.lockedDistM = canLock ? lockRes.distM : 0;
+    }
+    const nextLockKey = this.lockedTarget
+      ? `r:${this.lockedTarget.id}`
+      : this.lockedDrone
+      ? `d:${this.lockedDrone.spec.id}`
+      : null;
+    if (nextLockKey && nextLockKey !== prevLockKey) {
       this.audio.playTargetLock();
     }
 
@@ -2124,16 +2794,22 @@ export class AirRaceEngine {
       this.incomingAlertTimer = Math.max(0, this.incomingAlertTimer - rawDt);
     }
 
-    // 6. Update Rivals, AA Defense Turrets, Enemy Missiles, Projectiles & Explosions
+    // 6. Update Rivals, AA Defense Turrets, Enemy Missiles, Projectiles, Damage Smoke/Fire & Explosions
     this.updateRivals(dt, false);
     this.updateTurrets(dt);
     this.updateCombatProjectiles(dt);
+    this.spawnPlayerHullDamageFx(dt);
     this.updateExplosionsAndSmoke(dt);
 
     // 7. Dynamic Camera (with subtle slow-mo focus pull on missile takedowns!)
     const targetFov = this.slowMoTimer > 0 ? 50 : this.boosting ? 65 : 58;
     this.updateChaseCamera(rawDt, targetFov);
-    this.audio.updateEngine(this.speedKmh / 420, this.boosting, this.slowMoTimer > 0);
+    this.audio.updateEngine(
+      this.speedKmh / 420,
+      this.boosting,
+      this.slowMoTimer > 0,
+      THREE.MathUtils.clamp(this.bankRoll * 0.85, -0.5, 0.5)
+    );
 
     this.hudAccum += rawDt;
     if (this.hudAccum >= 0.08) {
@@ -2154,24 +2830,33 @@ export class AirRaceEngine {
           g.passed = true;
           g.group.visible = false;
           if (g.kind === 'missile') {
-            const maxInFlight = Math.max(3, this.stats.missileCarryCap);
-            if (this.raceMissiles < maxInFlight) {
-              this.raceMissiles++;
+            const pickupRes = tryCollectTrackMissile(this.raceMissiles, this.stats.missileCarryCap);
+            if (pickupRes.collected) {
+              this.missilesCollectedCount++;
+              this.raceMissiles = pickupRes.nextMissiles;
+              this.tempPickedMissiles++;
               if (this.playerRig && this.playerRig.missileMeshes[this.raceMissiles - 1]) {
                 this.playerRig.missileMeshes[this.raceMissiles - 1].visible = true;
               }
+              this.showBanner(getEngineStrings(this.lang).missilePickup, 'gold', 1.25);
+            } else if (this.stats.hasMissiles) {
+              this.showBanner(
+                getEngineStrings(this.lang).missileRackFull(this.stats.missileCarryCap),
+                'cyan',
+                1.1
+              );
             }
             this.nitroPct = Math.min(100, this.nitroPct + 12);
-            this.audio.playTargetLock();
-            this.audio.playRingPass();
-            this.showBanner(getEngineStrings(this.lang).missilePickup, 'rose', 1.15);
+            this.audio.playMissilePickup();
             this.emitHud();
           } else {
             this.ringsPassed++;
+            this.coinComboTimer = 3.2;
+            this.audio.playCoinPickup(this.coinCombo);
+            this.coinCombo++;
             this.nitroPct = Math.min(100, this.nitroPct + 10);
             this.flowBonusKmh = Math.min(36, this.flowBonusKmh + 9);
             this.speedKmh = Math.min(this.stats.boostSpeedKmh + 14, this.speedKmh + 16);
-            this.audio.playRingPass();
             this.showBanner(getEngineStrings(this.lang).coinPickup, 'gold', 0.85);
             this.emitHud();
           }
@@ -2186,31 +2871,112 @@ export class AirRaceEngine {
     if (!this.playerRig || this.mode !== 'playing') return false;
     const t = getEngineStrings(this.lang);
     for (const obs of this.world.obstacles) {
+      const effectiveBankRoll = this.barrelRollTimer > 0 ? 0.85 : this.bankRoll;
       const res = evaluateObstacleInteraction(
         this.playerT,
         this.prevPlayerT,
         this.offsetX,
         this.offsetY,
         obs.spec,
-        this.elapsedSec
+        this.elapsedSec,
+        effectiveBankRoll
       );
       if (res.outcome === 'none') continue;
 
       obs.spec.resolved = true;
 
       if (res.outcome === 'clean_pass') {
-        this.nitroPct = Math.min(100, this.nitroPct + 12);
-        this.flowBonusKmh = Math.min(36, this.flowBonusKmh + 12);
-        this.speedKmh = Math.min(this.stats.boostSpeedKmh + 16, this.speedKmh + 20);
-        this.audio.playRingPass();
-        this.showBanner(t.cleanPass, 'cyan', 1.15);
+        this.cleanStuntsPassed++;
+        this.nitroPct = Math.min(100, this.nitroPct + (res.nitroBonus ?? 9));
+        const surge = res.speedImpulseKmh ?? 16;
+        this.flowBonusKmh = Math.min(48, this.flowBonusKmh + surge * 0.65);
+        this.speedKmh = Math.min(this.stats.boostSpeedKmh + 26, this.speedKmh + surge);
+        if (res.liftVelY) {
+          this.velY = THREE.MathUtils.clamp(this.velY + res.liftVelY, -54, 58);
+        }
+        if (res.flysBonus) {
+          this.encounterBonusFlys += res.flysBonus;
+        }
+        if (res.missileBonus) {
+          if (obs.bonusVisual) obs.bonusVisual.visible = false;
+          const pickupRes = tryCollectTrackMissile(this.raceMissiles, this.stats.missileCarryCap);
+          if (pickupRes.collected) {
+            this.missilesCollectedCount++;
+            this.raceMissiles = pickupRes.nextMissiles;
+            this.tempPickedMissiles++;
+            if (this.playerRig && this.playerRig.missileMeshes[this.raceMissiles - 1]) {
+              this.playerRig.missileMeshes[this.raceMissiles - 1].visible = true;
+            }
+          }
+          this.audio.playMissilePickup();
+        }
+
+        if (res.rewardKind === 'tunnel_missile') {
+          this.showBanner(t.tunnelMissileReward, 'gold', 1.45);
+        } else if (res.rewardKind === 'underpass_skim') {
+          this.audio.playConvoySkim();
+          this.showBanner(t.underpassSkimReward, 'gold', 1.35);
+        } else if (res.rewardKind === 'climb_ridge') {
+          this.audio.playRingPass();
+          this.showBanner(t.climbRidgeClear, 'cyan', 1.25);
+        } else if (res.rewardKind === 'roller_crest') {
+          this.audio.playRingPass();
+          this.showBanner(t.rollerCrestBoost, 'cyan', 1.25);
+        } else if (res.rewardKind === 'knife_edge') {
+          this.audio.playLaserClear();
+          this.showBanner(t.knifeEdgeReward, 'gold', 1.35);
+        } else if (res.rewardKind === 'wall_boost') {
+          this.audio.playThermalUpdraft();
+          this.showBanner(t.wallBoostReward, 'cyan', 1.35);
+        } else if (res.rewardKind === 'razor_slot') {
+          this.audio.playLaserClear();
+          this.showBanner(t.razorSlotClear, 'cyan', 1.2);
+        } else if (res.rewardKind === 'blast_doors') {
+          this.audio.playLaserClear();
+          this.showBanner(t.blastDoorsClear, 'cyan', 1.2);
+        } else if (res.rewardKind === 'jetstream') {
+          this.audio.playThermalUpdraft();
+          this.showBanner(t.jetstreamBoost, 'cyan', 1.3);
+        } else if (res.rewardKind === 'thermal') {
+          this.audio.playThermalUpdraft();
+          this.showBanner(t.thermalUpdraft, 'cyan', 1.25);
+        } else if (res.rewardKind === 'convoy_skim') {
+          this.audio.playConvoySkim();
+          this.showBanner(t.convoySkim, 'gold', 1.35);
+        } else if (res.rewardKind === 'laser') {
+          this.audio.playLaserClear();
+          this.showBanner(t.laserClear, 'cyan', 1.15);
+        } else if (res.rewardKind === 'chevron') {
+          this.audio.playRingPass();
+          this.showBanner(t.chevronBoost, 'cyan', 1.15);
+        } else {
+          this.audio.playRingPass();
+          this.showBanner(t.cleanPass, 'cyan', 1.15);
+        }
         this.emitHud();
       } else if (res.outcome === 'near_miss') {
-        this.nitroPct = Math.min(100, this.nitroPct + 8);
-        this.flowBonusKmh = Math.min(36, this.flowBonusKmh + 6);
-        this.showBanner(t.nearMiss, 'cyan', 0.95);
+        this.nearMissesCount++;
+        this.nitroPct = Math.min(100, this.nitroPct + (res.nitroBonus ?? 8));
+        const surge = res.speedImpulseKmh ?? 8;
+        this.flowBonusKmh = Math.min(40, this.flowBonusKmh + Math.max(5, surge * 0.55));
+        if (res.liftVelY) {
+          this.velY = THREE.MathUtils.clamp(this.velY + res.liftVelY, -50, 52);
+        }
+        if (res.rewardKind === 'drone_dodge' || res.rewardKind === 'flak_dodge') {
+          this.audio.playLaserClear();
+          this.showBanner(t.droneEvaded, 'cyan', 1.1);
+        } else if (res.rewardKind === 'thermal' || res.rewardKind === 'jetstream') {
+          this.audio.playThermalUpdraft();
+          this.showBanner(t.jetstreamBoost, 'cyan', 1.05);
+        } else {
+          this.showBanner(t.nearMiss, 'cyan', 0.95);
+        }
         this.emitHud();
       } else if (res.outcome === 'hit' && (obs.spec.lethal || this.obstacleHitCooldown <= 0)) {
+        if (obs.spec.kind === 'drone_wave' || obs.spec.kind === 'aa_flak_curtain') {
+          obs.group.visible = false;
+          this.spawnExplosion(obs.group.position, false);
+        }
         if (obs.spec.lethal || res.damage >= 999) {
           this.armor = 0;
           this.hp = 0;
@@ -2224,6 +2990,7 @@ export class AirRaceEngine {
           this.finishRace(false, false);
           return true;
         }
+        this.obstacleHitsCount++;
         this.obstacleHitCooldown = 1.05;
         this.offsetX = THREE.MathUtils.clamp(this.offsetX + res.pushX * 0.45, -37, 37);
         this.offsetY = THREE.MathUtils.clamp(this.offsetY + res.pushY * 0.35, -17, 23);
@@ -2232,15 +2999,29 @@ export class AirRaceEngine {
         this.flowBonusKmh *= 0.35;
         this.speedKmh = Math.max(240, this.speedKmh * 0.78);
 
+        const prevObsArmor = this.armor;
         const dmgRes = applyIncomingDamage(this.armor, this.hp, res.damage);
         this.armor = dmgRes.nextArmor;
         this.hp = dmgRes.nextHp;
+        if (dmgRes.hpLost > 0) {
+          this.fireSeed = (this.fireSeed * 1664525 + 1013904223) & 0xffff;
+        }
+        const obsPan = THREE.MathUtils.clamp(
+          Math.sign(obs.spec.offsetX - this.offsetX) * 0.55,
+          -0.85,
+          0.85
+        );
         this.hitFlash = dmgRes.armorLost > 0 ? 'armor' : 'hull';
         this.hitFlashTimer = 0.28;
         this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.65);
-        this.audio.playArmorHit(dmgRes.nextArmor > 0);
+        if (prevObsArmor > 0 && dmgRes.nextArmor === 0) {
+          this.audio.playArmorBreak(obsPan);
+          this.showBanner(t.armorBroken, 'rose', 1.5);
+        } else {
+          this.audio.playArmorHit(dmgRes.nextArmor > 0, obsPan, true);
+          this.showBanner(t.obstacleHit, 'rose', 1.25);
+        }
         this.spawnExplosion(this.playerRig.root.position, false);
-        this.showBanner(t.obstacleHit, 'rose', 1.25);
         this.emitHud();
 
         if (dmgRes.destroyed) {
@@ -2320,8 +3101,8 @@ export class AirRaceEngine {
         if (r.splineT >= 0.992) r.finished = true;
 
         // Rival AI fires ONLY FORWARD when chasing behind the player (calibrated intensity across all 10 tracks)
-        const profile = getMapDifficultyProfile(this.mapDef.index);
-        const combat = computeCombatIntensityProfile(this.planeDef.index, this.mapDef.index);
+        const profile = getMapDifficultyProfile(this.mapDef.difficultyTier);
+        const combat = computeCombatIntensityProfile(this.planeDef.index, this.mapDef.difficultyTier);
         const startGraceClear = this.elapsedSec >= 6.5 && this.playerT >= 0.1;
         r.fireCooldown -= dt;
         if (
@@ -2405,8 +3186,8 @@ export class AirRaceEngine {
 
     // Telegraphed Enemy Homing Missile Attacks (Maps 1..10): chasing rivals OR forward AA defense turrets lock on!
     if (!freezeAtStart && pPos && this.mode === 'playing' && this.elapsedSec >= 9.0 && this.playerT >= 0.14) {
-      const profile = getMapDifficultyProfile(this.mapDef.index);
-      const combat = computeCombatIntensityProfile(this.planeDef.index, this.mapDef.index);
+      const profile = getMapDifficultyProfile(this.mapDef.difficultyTier);
+      const combat = computeCombatIntensityProfile(this.planeDef.index, this.mapDef.difficultyTier);
       if (profile.enemyRocketIntervalSec > 0) {
         this.enemyRocketCooldown -= dt;
         if (this.enemyRocketCooldown <= 0) {
@@ -2486,8 +3267,8 @@ export class AirRaceEngine {
     if (!this.playerRig || this.mode !== 'playing') return;
     if (this.elapsedSec < 6.5 || this.playerT < 0.1) return;
     const pPos = this.playerRig.root.position;
-    const profile = getMapDifficultyProfile(this.mapDef.index);
-    const combat = computeCombatIntensityProfile(this.planeDef.index, this.mapDef.index);
+    const profile = getMapDifficultyProfile(this.mapDef.difficultyTier);
+    const combat = computeCombatIntensityProfile(this.planeDef.index, this.mapDef.difficultyTier);
     const isManeuvering = Math.hypot(this.velX, this.velY) >= 16 || this.barrelRollTimer > 0;
 
     for (const turret of this.world.turrets) {
@@ -2527,7 +3308,12 @@ export class AirRaceEngine {
     }
   }
 
-  private applyPlayerCombatHit(rawDamage: number, pPos: THREE.Vector3, heavy: boolean): boolean {
+  private applyPlayerCombatHit(
+    rawDamage: number,
+    pPos: THREE.Vector3,
+    heavy: boolean,
+    sourcePos?: THREE.Vector3
+  ): boolean {
     const prevArmor = this.armor;
     const isManeuvering = Math.hypot(this.velX, this.velY) >= 16 || this.barrelRollTimer > 0;
     const defense = getBoostCombatDefense(this.boosting, this.speedKmh, isManeuvering);
@@ -2535,16 +3321,28 @@ export class AirRaceEngine {
     const res = applyIncomingDamage(this.armor, this.hp, effectiveDamage);
     this.armor = res.nextArmor;
     this.hp = res.nextHp;
+    if (res.hpLost > 0) {
+      this.fireSeed = (this.fireSeed * 1664525 + 1013904223) & 0xffff;
+    }
+
+    let pan = 0;
+    if (sourcePos && this.playerRig) {
+      _right.set(1, 0, 0).applyQuaternion(this.playerRig.root.quaternion);
+      _v3.subVectors(sourcePos, pPos);
+      pan = THREE.MathUtils.clamp(_v3.dot(_right) / 36, -0.9, 0.9);
+    }
+
     this.hitFlash = res.armorLost > 0 ? 'armor' : 'hull';
     this.hitFlashTimer = heavy ? 0.34 : 0.24;
     this.cameraTrauma = Math.min(1, this.cameraTrauma + (heavy ? 0.6 : 0.36));
-    this.audio.playArmorHit(res.nextArmor > 0);
+    this.audio.playArmorHit(res.nextArmor > 0, pan, heavy);
     if (heavy) {
       this.spawnExplosion(pPos, false);
     }
 
     const t = getEngineStrings(this.lang);
     if (prevArmor > 0 && res.nextArmor === 0) {
+      this.audio.playArmorBreak(pan);
       this.showBanner(t.armorBroken, 'rose', 1.6);
     } else if (heavy) {
       this.showBanner(
@@ -2559,7 +3357,7 @@ export class AirRaceEngine {
 
     if (res.destroyed) {
       this.spawnExplosion(pPos, true);
-      this.audio.playExplosion(true);
+      this.audio.playExplosion(true, pan);
       this.finishRace(false, false);
       return true;
     }
@@ -2590,7 +3388,7 @@ export class AirRaceEngine {
       } else if (!remove && !b.fromPlayer && pPos && this.barrelRollTimer <= 0 && this.slowMoTimer <= 0) {
         if (b.mesh.position.distanceToSquared(pPos) < boostDef.enemyBoltHitDistSq) {
           remove = true;
-          if (this.applyPlayerCombatHit(b.damage, pPos, false)) {
+          if (this.applyPlayerCombatHit(b.damage, pPos, false, b.mesh.position)) {
             return;
           }
         }
@@ -2639,7 +3437,7 @@ export class AirRaceEngine {
         if (em.mesh.position.distanceToSquared(pPos) < boostDef.enemyMissileHitDistSq) {
           remove = true;
           this.incomingAlertTimer = 0;
-          if (this.applyPlayerCombatHit(em.damage, pPos, true)) {
+          if (this.applyPlayerCombatHit(em.damage, pPos, true, em.mesh.position)) {
             return;
           }
         }
@@ -2651,7 +3449,7 @@ export class AirRaceEngine {
       }
     }
 
-    // 2. Update Homing Missiles (tracks rivals actively + leaves white smoke trail!)
+    // 2. Update Homing Missiles (tracks rivals or patrol drones actively + leaves white smoke trail!)
     for (let i = this.missiles.length - 1; i >= 0; i--) {
       const m = this.missiles[i];
       m.life -= dt;
@@ -2667,6 +3465,12 @@ export class AirRaceEngine {
         curDir.lerp(desired, Math.min(1, dt * 8.5)).normalize();
         m.vel.copy(curDir).multiplyScalar(365);
         m.mesh.lookAt(m.mesh.position.clone().add(curDir));
+      } else if (m.targetDrone && !m.targetDrone.spec.resolved && m.targetDrone.group.visible) {
+        const desired = _v1.subVectors(m.targetDrone.group.position, m.mesh.position).normalize();
+        const curDir = m.vel.clone().normalize();
+        curDir.lerp(desired, Math.min(1, dt * 8.0)).normalize();
+        m.vel.copy(curDir).multiplyScalar(365);
+        m.mesh.lookAt(m.mesh.position.clone().add(curDir));
       }
 
       m.mesh.position.addScaledVector(m.vel, dt);
@@ -2677,6 +3481,27 @@ export class AirRaceEngine {
           if (r.state !== 'alive') continue;
           if (m.mesh.position.distanceToSquared(r.rig.root.position) < 120) {
             this.damageRival(r, 999, true); // Instant dramatic missile kill + Slow-Mo!
+            detonated = true;
+            break;
+          }
+        }
+      }
+      if (!detonated) {
+        for (const obs of this.world.obstacles) {
+          if (
+            (obs.spec.kind !== 'drone_wave' && obs.spec.kind !== 'aa_flak_curtain') ||
+            obs.spec.resolved ||
+            !obs.group.visible
+          )
+            continue;
+          if (m.mesh.position.distanceToSquared(obs.group.position) < 130) {
+            obs.spec.resolved = true;
+            obs.group.visible = false;
+            this.encounterBonusFlys += 15;
+            this.spawnExplosion(obs.group.position, false);
+            this.audio.playExplosion(false);
+            this.showBanner(getEngineStrings(this.lang).droneDestroyed, 'gold', 1.35);
+            this.emitHud();
             detonated = true;
             break;
           }
@@ -2695,10 +3520,10 @@ export class AirRaceEngine {
       const e = this.explosions[i];
       e.age += dt;
       const p = Math.min(1, e.age / e.maxAge);
-      e.fireball.scale.setScalar(1 + p * 3.8);
-      (e.fireball.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - p);
-      e.shockRing.scale.setScalar(1 + p * 6.5);
-      (e.shockRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, (1 - p) * 0.85);
+      e.fireball.scale.setScalar(1 + p * 2.1);
+      (e.fireball.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.64 * Math.pow(1 - p, 1.8));
+      e.shockRing.scale.setScalar(1 + p * 4.6);
+      (e.shockRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.72 * Math.pow(1 - p, 1.4));
       for (const s of e.shards) {
         s.mesh.position.addScaledVector(s.vel, dt);
         s.mesh.rotation.x += dt * 6;
@@ -2715,11 +3540,27 @@ export class AirRaceEngine {
       s.age += dt;
       const p = Math.min(1, s.age / s.maxAge);
       s.mesh.position.addScaledVector(s.vel, dt);
-      s.mesh.scale.setScalar(1 + p * 2.6);
-      (s.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, (1 - p) * 0.55);
+      const mat = s.mesh.material;
+      if (s.rotVel !== 0) {
+        mat.rotation += s.rotVel * dt;
+      }
+      if (s.kind === 'flame') {
+        const stretch = s.stretchY ?? 1.35;
+        const w = s.baseScale * (1 + p * 0.45) * (1 - p * 0.55);
+        s.mesh.scale.set(w, w * stretch, 1);
+        mat.opacity = Math.max(0, (1 - p) * s.baseOpacity);
+      } else if (s.kind === 'spark') {
+        const w = s.baseScale * (1 - p * 0.65);
+        s.mesh.scale.set(w, w, 1);
+        mat.opacity = Math.max(0, (1 - p * p) * s.baseOpacity);
+      } else {
+        const w = s.baseScale * (1 + p * 2.45);
+        s.mesh.scale.set(w, w, 1);
+        mat.opacity = Math.max(0, Math.pow(1 - p, 1.25) * s.baseOpacity);
+      }
       if (s.age >= s.maxAge) {
         this.fxGroup.remove(s.mesh);
-        (s.mesh.material as THREE.Material).dispose();
+        mat.dispose();
         this.smokePuffs.splice(i, 1);
       }
     }
@@ -2734,22 +3575,15 @@ export class AirRaceEngine {
     _right.crossVectors(_tangent, WORLD_UP).normalize();
     _up.crossVectors(_right, _tangent).normalize();
 
-    if (this.cameraView === 'first_person') {
-      this.playerRig.cockpitAnchor.getWorldPosition(_v1);
-      this.camera.position.copy(_v1);
-      this.camera.quaternion.copy(this.playerRig.root.quaternion);
-      this.cameraFov = 74;
-    } else {
-      // Original close-up heroic over-the-tail chase camera framing
-      const isPortrait = this.camera.aspect < 0.9;
-      const followDist = isPortrait ? 11.4 : 8.6;
-      const camUp = isPortrait ? 3.2 : 2.55;
-      _v1.copy(pPos).addScaledVector(_tangent, -followDist).addScaledVector(_up, camUp);
-      this.camera.position.copy(_v1);
-      _v2.copy(pPos).addScaledVector(_tangent, 24).addScaledVector(_up, 0.9);
-      this.camera.lookAt(_v2);
-      this.cameraFov = isPortrait ? 64 : 58;
-    }
+    // Heroic over-the-tail chase camera framing
+    const isPortrait = this.camera.aspect < 0.9;
+    const followDist = isPortrait ? 11.4 : 8.6;
+    const camUp = isPortrait ? 3.2 : 2.55;
+    _v1.copy(pPos).addScaledVector(_tangent, -followDist).addScaledVector(_up, camUp);
+    this.camera.position.copy(_v1);
+    _v2.copy(pPos).addScaledVector(_tangent, 24).addScaledVector(_up, 0.9);
+    this.camera.lookAt(_v2);
+    this.cameraFov = isPortrait ? 64 : 58;
     this.camera.fov = this.cameraFov;
     this.camera.updateProjectionMatrix();
   }
@@ -2812,27 +3646,6 @@ export class AirRaceEngine {
       return;
     }
 
-    if (this.cameraView === 'first_person') {
-      // Optional cockpit view toggled via [V]
-      this.playerRig.cockpitAnchor.getWorldPosition(_v1);
-      this.camera.position.copy(_v1);
-      this.camera.quaternion.copy(this.playerRig.root.quaternion);
-
-      if (this.cameraTrauma > 0.01) {
-        const sh = this.cameraTrauma * this.cameraTrauma * 0.25;
-        this.camera.position.x += (Math.random() - 0.5) * sh;
-        this.camera.position.y += (Math.random() - 0.5) * sh;
-      }
-
-      const cockpitFov = this.slowMoTimer > 0 ? 58 : this.boosting ? 84 : 74;
-      this.cameraFov = THREE.MathUtils.damp(this.cameraFov, cockpitFov, 7.5, dt);
-      if (Math.abs(this.camera.fov - this.cameraFov) > 0.05) {
-        this.camera.fov = this.cameraFov;
-        this.camera.updateProjectionMatrix();
-      }
-      return;
-    }
-
     // DEFAULT: ORIGINAL CLOSE-UP HEROIC OVER-THE-TAIL CHASE CAM
     const isPortrait = this.camera.aspect < 0.9;
     const baseDist = isPortrait ? 11.4 : 8.6;
@@ -2878,11 +3691,37 @@ export class AirRaceEngine {
   }
 
   private finishRace(survived: boolean, reachedFinish: boolean): void {
-    this.mode = 'finished';
     this.audio.stopEngine();
     const placement = survived && reachedFinish ? this.computePlacement() : 6;
-    this.audio.playFinishFanfare(survived && reachedFinish && placement <= 3);
+    const isPodium = shouldShowPodiumCeremony(survived, reachedFinish, placement);
+    this.audio.playFinishFanfare(isPodium);
+
+    if (isPodium) {
+      this.enterPodiumCeremony(placement as PodiumRank);
+    } else {
+      this.mode = 'finished';
+    }
     this.emitHud();
+
+    const finalArmorPct = this.stats.maxArmor > 0 ? Math.round((this.armor / this.stats.maxArmor) * 100) : 0;
+    const missionEval = evaluateMissionProgress(this.mapDef.id, {
+      survived,
+      reachedFinish,
+      placement,
+      kills: this.kills,
+      ringsPassed: this.ringsPassed,
+      coinsCollected: this.ringsPassed,
+      stuntsPassed: this.cleanStuntsPassed,
+      nearMisses: this.nearMissesCount,
+      barrelRolls: this.barrelRollsCount,
+      finalArmorPct,
+      boostTimeSec: this.boostTimeSec,
+      obstacleHits: this.obstacleHitsCount,
+      missilesCollected: this.missilesCollectedCount,
+    });
+    if (missionEval.completed) {
+      this.audio.playMissionComplete();
+    }
 
     this.callbacks.onRaceFinished({
       mapId: this.mapDef.id,
@@ -2894,9 +3733,86 @@ export class AirRaceEngine {
       kills: this.kills,
       ringsPassed: this.ringsPassed,
       coinsCollected: this.ringsPassed,
+      encounterFlys: this.encounterBonusFlys,
+      stuntsPassed: this.cleanStuntsPassed,
+      nearMisses: this.nearMissesCount,
+      barrelRolls: this.barrelRollsCount,
+      finalArmorPct,
+      boostTimeSec: Number(this.boostTimeSec.toFixed(1)),
+      obstacleHits: this.obstacleHitsCount,
+      missilesCollected: this.missilesCollectedCount,
       ammoUsed: 0,
-      missilesUsed: Math.max(0, this.startMissiles - this.raceMissiles),
+      missilesUsed: Math.min(this.startMissiles, this.hangarMissilesFired),
     });
+  }
+
+  private computeUpcomingRouteHint(): UpcomingRouteHint | null {
+    if (this.mode !== 'playing') return null;
+    const str = getEngineStrings(this.lang);
+    const dangerSurface = getMapSurfaceDangerKind(this.mapDef);
+
+    // 1. High-priority risk/reward Missile Pickups approaching ahead
+    for (const g of this.world.gates) {
+      if (g.passed || g.kind !== 'missile') continue;
+      const dt = g.t - this.playerT;
+      if (dt < 0.004 || dt > 0.075) continue;
+      if (g.challengeKind === 'high_climb') {
+        return { kind: 'rocket_high', dir: 'up', label: str.hintRocketHigh, tone: 'cyan' };
+      }
+      if (g.challengeKind === 'low_dive') {
+        if (dangerSurface === 'lava') {
+          return { kind: 'rocket_lava', dir: 'down', label: str.hintRocketLava, tone: 'red' };
+        }
+        if (dangerSurface === 'water') {
+          return { kind: 'rocket_water', dir: 'down', label: str.hintRocketWater, tone: 'red' };
+        }
+        return { kind: 'rocket_low', dir: 'down', label: str.hintRocketLow, tone: 'gold' };
+      }
+      return {
+        kind: 'tunnel_rocket',
+        dir: g.center.x >= (this.playerRig?.root.position.x ?? 0) ? 'right' : 'left',
+        label: str.hintTunnelRocket,
+        tone: 'gold',
+      };
+    }
+
+    // 2. Signature set-piece directional cues approaching ahead (blocked ridges, secret tunnels, bridge underpasses)
+    for (const o of this.world.obstacles) {
+      if (o.spec.resolved) continue;
+      const dt = o.spec.t - this.playerT;
+      if (dt < 0.003 || dt > 0.062) continue;
+      if (o.spec.kind === 'blocked_climb_ridge') {
+        return { kind: 'climb_ridge', dir: 'up', label: str.hintClimbRidge, tone: 'cyan' };
+      }
+      if (o.spec.kind === 'tunnel_shortcut_missile') {
+        return {
+          kind: 'tunnel_rocket',
+          dir: o.spec.offsetX >= 0 ? 'right' : 'left',
+          label: str.hintTunnelRocket,
+          tone: 'gold',
+        };
+      }
+      if (o.spec.kind === 'bridge_underpass_skim') {
+        return { kind: 'under_bridge', dir: 'down', label: str.hintUnderBridge, tone: 'gold' };
+      }
+      if (o.spec.kind === 'wall_boost_bank') {
+        return {
+          kind: 'wall_boost',
+          dir: o.spec.offsetX >= 0 ? 'right' : 'left',
+          label: str.hintWallBoost,
+          tone: 'cyan',
+        };
+      }
+      if (o.spec.kind === 'razor_canyon_slot' && Math.abs(o.spec.tiltAngle ?? 0) >= 0.25) {
+        return {
+          kind: 'knife_edge',
+          dir: (o.spec.tiltAngle ?? 0) >= 0 ? 'right' : 'left',
+          label: str.hintKnifeEdge,
+          tone: 'gold',
+        };
+      }
+    }
+    return null;
   }
 
   public emitHud(): void {
@@ -2904,9 +3820,43 @@ export class AirRaceEngine {
     const distToFinishKm = Number(
       (((1 - Math.min(1, this.playerT / 0.992)) * this.mapDef.courseLengthMeters) / 1000).toFixed(1)
     );
+    const placement = this.computePlacement();
+    const curArmorPct = this.stats.maxArmor > 0 ? Math.round((this.armor / this.stats.maxArmor) * 100) : 0;
+    const mEval = evaluateMissionProgress(this.mapDef.id, {
+      survived: this.hp > 0,
+      reachedFinish: true,
+      placement,
+      kills: this.kills,
+      ringsPassed: this.ringsPassed,
+      coinsCollected: this.ringsPassed,
+      stuntsPassed: this.cleanStuntsPassed,
+      nearMisses: this.nearMissesCount,
+      barrelRolls: this.barrelRollsCount,
+      finalArmorPct: curArmorPct,
+      boostTimeSec: this.boostTimeSec,
+      obstacleHits: this.obstacleHitsCount,
+      missilesCollected: this.missilesCollectedCount,
+    });
+    if (
+      this.mode === 'playing' &&
+      !this.missionCompleteAnnounced &&
+      mEval.completed &&
+      this.mapDef.mission.type !== 'finish_top' &&
+      this.mapDef.mission.type !== 'survive_armor' &&
+      this.mapDef.mission.type !== 'clean_finish'
+    ) {
+      this.missionCompleteAnnounced = true;
+      this.audio.playMissionComplete();
+    }
+
+    const hudTargetName = this.lockedTarget
+      ? this.lockedTarget.name
+      : this.lockedDrone
+      ? getEngineStrings(this.lang).droneLockLabel
+      : null;
+
     this.callbacks.onHudUpdate({
       mode: this.mode,
-      cameraView: this.cameraView,
       mouseCursorX: this.mouseNormX,
       mouseCursorY: this.mouseNormY,
       mouseSteerActive: this.mouseSteerActive,
@@ -2923,14 +3873,14 @@ export class AirRaceEngine {
       maxMissiles: this.stats.missileCarryCap,
       hasMissiles: this.stats.hasMissiles,
       salvoSize: this.stats.salvoSize,
-      lockedTargetName: this.lockedTarget ? this.lockedTarget.name : null,
+      lockedTargetName: hudTargetName,
       lockedTargetDistM: this.lockedDistM,
-      placement: this.computePlacement(),
+      placement,
       totalRacers: this.rivals.length + 1,
       kills: this.kills,
       ringsPassed: this.ringsPassed,
       coinsCollected: this.ringsPassed,
-      coinFlys: this.ringsPassed * 10,
+      coinFlys: this.ringsPassed * 10 + this.encounterBonusFlys,
       elapsedSec: this.elapsedSec,
       progressPct,
       distToFinishKm,
@@ -2939,8 +3889,20 @@ export class AirRaceEngine {
       incomingAlert: this.incomingAlertTimer > 0 || this.enemyMissiles.some((m) => !m.evaded),
       sunGlare: Number(this.sunGlare.toFixed(2)),
       underwaterMode: this.underwaterMode,
+      missionCurrent: mEval.current,
+      missionTarget: mEval.target,
+      missionCompleted: mEval.completed,
+      stuntsPassed: this.cleanStuntsPassed,
+      nearMisses: this.nearMissesCount,
+      barrelRolls: this.barrelRollsCount,
+      boostTimeSec: Number(this.boostTimeSec.toFixed(1)),
+      obstacleHits: this.obstacleHitsCount,
+      missilesCollected: this.missilesCollectedCount,
       eventBanner: this.eventBanner,
       eventTone: this.eventTone,
+      takedownSeq: this.takedownSeq,
+      takedownBadgeActive: this.takedownBadgeTimer > 0,
+      upcomingHint: this.computeUpcomingRouteHint(),
     });
   }
 
@@ -2964,12 +3926,24 @@ export class AirRaceEngine {
     this.clearCombatFx();
     this.clearGroup(this.worldGroup);
     this.clearGroup(this.cloudGroup);
+    this.podiumCeremony.hide();
+    this.clearGroup(this.podiumCeremony.root);
     this.clearGroup(this.hangarPlatformGroup);
+    if (this.hangarGoldHalo) {
+      (this.hangarGoldHalo.material as THREE.SpriteMaterial).dispose();
+      this.hangarGoldHalo = null;
+    }
+    this.hangarGoldRingOuter = null;
+    this.hangarGoldRingInner = null;
+    this.hangarGoldLight = null;
     this.playerBoltGeo.dispose();
     this.enemyBoltGeo.dispose();
     this.playerBoltMat.dispose();
     this.enemyBoltMat.dispose();
-    this.smokeGeo.dispose();
+    this.smokeTex.dispose();
+    this.flameTex.dispose();
+    this.emberTex.dispose();
+    this.goldAuraTex.dispose();
     this.worldTextures.skyCanyon?.dispose();
     this.worldTextures.skySunset?.dispose();
     this.worldTextures.skyDramatic?.dispose();
