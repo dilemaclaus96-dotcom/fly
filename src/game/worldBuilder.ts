@@ -2234,6 +2234,98 @@ export function buildRaceWorld(
     river.rotation.x = -Math.PI / 2;
     river.position.set(0, isForest ? 16.4 : 15.2, -splineLength * 0.48);
     worldGroup.add(river);
+
+    // Map 01 signature landmark: an aerospace service bridge suspended over a side ravine.
+    // It is deliberately offset from the flight spline so it enriches the vista without
+    // introducing an unannounced collision into the beginner racing line.
+    if (map.id === 'canyon') {
+      const bridgeDeckMat = new THREE.MeshStandardMaterial({
+        color: 0x263746,
+        metalness: 0.78,
+        roughness: 0.34,
+      });
+      const bridgeTrimMat = new THREE.MeshStandardMaterial({
+        color: 0x647b8d,
+        metalness: 0.82,
+        roughness: 0.28,
+      });
+      const bridgeGlowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+      const bridgeDeckGeo = new THREE.BoxGeometry(190, 5.2, 18);
+      const bridgeRibGeo = new THREE.BoxGeometry(4.2, 2.4, 18);
+      const bridgeRailGeo = new THREE.BoxGeometry(190, 1.4, 1.2);
+      const bridgePylonGeo = new THREE.BoxGeometry(7, 68, 7);
+      const bridgeCableGeo = new THREE.CylinderGeometry(0.42, 0.42, 82, 6);
+      const bridgeLampGeo = new THREE.SphereGeometry(1.7, 8, 6);
+
+      for (const [bridgeT, bridgeSide] of [[0.43, 1], [0.76, -1]] as const) {
+        const bridgePoint = spline.getPointAt(bridgeT);
+        const bridgeTangent = spline.getTangentAt(bridgeT).normalize();
+        const bridgeRight = new THREE.Vector3().crossVectors(bridgeTangent, WORLD_UP).normalize();
+        const bridge = new THREE.Group();
+        bridge.position.copy(bridgePoint).addScaledVector(bridgeRight, bridgeSide * 178);
+        bridge.position.y += 52;
+        bridge.rotation.y = Math.atan2(bridgeTangent.x, bridgeTangent.z);
+
+        const deck = new THREE.Mesh(bridgeDeckGeo, bridgeDeckMat);
+        bridge.add(deck);
+
+        const lowerTruss = new THREE.Mesh(new THREE.BoxGeometry(190, 2.4, 2.2), bridgeTrimMat);
+        lowerTruss.position.y = -7.2;
+        bridge.add(lowerTruss);
+
+        for (const x of [-70, 70]) {
+          const pylon = new THREE.Mesh(bridgePylonGeo, bridgeTrimMat);
+          pylon.position.set(x, -34, 0);
+          bridge.add(pylon);
+
+          const cable = new THREE.Mesh(bridgeCableGeo, bridgeTrimMat);
+          cable.position.set(x * 0.72, 0, 0);
+          cable.rotation.z = Math.PI / 2;
+          bridge.add(cable);
+        }
+
+        for (let rib = -5; rib <= 5; rib++) {
+          const support = new THREE.Mesh(bridgeRibGeo, bridgeTrimMat);
+          support.position.set(rib * 16, -3.4, 0);
+          support.rotation.z = rib % 2 === 0 ? 0.34 : -0.34;
+          bridge.add(support);
+        }
+
+        for (const z of [-8.4, 8.4]) {
+          const rail = new THREE.Mesh(bridgeRailGeo, bridgeTrimMat);
+          rail.position.set(0, 4.0, z);
+          bridge.add(rail);
+        }
+
+        for (let lamp = -8; lamp <= 8; lamp++) {
+          const beacon = new THREE.Mesh(bridgeLampGeo, bridgeGlowMat);
+          beacon.position.set(lamp * 11, 4.6, lamp % 2 === 0 ? -8.8 : 8.8);
+          bridge.add(beacon);
+        }
+
+        worldGroup.add(bridge);
+      }
+
+      // A distant carved stone arch frames the route as a skyline landmark, not a gate.
+      const archPoint = spline.getPointAt(0.61);
+      const archTangent = spline.getTangentAt(0.61).normalize();
+      const archRight = new THREE.Vector3().crossVectors(archTangent, WORLD_UP).normalize();
+      const arch = new THREE.Group();
+      arch.position.copy(archPoint).addScaledVector(archRight, -245);
+      arch.position.y += 38;
+      arch.rotation.y = Math.atan2(archTangent.x, archTangent.z);
+      const archGeo = new THREE.TorusGeometry(42, 9, 10, 28, Math.PI);
+      const stoneArch = new THREE.Mesh(archGeo, primaryMat);
+      stoneArch.position.y = 28;
+      stoneArch.rotation.z = Math.PI;
+      arch.add(stoneArch);
+      const leftFoot = new THREE.Mesh(new THREE.CylinderGeometry(10, 16, 54, 8), primaryMat);
+      leftFoot.position.set(-42, 1, 0);
+      const rightFoot = leftFoot.clone();
+      rightFoot.position.x = 42;
+      arch.add(leftFoot, rightFoot);
+      worldGroup.add(arch);
+    }
   } else if (map.theme === 'glacier') {
     const auroraMatA = new THREE.MeshBasicMaterial({
       color: 0x34d399,
