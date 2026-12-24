@@ -2317,7 +2317,6 @@ export function buildRaceWorld(
       const archGeo = new THREE.TorusGeometry(42, 9, 10, 28, Math.PI);
       const stoneArch = new THREE.Mesh(archGeo, primaryMat);
       stoneArch.position.y = 28;
-      stoneArch.rotation.z = Math.PI;
       arch.add(stoneArch);
       const leftFoot = new THREE.Mesh(new THREE.CylinderGeometry(10, 16, 54, 8), primaryMat);
       leftFoot.position.set(-42, 1, 0);
