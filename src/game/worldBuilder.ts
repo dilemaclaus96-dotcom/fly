@@ -1677,6 +1677,93 @@ function buildAaTurret(
   return { group: g, beaconMat };
 }
 
+/**
+ * Solar Canyon signature set dressing: a continuous river ribbon and two distant
+ * waterfall sheets. These are visual depth cues below the flight corridor; they
+ * do not add collision volumes or alter the race spline.
+ */
+function addSolarCanyonLandmarks(
+  spline: THREE.CatmullRomCurve3,
+  worldGroup: THREE.Group
+): void {
+  const segments = 72;
+  const halfWidth = 19;
+  const positions = new Float32Array((segments + 1) * 2 * 3);
+  const uvs = new Float32Array((segments + 1) * 2 * 2);
+  const indices: number[] = [];
+  const point = new THREE.Vector3();
+  const tangent = new THREE.Vector3();
+  const right = new THREE.Vector3();
+
+  for (let i = 0; i <= segments; i++) {
+    const t = 0.035 + (i / segments) * 0.93;
+    spline.getPointAt(t, point);
+    spline.getTangentAt(t, tangent).normalize();
+    right.crossVectors(tangent, WORLD_UP).normalize();
+    const riverY = 4.8 + Math.sin(t * Math.PI * 8) * 0.65;
+    for (let side = 0; side < 2; side++) {
+      const offset = side === 0 ? -halfWidth : halfWidth;
+      const idx = i * 2 + side;
+      positions[idx * 3] = point.x + right.x * offset;
+      positions[idx * 3 + 1] = riverY;
+      positions[idx * 3 + 2] = point.z + right.z * offset;
+      uvs[idx * 2] = side;
+      uvs[idx * 2 + 1] = i / segments * 12;
+    }
+  }
+  for (let i = 0; i < segments; i++) {
+    const a = i * 2;
+    indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  const riverGeo = new THREE.BufferGeometry();
+  riverGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  riverGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  riverGeo.setIndex(indices);
+  riverGeo.computeVertexNormals();
+  const riverMat = new THREE.MeshStandardMaterial({
+    color: 0x3aa9b8,
+    emissive: 0x075985,
+    emissiveIntensity: 0.18,
+    metalness: 0.24,
+    roughness: 0.3,
+    transparent: true,
+    opacity: 0.82,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const river = new THREE.Mesh(riverGeo, riverMat);
+  river.renderOrder = 1;
+  worldGroup.add(river);
+
+  const fallMat = new THREE.MeshBasicMaterial({
+    color: 0x8be4ed,
+    transparent: true,
+    opacity: 0.48,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  for (const fall of [
+    { t: 0.29, side: -1, x: -76, y: 58, z: 0 },
+    { t: 0.69, side: 1, x: 76, y: 66, z: 0 },
+  ]) {
+    const p = spline.getPointAt(fall.t);
+    const tan = spline.getTangentAt(fall.t).normalize();
+    const sideVec = new THREE.Vector3().crossVectors(tan, WORLD_UP).normalize();
+    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(22, fall.y), fallMat);
+    sheet.position.copy(p).addScaledVector(sideVec, fall.x);
+    sheet.position.y = fall.y * 0.5 + 7;
+    sheet.rotation.y = Math.atan2(tan.x, tan.z);
+    worldGroup.add(sheet);
+    const lip = new THREE.Mesh(
+      new THREE.BoxGeometry(25, 1.4, 3.2),
+      new THREE.MeshBasicMaterial({ color: 0xb9f5ff, transparent: true, opacity: 0.72 })
+    );
+    lip.position.copy(sheet.position);
+    lip.position.y += fall.y * 0.5;
+    worldGroup.add(lip);
+  }
+}
+
 export function buildRaceWorld(
   map: MapDef,
   textures: WorldTextures,
@@ -2128,6 +2215,7 @@ export function buildRaceWorld(
     });
     const terrainMesh = new THREE.Mesh(terrain.geometry, terrainMat);
     worldGroup.add(terrainMesh);
+    if (map.id === 'canyon') addSolarCanyonLandmarks(spline, worldGroup);
   }
 
   // Single crisp central runway strip for Map 2 (Military Airbase) + Cyber highway / Harbor canal strips
