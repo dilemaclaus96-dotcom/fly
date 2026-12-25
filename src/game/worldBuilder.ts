@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MapDef } from './airCatalog';
-import { buildSpaceEnvironment } from './spaceEnvironment';
+import { buildSpaceEnvironment, getSpaceWorldProfile } from './spaceEnvironment';
 import { computeMapMissilePickupCount } from './airEconomy';
 import {
   buildMapEncounterSpecs,
@@ -958,6 +958,88 @@ function buildNeonSquareFrame(
   return frame;
 }
 
+function buildOrbitalTunnel(
+  boreRadius: number,
+  tunnelLength: number,
+  hullMaterial: THREE.Material,
+  glowMaterial: THREE.Material,
+  trimMaterial: THREE.Material
+): THREE.Group {
+  const tunnel = new THREE.Group();
+  const outerRadius = boreRadius + 16;
+  const ringPositions = [-tunnelLength * 0.5, -tunnelLength * 0.17, tunnelLength * 0.17, tunnelLength * 0.5];
+
+  for (let i = 0; i < ringPositions.length; i++) {
+    const z = ringPositions[i];
+    const bulkhead = new THREE.Mesh(
+      new THREE.TorusGeometry(outerRadius, i === 0 || i === ringPositions.length - 1 ? 3.8 : 2.4, 12, 72),
+      hullMaterial
+    );
+    bulkhead.position.z = z;
+    tunnel.add(bulkhead);
+
+    const innerEmitter = new THREE.Mesh(
+      new THREE.TorusGeometry(boreRadius + 2.2, 0.7, 8, 72),
+      glowMaterial
+    );
+    innerEmitter.position.z = z;
+    tunnel.add(innerEmitter);
+
+    for (let panel = 0; panel < 8; panel++) {
+      const angle = (panel / 8) * Math.PI * 2;
+      const rib = new THREE.Mesh(
+        new THREE.BoxGeometry(7.5, 2.8, 5.2),
+        trimMaterial
+      );
+      rib.position.set(Math.cos(angle) * (boreRadius + 10), Math.sin(angle) * (boreRadius + 10), z);
+      rib.rotation.z = angle;
+      tunnel.add(rib);
+    }
+  }
+
+  for (const sign of [-1, 1]) {
+    const sideRail = new THREE.Mesh(
+      new THREE.BoxGeometry(4.5, 8.5, tunnelLength + 4),
+      trimMaterial
+    );
+    sideRail.position.set(sign * (boreRadius + 14), 0, 0);
+    tunnel.add(sideRail);
+
+    const upperShield = new THREE.Mesh(
+      new THREE.BoxGeometry(20, 4.5, tunnelLength + 4),
+      hullMaterial
+    );
+    upperShield.position.set(sign * (boreRadius + 5), boreRadius + 20, 0);
+    upperShield.rotation.z = sign * 0.08;
+    tunnel.add(upperShield);
+
+    const lowerShield = upperShield.clone();
+    lowerShield.position.y = -boreRadius - 20;
+    tunnel.add(lowerShield);
+
+    for (let light = 0; light < 7; light++) {
+      const lamp = new THREE.Mesh(
+        new THREE.BoxGeometry(1.2, 1.2, 2.2),
+        glowMaterial
+      );
+      lamp.position.set(sign * (boreRadius + 11), 0, -tunnelLength * 0.43 + light * (tunnelLength * 0.143));
+      tunnel.add(lamp);
+    }
+  }
+
+  const topRail = new THREE.Mesh(
+    new THREE.BoxGeometry(5, 4.5, tunnelLength + 4),
+    trimMaterial
+  );
+  topRail.position.y = boreRadius + 14;
+  tunnel.add(topRail);
+  const bottomRail = topRail.clone();
+  bottomRail.position.y = -boreRadius - 14;
+  tunnel.add(bottomRail);
+
+  return tunnel;
+}
+
 function buildBiomeObstacle(
   spec: ObstacleLogicSpec,
   spline: THREE.CatmullRomCurve3,
@@ -1032,33 +1114,22 @@ function buildBiomeObstacle(
   const theme = map.theme;
   const variant = spec.variant ?? 0;
 
-  const techSurfaceMat =
-    theme === 'desert' || theme === 'forest'
-      ? anodizedCobaltMat
-      : theme === 'canyon'
-      ? anodizedTealMat
-      : theme === 'city_sunset'
-      ? mats.pagodaWrapMat
-      : theme === 'volcano'
-      ? alertOrangeMat
-      : theme === 'stratosphere'
-      ? mats.orbitalHullMat
-      : theme === 'storm' || theme === 'abandoned_base'
-      ? mats.hydroSteelMat
-      : mats.futuristicMat;
-
-  const secondarySurfaceMat =
-    theme === 'canyon'
-      ? anodizedTealMat
-      : theme === 'desert' || theme === 'forest'
-      ? anodizedCobaltMat
-      : theme === 'volcano'
-      ? alertOrangeMat
-      : theme === 'stratosphere'
-      ? mats.orbitalHullMat
-      : variant % 2 === 1
-      ? mats.futuristicMat
-      : techSurfaceMat;
+  const spaceProfile = getSpaceWorldProfile(map.index);
+  const techSurfaceMat = new THREE.MeshStandardMaterial({
+    color: spaceProfile.primary,
+    metalness: 0.88,
+    roughness: 0.24,
+    emissive: spaceProfile.secondary,
+    emissiveIntensity: 0.13,
+  });
+  const secondarySurfaceMat = new THREE.MeshStandardMaterial({
+    color: spaceProfile.secondary,
+    metalness: 0.82,
+    roughness: 0.28,
+    emissive: spaceProfile.accent,
+    emissiveIntensity: 0.09,
+  });
+  const spaceGlowMat = new THREE.MeshBasicMaterial({ color: spaceProfile.accent });
 
   const addHoverPod = (parent: THREE.Object3D, x: number, y: number, z: number, colorHex: number, scale = 1) => {
     const pod = new THREE.Mesh(
@@ -1081,15 +1152,8 @@ function buildBiomeObstacle(
   if (spec.kind === 'blocked_climb_ridge') {
     // 1. Sculpted Air-Path Break / Ski-Jump Cliff Rampart (ZERO ugly cube!)
     const crestY = spec.gapRadius;
-    const wallMat =
-      theme === 'canyon' || theme === 'desert' || theme === 'forest'
-        ? mats.primaryMat
-        : theme === 'glacier'
-        ? mats.obsMat
-        : theme === 'volcano'
-        ? mats.volcanoCalderaMat
-        : techSurfaceMat;
-    const rimMat = theme === 'volcano' ? hazardMat : hazardYellowMat;
+    const wallMat = techSurfaceMat;
+    const rimMat = spaceGlowMat;
 
     // Sweeping sloped cliff jump profile extruded across track width!
     const rampShape = new THREE.Shape();
@@ -1172,15 +1236,8 @@ function buildBiomeObstacle(
     const blockerCenterX = blockerSign * 30 - tunnelX;
     const blockerTopY = 13.5;
 
-    const wallMat =
-      theme === 'canyon' || theme === 'desert' || theme === 'forest'
-        ? mats.primaryMat
-        : theme === 'glacier'
-        ? mats.obsMat
-        : theme === 'volcano'
-        ? mats.volcanoCalderaMat
-        : techSurfaceMat;
-    const caveGlowMat = theme === 'volcano' ? hazardMat : hazardYellowMat;
+    const wallMat = techSurfaceMat;
+    const caveGlowMat = spaceGlowMat;
 
     // Jagged sculpted mountain ridge blocking opposite main flank (no cube!)
     const flankShape = new THREE.Shape();
@@ -1203,14 +1260,13 @@ function buildBiomeObstacle(
     group.add(new THREE.Mesh(flankGeo, wallMat));
 
     // Real carved continuous mountain cave massif with entrance, interior glow, stalactites & bright exit!
-    const caveMassif = buildSculptedCaveMassif(
+    // The old carved mountain cave is replaced with a modular orbital pressure tunnel.
+    const caveMassif = buildOrbitalTunnel(
       boreR,
       36,
       wallMat,
-      cyanLaserMat,
       caveGlowMat,
-      spec.id * 1.9 + map.index,
-      theme !== 'city_night' && theme !== 'stratosphere'
+      secondarySurfaceMat
     );
     group.add(caveMassif);
 
@@ -1249,12 +1305,7 @@ function buildBiomeObstacle(
   } else if (spec.kind === 'roller_crest_hills') {
     // 3. Smooth Sculpted Roller-Coaster Wave Crest ("Горки") — ZERO boxy slabs!
     const spanW = spec.gapRadius * 2;
-    const hillMat =
-      theme === 'forest' || theme === 'canyon' || theme === 'desert'
-        ? mats.primaryMat
-        : theme === 'glacier'
-        ? mats.obsMat
-        : techSurfaceMat;
+    const hillMat = techSurfaceMat;
 
     const waveShape = new THREE.Shape();
     waveShape.moveTo(-26, -40);
@@ -1277,7 +1328,7 @@ function buildBiomeObstacle(
 
     const crestLine = new THREE.Mesh(
       new THREE.BoxGeometry(spanW * 0.94, 1.0, 2.2),
-      theme === 'glacier' ? emeraldLaserMat : hazardYellowMat
+      spaceGlowMat
     );
     crestLine.position.set(0, -0.05, 0);
     group.add(crestLine);
