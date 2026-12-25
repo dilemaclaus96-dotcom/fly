@@ -1077,10 +1077,16 @@ export function evaluateObstacleInteraction(
     const dy = playerOffY - dyn.offsetY;
     const deckHalfW = Math.max(14, obs.gapRadius);
     const girderHalfH = Math.max(2.3, obs.pillarRadius);
+    // Match the actual arched mesh: its upper deck face is at 0.85 * deckH,
+    // while the center of the underpass opening begins at -0.48 * deckH.
+    const deckTopY = girderHalfH * 1.7;
+    const deckBottomY = -girderHalfH * 0.48;
 
-    // Hit bridge girder deck OR outer steel support piers
-    const hitDeck = absX <= deckHalfW + 1.5 && Math.abs(dy) <= girderHalfH;
-    const hitPier = Math.abs(absX - deckHalfW) <= 2.4 && dy <= girderHalfH;
+    // Hit the full visible deck thickness, not just a symmetric box around its center.
+    const hitDeck =
+      absX <= deckHalfW + 1.5 && dy >= deckBottomY && dy <= deckTopY;
+    const hitPier =
+      Math.abs(absX - deckHalfW) <= 2.4 && dy >= -46 && dy <= deckTopY;
     if (hitDeck || hitPier) {
       return {
         outcome: 'hit',
@@ -1105,7 +1111,7 @@ export function evaluateObstacleInteraction(
     }
 
     // Close skim right above the bridge deck
-    if (absX <= deckHalfW && dy > girderHalfH && dy <= girderHalfH + 4.8) {
+    if (absX <= deckHalfW && dy > deckTopY && dy <= deckTopY + 4.8) {
       return {
         outcome: 'near_miss',
         pushX: 0,
