@@ -786,7 +786,7 @@ export class BabylonSpaceRuntime {
         .setRestitution(0.06),
       this.planeBody
     );
-    const startingSpeed = (this.planeDef.baseSpeedKmh / 3.6) * 0.78;
+    const startingSpeed = this.planeDef.baseSpeedKmh / 3.6;
     this.planeBody.setLinvel({ x: 0, y: 0, z: startingSpeed }, true);
 
     this.canvas.addEventListener('pointerdown', this.onPointerDown);

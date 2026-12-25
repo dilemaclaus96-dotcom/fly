@@ -83,7 +83,7 @@ test('Rapier WASM flight body accelerates without unstable velocity or transform
     body
   );
   assert.ok(body.mass() > 15.9 && body.mass() < 16.1, `Expected 16kg flight body, received ${body.mass()}`);
-  body.setLinvel({ x: 0, y: 0, z: 108 }, true);
+  body.setLinvel({ x: 0, y: 0, z: 432 / 3.6 }, true);
   let maxSpeed = 0;
   for (let frame = 0; frame < 600; frame++) {
     const velocity = body.linvel();
