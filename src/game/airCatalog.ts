@@ -953,7 +953,7 @@ export const MAPS: MapDef[] = [
     isFree: false,
     priceFlys: 0,
     chapter: 1,
-    difficultyTier: 6,
+    difficultyTier: 7,
     mission: {
       type: 'finish_top',
       target: 2,
