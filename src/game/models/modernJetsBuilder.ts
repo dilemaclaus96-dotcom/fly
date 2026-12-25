@@ -4,6 +4,7 @@ import { getPlaneById, PlaneId } from '../airCatalog';
 import { PLANE_CARD_ART } from '../airAssets';
 import {
   blendReferencePhotoDetail,
+  createAileronPivot,
   createAngledSupersonicIntake,
   createCanopyGlassMaterial,
   createJetExhaustNozzle,
@@ -430,6 +431,7 @@ function createSweptFinGeometry(
  */
 function buildSokolGoldRig(visibleMissiles: number, isSoftwareGl: boolean): AircraftRig {
   const root = new THREE.Group();
+  const ailerons: THREE.Object3D[] = [];
   const skins = getJetSkins('sokol_x_gold');
 
   const obsidianFacetMat = new THREE.MeshStandardMaterial({
@@ -584,6 +586,14 @@ function buildSokolGoldRig(visibleMissiles: number, isSoftwareGl: boolean): Airc
   const leftWing = new THREE.Mesh(leftWingGeo, obsidianWingMat);
   leftWing.position.set(0, -0.1, 0);
   root.add(rightWing, leftWing);
+
+  // Gold Falcon control surfaces follow the swept trailing edge.
+  for (const side of [-1, 1]) {
+    const pivot = createAileronPivot(1.02, 0.46, obsidianWingMat);
+    pivot.position.set(side * 4.08, 0.02, 2.24);
+    root.add(pivot);
+    ailerons.push(pivot);
+  }
 
   for (const side of [-1, 1]) {
     addGoldBar([side * 1.25, -0.08, -1.45], [side * 3.99, -0.08, 0.98], 0.028);
