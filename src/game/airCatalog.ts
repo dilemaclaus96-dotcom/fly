@@ -1221,7 +1221,7 @@ export const MAPS: MapDef[] = [
     difficultyLabel: 'Ветеран',
     regionTag: 'Орбитальное кольцо · Ремонтные доки',
     description: 'Гоночный маршрут внутри гигантского кольца-станции: вращающиеся спицы, ремонтные тоннели и внешний обход по бронекорпусу.',
-    theme: 'desert',
+    theme: 'city_night',
     isFree: false,
     priceFlys: 0,
     chapter: 2,
