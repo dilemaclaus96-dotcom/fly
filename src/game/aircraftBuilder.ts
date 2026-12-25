@@ -1092,11 +1092,5 @@ export function buildPlaneFromDef(
   _textures: AircraftTextures,
   isSoftwareGl: boolean
 ): AircraftRig {
-  if (def.id === 'strizh_1') {
-    return buildStrizhRig(isSoftwareGl);
-  }
-  if (def.id === 'korsar_2') {
-    return buildKorsarRig(isSoftwareGl);
-  }
   return buildModernJetRig(def.id, visibleMissiles, isSoftwareGl);
 }
