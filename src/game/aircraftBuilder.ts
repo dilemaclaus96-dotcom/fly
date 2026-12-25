@@ -3,6 +3,7 @@ import { PlaneDef, PlaneSilhouette } from './airCatalog';
 import { buildKorsarRig } from './models/korsarModel';
 import { buildModernJetRig } from './models/modernJetsBuilder';
 import { buildStrizhRig } from './models/strizhModel';
+import { createAileronPivot } from './models/aircraftGeoUtils';
 
 export interface AircraftRig {
   root: THREE.Group;
@@ -344,6 +345,7 @@ export function buildAircraftRig(
   isSoftwareGl: boolean
 ): AircraftRig {
   const root = new THREE.Group();
+  const ailerons: THREE.Object3D[] = [];
   const propellers: THREE.Object3D[] = [];
   const afterburners: THREE.Mesh[] = [];
   const muzzleFlashes: THREE.Mesh[] = [];
@@ -751,6 +753,26 @@ export function buildAircraftRig(
   leftWing.scale.x = -1;
   root.add(rightWing, leftWing);
 
+  // Rival aircraft use this shared silhouette builder. Give them the same
+  // articulated trailing-edge surfaces as the player's selected aircraft.
+  const aileronX = spanHalf * 0.72;
+  const rootTrailing = wingCoords[3][1];
+  const tipTrailing = wingCoords[2][1];
+  const rootLeadingX = wingCoords[0][0];
+  const tipTrailingX = wingCoords[2][0];
+  const spanT = THREE.MathUtils.clamp(
+    (aileronX - rootLeadingX) / Math.max(0.001, tipTrailingX - rootLeadingX),
+    0,
+    1
+  );
+  const aileronTrailingZ = rootTrailing + (tipTrailing - rootTrailing) * spanT;
+  for (const side of [-1, 1]) {
+    const pivot = createAileronPivot(0.96, 0.42, hullMat);
+    pivot.position.set(side * aileronX, 0.04, aileronTrailingZ - 0.42);
+    root.add(pivot);
+    ailerons.push(pivot);
+  }
+
   // Wingtip rails, winglets & squadron stripes
   const tipZ = cfg.silhouette === 'forward_swept' ? -1.15 : isProp ? -0.15 : 0.95;
   for (const side of [-1, 1]) {
@@ -1023,6 +1045,7 @@ export function buildAircraftRig(
     wingtipRight,
     strobeLightLeft,
     strobeLightRight,
+    ailerons,
   };
 }
 
