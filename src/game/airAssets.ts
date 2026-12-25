@@ -83,6 +83,16 @@ import {
   spaceCardNovaScar,
   spaceCardEclipseBazaar,
   spaceCardEventHorizon,
+  spaceCardQuantumReef,
+  spaceCardChronosArray,
+  spaceCardPhantomNebula,
+  spaceCardLeviathanGraveyard,
+  spaceCardSolarFurnace,
+  spaceCardFractureDimension,
+  spaceCardAncientArk,
+  spaceCardMagnetarPassage,
+  spaceCardSilentSingularity,
+  spaceCardGalacticCrown,
 } from './spaceMapCardArt';
 
 export const AIR_ASSETS = {
@@ -203,16 +213,16 @@ export const MAP_CARD_ART: Record<MapId, string> = {
   magma_ridge: spaceCardEclipseBazaar,
   solar_ring: spaceCardEventHorizon,
   // Chapter 3 (21..30)
-  obsidian_canyon: mapCardObsidianCanyon,
-  bunker_gauntlet: texMetalAirbase,
-  thunder_peaks: skyDramaticHd,
-  frostbite_chasm: texGlacierIce,
-  amber_metropolis: skySunsetOcean,
-  sirocco_sprint: skyCanyonPanorama,
-  midnight_overdrive: texCityFacade,
-  kraken_trench: texOceanWaves,
-  inferno_core: skyVolcanoAsh,
-  zenith_orbit: mapCardZenithOrbit,
+  obsidian_canyon: spaceCardQuantumReef,
+  bunker_gauntlet: spaceCardChronosArray,
+  thunder_peaks: spaceCardPhantomNebula,
+  frostbite_chasm: spaceCardLeviathanGraveyard,
+  amber_metropolis: spaceCardSolarFurnace,
+  sirocco_sprint: spaceCardFractureDimension,
+  midnight_overdrive: spaceCardAncientArk,
+  kraken_trench: spaceCardMagnetarPassage,
+  inferno_core: spaceCardSilentSingularity,
+  zenith_orbit: spaceCardGalacticCrown,
 };
 
 export function getMapCardArt(map: Pick<MapDef, 'id' | 'theme'>): string {
