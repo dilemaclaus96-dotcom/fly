@@ -284,9 +284,9 @@ export function getMapDifficultyProfile(mapIndex: number): MapDifficultyProfile 
 }
 
 /**
- * Scales responsiveness, lateral/vertical turn velocity, and snap damping:
- * Free starter planes (Tiers 1-2) handle steadily, while ad-unlocked & flagship jets (Tiers 3-10)
- * deliver razor-sharp, tireless maneuverability from start to finish.
+ * Scales aircraft response while preserving meaningful inertia:
+ * higher tiers remain more capable, but control authority and snap are restrained
+ * so precision flying takes commitment instead of instant direction changes.
  */
 export function computeFlightAgility(planeIndex: number, handling: number): FlightAgilitySpec {
   const clampedTier = Math.max(1, Math.min(10, planeIndex));
@@ -294,14 +294,14 @@ export function computeFlightAgility(planeIndex: number, handling: number): Flig
   const handNorm = Math.max(0, Math.min(1, (handling - 70) / 30));
   const paidBonus = clampedTier >= 3 ? 1 : 0;
 
-  const lateralSpeed = Number((64 + paidBonus * 18 + tierNorm * 46 + handNorm * 14).toFixed(2));
-  const verticalSpeed = Number((52 + paidBonus * 13 + tierNorm * 38 + handNorm * 12).toFixed(2));
-  const responseDamping = Number((12.0 + paidBonus * 3.4 + tierNorm * 7.5 + handNorm * 2.6).toFixed(2));
-  const mouseGain = Number((6.4 + paidBonus * 1.9 + tierNorm * 3.1 + handNorm * 1.0).toFixed(2));
-  const maxBankRad = Number((0.94 + tierNorm * 0.28).toFixed(2));
-  const maxPitchRad = Number((0.4 + tierNorm * 0.16).toFixed(2));
-  const barrelRollDurationSec = Number((0.38 - tierNorm * 0.12).toFixed(2));
-  const barrelEvadeBurst = Number((30 + paidBonus * 6 + tierNorm * 20).toFixed(1));
+  const lateralSpeed = Number(((64 + paidBonus * 18 + tierNorm * 46 + handNorm * 14) * 0.94).toFixed(2));
+  const verticalSpeed = Number(((52 + paidBonus * 13 + tierNorm * 38 + handNorm * 12) * 0.95).toFixed(2));
+  const responseDamping = Number(((12.0 + paidBonus * 3.4 + tierNorm * 7.5 + handNorm * 2.6) * 0.9).toFixed(2));
+  const mouseGain = Number(((6.4 + paidBonus * 1.9 + tierNorm * 3.1 + handNorm * 1.0) * 0.9).toFixed(2));
+  const maxBankRad = Number((0.91 + tierNorm * 0.25).toFixed(2));
+  const maxPitchRad = Number((0.38 + tierNorm * 0.14).toFixed(2));
+  const barrelRollDurationSec = Number((0.4 - tierNorm * 0.12).toFixed(2));
+  const barrelEvadeBurst = Number(((30 + paidBonus * 6 + tierNorm * 20) * 0.9).toFixed(1));
 
   return {
     lateralSpeed,
@@ -1601,7 +1601,7 @@ const DAMAGE_ZONES: readonly DamageFireZone[] = [
 /**
  * Pure deterministic hull damage smoke + intermittent randomized fire plan:
  * - As soon as armor reaches 0 (while alive), aircraft trails turbulent smoke.
- * - Strictly below 50% HP, aircraft intermittently catches variable multi-zone fire
+ * - Strictly below 20% HP, aircraft intermittently catches variable multi-zone fire
  *   driven by randomized burst seeds so flare-ups & zones shift naturally per wave/hit.
  */
 export function computeHullDamageFxPlan(
@@ -1627,7 +1627,7 @@ export function computeHullDamageFxPlan(
   const safeMaxHp = Math.max(1, maxHp);
   const hpFrac = Math.max(0, Math.min(1, hp / safeMaxHp));
   const armorBroken = armor <= 0;
-  const fireEligible = hp < safeMaxHp * 0.5;
+  const fireEligible = hp < safeMaxHp * 0.2;
 
   const smokeIntervalSec = armorBroken
     ? Math.max(0.045, 0.115 - (1 - hpFrac) * 0.065)
@@ -1646,8 +1646,8 @@ export function computeHullDamageFxPlan(
     };
   }
 
-  // Damage severity grows smoothly from 0 (at 49% HP) to 1 (near 0% HP)
-  const severity = Math.max(0.08, Math.min(1, (0.5 - hpFrac) / 0.45));
+  // Damage severity grows smoothly from 0 (just below 20% HP) to 1 (near 0% HP)
+  const severity = Math.max(0.08, Math.min(1, (0.2 - hpFrac) / 0.2));
   const periodSec = 0.85 + ((fireSeed * 0.6180339) % 1) * 1.15;
   const waveIdx = Math.floor((elapsedSec + fireSeed * 0.37) / periodSec);
   const phaseFrac = ((elapsedSec + fireSeed * 0.37) / periodSec) - waveIdx;
