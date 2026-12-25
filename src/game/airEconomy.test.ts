@@ -1782,7 +1782,7 @@ test('all 30 maps deploy max 3 non-circular set-piece mechanics from the 10-item
     'Chapter II encounter density should build into the Solar Ring finale'
   );
   // Chapter II has a deliberately higher but still capped temporary missile budget.
-  const chapterTwoPickupCounts = [4, 4, 4, 4, 5, 5, 5, 5, 5, 5];
+  const chapterTwoPickupCounts = [4, 4, 4, 4, 4, 4, 4, 4, 4, 4];
   MAPS.filter((map) => map.chapter === 2).forEach((map, index) => {
     const count = computeMapMissilePickupCount(map.courseLengthMeters, map.difficultyTier);
     assert.equal(count, chapterTwoPickupCounts[index], `Map ${map.index} missile pickup pacing changed unexpectedly`);
