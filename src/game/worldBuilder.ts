@@ -2036,16 +2036,16 @@ const MAP_SIGNATURES: Partial<Record<MapDef['id'], MapSignatureSpec>> = {
   maelstrom_dive: { kind: 'vent', t: 0.62, side: -1, elevation: 250, scale: 1.2, primary: 0x334155, accent: 0x67e8f9 },
   magma_ridge: { kind: 'pagoda', t: 0.4, side: 1, elevation: 210, scale: 1.3, primary: 0x292524, accent: 0xf97316 },
   solar_ring: { kind: 'orbital', t: 0.72, side: -1, elevation: 260, scale: 1.2, primary: 0x334155, accent: 0xfde047 },
-  obsidian_canyon: { kind: 'crystal', t: 0.6, side: 1, elevation: 250, scale: 1.4, primary: 0x426c80, accent: 0x6cf3ff }
-  bunker_gauntlet: { kind: 'pagoda', t: 0.34, side: -1, elevation: 250, scale: 1.35, primary: 0x3e4b79, accent: 0xffd36f }
-  thunder_peaks: { kind: 'spire', t: 0.68, side: 1, elevation: 285, scale: 1.45, primary: 0x51417d, accent: 0x9b8cff }
-  frostbite_chasm: { kind: 'airship', t: 0.4, side: -1, elevation: 270, scale: 1.5, primary: 0x3b7183, accent: 0x75f1ff }
-  amber_metropolis: { kind: 'skyline', t: 0.72, side: 1, elevation: 255, scale: 1.45, primary: 0x68434b, accent: 0xffd16c }
-  sirocco_sprint: { kind: 'arch', t: 0.42, side: -1, elevation: 250, scale: 1.5, primary: 0x49446d, accent: 0x7beeff }
-  midnight_overdrive: { kind: 'fortress', t: 0.68, side: 1, elevation: 270, scale: 1.45, primary: 0x29354f, accent: 0x8feaff }
-  kraken_trench: { kind: 'vent', t: 0.4, side: -1, elevation: 285, scale: 1.45, primary: 0x23475b, accent: 0x52e7ff }
-  inferno_core: { kind: 'obelisk', t: 0.64, side: 1, elevation: 255, scale: 1.6, primary: 0x211c33, accent: 0xb7a3ff }
-  zenith_orbit: { kind: 'orbital', t: 0.52, side: -1, elevation: 305, scale: 1.55, primary: 0x405b86, accent: 0xffdf82 }
+  obsidian_canyon: { kind: 'crystal', t: 0.6, side: 1, elevation: 250, scale: 1.4, primary: 0x426c80, accent: 0x6cf3ff },
+  bunker_gauntlet: { kind: 'pagoda', t: 0.34, side: -1, elevation: 250, scale: 1.35, primary: 0x3e4b79, accent: 0xffd36f },
+  thunder_peaks: { kind: 'spire', t: 0.68, side: 1, elevation: 285, scale: 1.45, primary: 0x51417d, accent: 0x9b8cff },
+  frostbite_chasm: { kind: 'airship', t: 0.4, side: -1, elevation: 270, scale: 1.5, primary: 0x3b7183, accent: 0x75f1ff },
+  amber_metropolis: { kind: 'skyline', t: 0.72, side: 1, elevation: 255, scale: 1.45, primary: 0x68434b, accent: 0xffd16c },
+  sirocco_sprint: { kind: 'arch', t: 0.42, side: -1, elevation: 250, scale: 1.5, primary: 0x49446d, accent: 0x7beeff },
+  midnight_overdrive: { kind: 'fortress', t: 0.68, side: 1, elevation: 270, scale: 1.45, primary: 0x29354f, accent: 0x8feaff },
+  kraken_trench: { kind: 'vent', t: 0.4, side: -1, elevation: 285, scale: 1.45, primary: 0x23475b, accent: 0x52e7ff },
+  inferno_core: { kind: 'obelisk', t: 0.64, side: 1, elevation: 255, scale: 1.6, primary: 0x211c33, accent: 0xb7a3ff },
+  zenith_orbit: { kind: 'orbital', t: 0.52, side: -1, elevation: 305, scale: 1.55, primary: 0x405b86, accent: 0xffdf82 },
 };
 
 function createChamferedLandmarkBox(width: number, height: number, depth: number): THREE.ExtrudeGeometry {
