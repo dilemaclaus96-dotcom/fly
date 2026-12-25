@@ -993,7 +993,27 @@ export function buildModernJetRig(
       shockCone.rotation.x = -Math.PI / 2;
       shockCone.position.set(side * 0.64, -0.04, -1.22);
       root.add(shockCone);
-    } else if (isStealth) {
+    } else if (isKorsar) {
+    // CR-02 twin intake cheeks and armored side ducts for the wide twin-engine raider.
+    const corsairIntake = createAngledSupersonicIntake({
+      innerX: 0.64, width: 0.72, halfHeight: 0.3, centerY: -0.02,
+      frontZ: -1.62, rearZ: 2.55, bottomRakeZ: 0.48, outerSweepZ: 0.3,
+      topCantX: 0.1, botCantX: 0.14,
+    });
+    const mirrored = {
+      shellGeo: mirrorGeometryX(corsairIntake.shellGeo),
+      throatGeo: mirrorGeometryX(corsairIntake.throatGeo),
+      rampGeo: mirrorGeometryX(corsairIntake.rampGeo),
+    };
+    root.add(
+      new THREE.Mesh(corsairIntake.shellGeo, intakeMat),
+      new THREE.Mesh(corsairIntake.throatGeo, darkMetalMat),
+      new THREE.Mesh(corsairIntake.rampGeo, titaniumMat),
+      new THREE.Mesh(mirrored.shellGeo, intakeMat),
+      new THREE.Mesh(mirrored.throatGeo, darkMetalMat),
+      new THREE.Mesh(mirrored.rampGeo, titaniumMat)
+    );
+  } else if (isStealth) {
       // Swept angled trapezoidal caret stealth intakes (#7 F-22X Phantom & #9 YF-23X Striker — flush, crisp angle, zero crooked boxes!)
       if (side === 1) {
         const stealthR = createAngledSupersonicIntake({
@@ -1223,26 +1243,6 @@ export function buildModernJetRig(
       knifeTip: true,
       spanStations: 18,
     });
-  } else if (isKorsar) {
-    // CR-02 twin intake cheeks and armored side ducts for the wide twin-engine raider.
-    const corsairIntake = createAngledSupersonicIntake({
-      innerX: 0.64, width: 0.72, halfHeight: 0.3, centerY: -0.02,
-      frontZ: -1.62, rearZ: 2.55, bottomRakeZ: 0.48, outerSweepZ: 0.3,
-      topCantX: 0.1, botCantX: 0.14,
-    });
-    const mirrored = {
-      shellGeo: mirrorGeometryX(corsairIntake.shellGeo),
-      throatGeo: mirrorGeometryX(corsairIntake.throatGeo),
-      rampGeo: mirrorGeometryX(corsairIntake.rampGeo),
-    };
-    root.add(
-      new THREE.Mesh(corsairIntake.shellGeo, intakeMat),
-      new THREE.Mesh(corsairIntake.throatGeo, darkMetalMat),
-      new THREE.Mesh(corsairIntake.rampGeo, titaniumMat),
-      new THREE.Mesh(mirrored.shellGeo, intakeMat),
-      new THREE.Mesh(mirrored.throatGeo, darkMetalMat),
-      new THREE.Mesh(mirrored.rampGeo, titaniumMat)
-    );
   } else if (isStealth) {
     // #7 F-22X & #9 YF-23X Stealth Diamond / Wide Trapezoid Wings with Knife Tips!
     spanHalf = id === 'thunder_s' ? 4.95 : 4.72;
