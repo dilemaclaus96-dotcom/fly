@@ -3302,7 +3302,7 @@ export function buildRaceWorld(
     obstacles.push(obsNode);
   }
 
-  // 5b. HOVERING SKY-DEFENSE TURRET PLATFORMS (Maps 2..10)
+  // 5b. HOVERING SKY-DEFENSE TURRET PLATFORMS (difficulty-profile controlled)
   const turrets: TurretNode[] = [];
   for (let ti = 0; ti < profile.turretCount; ti++) {
     const t = 0.095 + (ti / Math.max(1, profile.turretCount)) * 0.84;
