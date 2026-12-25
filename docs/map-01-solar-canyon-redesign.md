@@ -56,3 +56,31 @@ A cinematic desert canyon with a clear sense of scale and layered depth:
 ## Reference image
 
 The generated concept image for this map is maintained as a separate visual reference in the design conversation. It is not yet committed as a repository asset.
+
+## Prototype implementation status
+
+### Implemented in the prototype branch
+
+- The canyon already uses a continuous generated 3D terrain mesh following the course spline; this remains the physical landscape rather than a background image.
+- Added a spline-following river surface and two waterfall landmarks below the flight corridor. They are visual scenery only and do not create new collision volumes.
+- Reworked the first map encounter mix to exactly **9 set pieces**, matching the tier-1 difficulty profile: 3 ridge climbs, 3 bridge underpasses and 3 optional side-cave shortcuts.
+- All three encounter types are static on this beginner map. The player gets readable, repeatable approach patterns rather than moving hazards.
+- Side-cave shortcuts contain a missile reward visual; the main course remains finishable without entering a cave or firing a missile.
+- Existing course length (6,800 m), 20 coin gates, 8-coin mission, 2 track missile pickups and podium rewards are unchanged.
+
+### Balance intent
+
+| Element | Prototype target | Reason |
+|---|---:|---|
+| Set pieces | 9 | Matches tier-1 obstacle profile |
+| Ridge climbs | 3 | Introduces vertical control with recovery space |
+| Bridge underpasses | 3 | Teaches low-line precision |
+| Optional cave routes | 3 | Risk/reward choice; never mandatory |
+| Moving obstacles | 0 | Predictable first-map learning curve |
+| Coin gates | 20 | Existing mission asks for 8 (40%) |
+| Track missile pickups | 2 | Beginner allocation; not required for completion |
+| Course length | 6,800 m | Preserves current race pacing target |
+
+### Validation still required
+
+The GitHub connector can commit and compare source files, but no repository build/test runner is configured in the accessible workflow directory. Run `bun run lint` and `bun run build` in the project environment, then test collision clearances, waterfall placement and low-end GPU frame rate in-browser before merging. The numbers above are design targets, not a claim that runtime balance has already been measured.
