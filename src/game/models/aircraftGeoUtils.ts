@@ -1166,6 +1166,47 @@ export function createJetExhaustNozzle(
   return { group: g, flame };
 }
 
+/**
+ * Compact hinged trailing-edge control surface shared by prop and jet aircraft.
+ * The pivot sits on the leading hinge line; local +Z points toward the trailing edge.
+ */
+export function createAileronPivot(
+  width: number,
+  chord: number,
+  surfaceMaterial: THREE.Material
+): THREE.Group {
+  const pivot = new THREE.Group();
+  const shape = new THREE.Shape();
+  shape.moveTo(-width * 0.5, 0);
+  shape.lineTo(width * 0.5, 0);
+  shape.lineTo(width * 0.41, chord);
+  shape.lineTo(-width * 0.41, chord);
+  shape.closePath();
+
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.04,
+    bevelEnabled: true,
+    bevelThickness: 0.01,
+    bevelSize: 0.012,
+    bevelSegments: 2,
+  });
+  geometry.rotateX(Math.PI / 2);
+  pivot.add(new THREE.Mesh(geometry, surfaceMaterial));
+
+  const hingeMaterial = new THREE.MeshStandardMaterial({
+    color: 0x202832,
+    metalness: 0.72,
+    roughness: 0.42,
+  });
+  const hingeLine = new THREE.Mesh(
+    new THREE.BoxGeometry(width * 0.94, 0.018, 0.026),
+    hingeMaterial
+  );
+  hingeLine.position.set(0, 0.018, 0.028);
+  pivot.add(hingeLine);
+  return pivot;
+}
+
 export interface SculptedPilotOptions {
   style: 'vintage' | 'vintage_bearded' | 'modern_mask';
   scale?: number;
