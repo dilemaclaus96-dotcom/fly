@@ -86,7 +86,7 @@ const EN_MAPS: Record<
     name: 'Pelagic Europa',
     difficultyLabel: 'Tough',
     regionTag: 'Europa · Sub-ice ocean',
-    description: 'Race beneath an ocean moon's ice crust through transparent ice arches, luminous sea life, and hydrothermal currents.',
+    description: 'Race beneath a frozen ocean crust through transparent ice arches, luminous sea life, and hydrothermal currents.',
     durationLabel: '~57 sec',
   },
   volcano: {
