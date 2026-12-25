@@ -1039,6 +1039,50 @@ export function createJetExhaustNozzle(
     g.add(petals);
   }
 
+  // Individually segmented convergent nozzle petals. A single indexed mesh keeps
+  // the mechanical iris detail readable without multiplying draw calls per petal.
+  const petalPositions: number[] = [];
+  const petalSegments = 12;
+  const petalHalfAngle = (Math.PI * 2 / petalSegments) * 0.37;
+  const petalZ0 = 0.22;
+  const petalZ1 = 0.66;
+  const petalR0 = radius * 0.88;
+  const petalR1 = radius * 1.025;
+  for (let i = 0; i < petalSegments; i++) {
+    const center = (i / petalSegments) * Math.PI * 2;
+    const a0 = center - petalHalfAngle;
+    const a1 = center + petalHalfAngle;
+    const outerR0 = petalR0 + radius * 0.055;
+    const outerR1 = petalR1 + radius * 0.055;
+    const v0 = [Math.cos(a0) * outerR0, Math.sin(a0) * outerR0, petalZ0];
+    const v1 = [Math.cos(a1) * outerR0, Math.sin(a1) * outerR0, petalZ0];
+    const v2 = [Math.cos(a1) * outerR1, Math.sin(a1) * outerR1, petalZ1];
+    const v3 = [Math.cos(a0) * outerR1, Math.sin(a0) * outerR1, petalZ1];
+    petalPositions.push(...v0, ...v1, ...v2, ...v0, ...v2, ...v3);
+  }
+  const petalGeo = new THREE.BufferGeometry();
+  petalGeo.setAttribute('position', new THREE.Float32BufferAttribute(petalPositions, 3));
+  petalGeo.computeVertexNormals();
+  const petalMat = new THREE.MeshStandardMaterial({
+    color: 0x89939f,
+    metalness: 0.88,
+    roughness: 0.3,
+    side: THREE.DoubleSide,
+    flatShading: true,
+  });
+  const petalSleeve = new THREE.Mesh(petalGeo, petalMat);
+  if (flatStealth) petalSleeve.scale.set(1.42, 0.62, 1.0);
+  g.add(petalSleeve);
+
+  // Retaining band at the nozzle exit gives the petals a crisp machined edge.
+  const petalRetainer = new THREE.Mesh(
+    new THREE.TorusGeometry(radius * 1.015, radius * 0.045, 6, 24),
+    titaniumMat
+  );
+  if (flatStealth) petalRetainer.scale.set(1.42, 0.62, 1.0);
+  petalRetainer.position.z = petalZ1;
+  g.add(petalRetainer);
+
   const flameMat = new THREE.MeshBasicMaterial({
     color: flameColorHex,
     transparent: true,
