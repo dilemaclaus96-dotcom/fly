@@ -1441,12 +1441,12 @@ function buildBiomeObstacle(
     normalizeExtrudeUvs(bridgeGeo, 105);
     group.add(new THREE.Mesh(bridgeGeo, deckMat));
 
-    // Glowing amber arch trim inviting pilot underneath
+    // Amber crest trim sits on top of the deck; it never crosses the fly-through opening.
     const trimBar = new THREE.Mesh(
-      new THREE.BoxGeometry(deckHalfW * 1.4, 0.9, 17.8),
+      new THREE.BoxGeometry(deckHalfW * 2 + 26, 0.9, 17.8),
       hazardYellowMat
     );
-    trimBar.position.set(0, -deckH * 0.45, 0);
+    trimBar.position.set(0, deckH * 0.85 + 0.65, 0);
     group.add(trimBar);
 
     // Smooth translucent DOWN arrows beckoning pilot under the arch!
