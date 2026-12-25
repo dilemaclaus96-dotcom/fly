@@ -170,7 +170,7 @@ const EN_MAPS: Record<
     name: 'Solar Ring',
     difficultyLabel: 'Elite+',
     regionTag: 'Orbit · Chapter II Finale',
-    description: 'Final orbital sprint through precision solar slots, banked speed walls, and contracting station shutters.',
+    description: 'Race around the gleaming solar station between golden satellite arrays.',
     durationLabel: '~62 sec',
   },
   obsidian_canyon: {

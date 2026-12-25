@@ -3,7 +3,6 @@ import type { AircraftRig } from '../aircraftBuilder';
 import { PLANE_CARD_ART } from '../airAssets';
 import {
   blendReferencePhotoDetail,
-  createAileronPivot,
   createCanopyGlassMaterial,
   createSculptedPilot,
   createSculptedPropBladeGeometry,
@@ -425,13 +424,6 @@ export function buildStrizhRig(isSoftwareGl: boolean): AircraftRig {
   leftWing.position.set(0, -0.44, 0);
   root.add(rightWing, leftWing);
 
-  const ailerons = [-1, 1].map((side) => {
-    const pivot = createAileronPivot(0.96, 0.42, wingMat);
-    pivot.position.set(side * 3.62, -0.15, -0.50);
-    root.add(pivot);
-    return pivot;
-  });
-
   // Wing-root oil-cooler intake mouths (exact detail from 1_9f18f1c1.png!)
   for (const side of [-1, 1]) {
     const scoop = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.45), crimsonSolidMat);
@@ -633,6 +625,5 @@ export function buildStrizhRig(isSoftwareGl: boolean): AircraftRig {
     wingtipRight,
     strobeLightLeft,
     strobeLightRight,
-    ailerons,
   };
 }

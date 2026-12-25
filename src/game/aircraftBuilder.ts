@@ -3,7 +3,6 @@ import { PlaneDef, PlaneSilhouette } from './airCatalog';
 import { buildKorsarRig } from './models/korsarModel';
 import { buildModernJetRig } from './models/modernJetsBuilder';
 import { buildStrizhRig } from './models/strizhModel';
-import { createAileronPivot } from './models/aircraftGeoUtils';
 
 export interface AircraftRig {
   root: THREE.Group;
@@ -20,8 +19,6 @@ export interface AircraftRig {
   wingtipRight: THREE.Object3D;
   strobeLightLeft: THREE.Mesh;
   strobeLightRight: THREE.Mesh;
-  /** Hinged trailing-edge surfaces, animated with aircraft roll input. */
-  ailerons?: THREE.Object3D[];
 }
 
 export interface AircraftTextures {
@@ -319,43 +316,6 @@ function createExhaustNozzle(
   petals.position.z = 0.48;
   g.add(petals);
 
-  // Segmented nozzle petals are merged into one mesh to preserve rival draw-call budget.
-  const petalPositions: number[] = [];
-  const segments = 12;
-  const halfAngle = (Math.PI * 2 / segments) * 0.37;
-  for (let i = 0; i < segments; i++) {
-    const center = (i / segments) * Math.PI * 2;
-    const a0 = center - halfAngle;
-    const a1 = center + halfAngle;
-    const r0 = radius * 0.93;
-    const r1 = radius * 1.075;
-    const p0 = [Math.cos(a0) * r0, Math.sin(a0) * r0, 0.22];
-    const p1 = [Math.cos(a1) * r0, Math.sin(a1) * r0, 0.22];
-    const p2 = [Math.cos(a1) * r1, Math.sin(a1) * r1, 0.66];
-    const p3 = [Math.cos(a0) * r1, Math.sin(a0) * r1, 0.66];
-    petalPositions.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3);
-  }
-  const petalGeo = new THREE.BufferGeometry();
-  petalGeo.setAttribute('position', new THREE.Float32BufferAttribute(petalPositions, 3));
-  petalGeo.computeVertexNormals();
-  const petalSleeve = new THREE.Mesh(
-    petalGeo,
-    new THREE.MeshStandardMaterial({
-      color: 0x89939f,
-      metalness: 0.88,
-      roughness: 0.3,
-      side: THREE.DoubleSide,
-      flatShading: true,
-    })
-  );
-  g.add(petalSleeve);
-  const petalRetainer = new THREE.Mesh(
-    new THREE.TorusGeometry(radius * 1.06, radius * 0.045, 6, 24),
-    titaniumMat
-  );
-  petalRetainer.position.z = 0.66;
-  g.add(petalRetainer);
-
   const glowRing = new THREE.Mesh(
     new THREE.TorusGeometry(radius * 0.72, radius * 0.11, 10, 22),
     new THREE.MeshBasicMaterial({ color: flameColorHex })
@@ -382,7 +342,6 @@ export function buildAircraftRig(
   isSoftwareGl: boolean
 ): AircraftRig {
   const root = new THREE.Group();
-  const ailerons: THREE.Object3D[] = [];
   const propellers: THREE.Object3D[] = [];
   const afterburners: THREE.Mesh[] = [];
   const muzzleFlashes: THREE.Mesh[] = [];
@@ -790,26 +749,6 @@ export function buildAircraftRig(
   leftWing.scale.x = -1;
   root.add(rightWing, leftWing);
 
-  // Rival aircraft use this shared silhouette builder. Give them the same
-  // articulated trailing-edge surfaces as the player's selected aircraft.
-  const aileronX = spanHalf * 0.72;
-  const rootTrailing = wingCoords[3][1];
-  const tipTrailing = wingCoords[2][1];
-  const rootLeadingX = wingCoords[0][0];
-  const tipTrailingX = wingCoords[2][0];
-  const spanT = THREE.MathUtils.clamp(
-    (aileronX - rootLeadingX) / Math.max(0.001, tipTrailingX - rootLeadingX),
-    0,
-    1
-  );
-  const aileronTrailingZ = rootTrailing + (tipTrailing - rootTrailing) * spanT;
-  for (const side of [-1, 1]) {
-    const pivot = createAileronPivot(0.96, 0.42, hullMat);
-    pivot.position.set(side * aileronX, 0.04, aileronTrailingZ - 0.42);
-    root.add(pivot);
-    ailerons.push(pivot);
-  }
-
   // Wingtip rails, winglets & squadron stripes
   const tipZ = cfg.silhouette === 'forward_swept' ? -1.15 : isProp ? -0.15 : 0.95;
   for (const side of [-1, 1]) {
@@ -1082,7 +1021,6 @@ export function buildAircraftRig(
     wingtipRight,
     strobeLightLeft,
     strobeLightRight,
-    ailerons,
   };
 }
 
