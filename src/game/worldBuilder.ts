@@ -1936,7 +1936,7 @@ export function addAlpinePassLandmarks(
     worldGroup.add(cable);
   };
 
-  for (const [index, base, top] of [[0, leftBase, leftTop], [1, rightBase, rightTop]] as const) {
+  for (const [index, base] of [[0, leftBase], [1, rightBase]] as const) {
     const pylon = new THREE.Group();
     pylon.name = `alpine-cable-pylon-${index + 1}`;
     pylon.position.copy(base);
@@ -1958,7 +1958,6 @@ export function addAlpinePassLandmarks(
       pylon.add(wheel);
     }
     worldGroup.add(pylon);
-    addCable(top, top.clone().add(new THREE.Vector3(0, 0, -1)), 0.01);
   }
 
   addCable(leftTop, rightTop, 0.72);
