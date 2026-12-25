@@ -65,7 +65,7 @@ The generated concept image for this map is maintained as a separate visual refe
 - Added a spline-following river surface and two waterfall landmarks below the flight corridor. They are visual scenery only and do not create new collision volumes.
 - Reworked the first map encounter mix to exactly **9 set pieces**, matching the tier-1 difficulty profile: 3 ridge climbs, 3 bridge underpasses and 3 optional side-cave shortcuts.
 - All three encounter types are static on this beginner map. The player gets readable, repeatable approach patterns rather than moving hazards.
-- The three canyon bridges are lowered close to the flight line; the normal center-height approach now contacts the deck envelope, while a controlled downward move clears the arch and earns the underpass reward.
+- The three canyon bridges are lowered close to the flight line and progressively deepen; the normal center-height approach contacts the deck envelope, while each controlled downward move clears the arch and earns the underpass reward.
 - Side-cave shortcuts contain a missile reward visual; the main course remains finishable without entering a cave or firing a missile.
 - The side-cave ridge now sits on the outer flank, leaving the center flight lane open; its visual crest is aligned to the collision height so the high-clearance route matches what the player sees.
 - Existing course length (6,800 m), 20 coin gates, 8-coin mission, 2 track missile pickups and podium rewards are unchanged.
@@ -85,4 +85,4 @@ The generated concept image for this map is maintained as a separate visual refe
 
 ### Validation still required
 
-Added `.github/workflows/quality.yml` to run `bun install --frozen-lockfile`, `bun run lint` and `bun run build` on pushes to `main` / `redesign/**` and pull requests to `main`. GitHub Actions completed the push run successfully on commit `ba531ea9844b480e1783fa6763aa3f750f82db22`: locked dependency install, TypeScript check and production build all passed. Runtime collision clearances, waterfall placement and low-end GPU frame rate still need in-browser validation. The numbers above are design targets, not a claim that runtime balance has already been measured.
+Added `.github/workflows/quality.yml` to run `bun install --frozen-lockfile`, `bun run lint` and `bun run build` on pushes to `main` / `redesign/**` and pull requests to `main`. GitHub Actions completed the pull-request check successfully on commit `e262b7faff69c2c4d239014658c220d944323c9c`: locked dependency installation, TypeScript check and production build all passed. Runtime collision clearances, waterfall placement and low-end GPU frame rate still need in-browser validation. The numbers above are design targets, not a claim that runtime balance has already been measured.
