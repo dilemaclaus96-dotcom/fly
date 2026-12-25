@@ -85,4 +85,4 @@ The generated concept image for this map is maintained as a separate visual refe
 
 ### Validation still required
 
-The GitHub connector can commit and compare source files, but no repository build/test runner is configured in the accessible workflow directory. Run `bun run lint` and `bun run build` in the project environment, then test collision clearances, waterfall placement and low-end GPU frame rate in-browser before merging. The numbers above are design targets, not a claim that runtime balance has already been measured.
+Added `.github/workflows/quality.yml` to run `bun install --frozen-lockfile`, `bun run lint` and `bun run build` on pushes to `main` / `redesign/**` and pull requests to `main`. No workflow run has been returned yet, so these checks are not claimed as passed. After CI runs, test collision clearances, waterfall placement and low-end GPU frame rate in-browser before merging. The numbers above are design targets, not a claim that runtime balance has already been measured.
