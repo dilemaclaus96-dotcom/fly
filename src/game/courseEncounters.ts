@@ -428,7 +428,7 @@ export function buildMapEncounterSpecs(
       // Other maps retain their established elevated bridge heights.
       const deckY =
         map.id === 'canyon'
-          ? Number((1.7 + waveFrac * 0.8).toFixed(2))
+          ? Number((1.4 + waveFrac * 0.5).toFixed(2))
           : map.theme === 'storm'
           ? 8.0
           : 7.5;
