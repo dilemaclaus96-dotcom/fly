@@ -636,68 +636,181 @@ function createStarfield(scene, seed) {
 }
 
 function createPlanet(scene, mapDef) {
-  const radius = 76 + (mapDef.index % 5) * 14;
-  const planet = MeshBuilder.CreateSphere('map-' + mapDef.id + '-primary-planet', {
-    diameter: radius * 2, segments: 72,
-  }, scene);
-  planet.position.set(116 + (mapDef.index % 3) * 32, 90 + (mapDef.index % 4) * 18, 445 + (mapDef.index % 4) * 38);
+  const index = mapDef.index;
+  const radius = index === 12 ? 124 : 68 + (index % 6) * 13;
+  const position = new Vector3(116 + (index % 3) * 32, 90 + (index % 4) * 18, 445 + (index % 4) * 38);
 
+  if (index === 20 || index === 29) {
+    const core = MeshBuilder.CreateSphere('map-' + mapDef.id + '-black-hole-core', { diameter: radius * 1.4, segments: 80 }, scene);
+    core.position.copyFrom(position);
+    core.material = pbr(scene, 'map-' + mapDef.id + '-singularity-black-glass', '#02030a', 0.98, 0.03);
+    core.material.emissiveColor = Color3.Black();
+    core.isPickable = false;
+    const disk = MeshBuilder.CreateTorus('map-' + mapDef.id + '-accretion-disk', {
+      diameter: radius * 2.9, thickness: radius * 0.1, tessellation: 160,
+    }, scene);
+    disk.position.copyFrom(position);
+    disk.rotation.set(0.28, 0.08, -0.2);
+    disk.material = pbr(scene, 'map-' + mapDef.id + '-photon-disk', index === 20 ? mapDef.palette.ringAccent : 0xff6a38, 0.32, 0.18, index === 20 ? mapDef.palette.ringAccent : 0xff5b28);
+    disk.isPickable = false;
+    const photon = MeshBuilder.CreateTorus('map-' + mapDef.id + '-photon-ring', {
+      diameter: radius * 1.95, thickness: radius * 0.025, tessellation: 160,
+    }, scene);
+    photon.position.copyFrom(position);
+    photon.rotation.set(1.35, 0.18, 0.14);
+    photon.material = pbr(scene, 'map-' + mapDef.id + '-photon-rim', mapDef.palette.ringColor, 0.22, 0.14, mapDef.palette.ringColor);
+    photon.isPickable = false;
+    return;
+  }
+
+  if (index === 25) {
+    const star = MeshBuilder.CreateSphere('map-' + mapDef.id + '-nearby-star', { diameter: radius * 2, segments: 96 }, scene);
+    star.position.copyFrom(position);
+    star.material = pbr(scene, 'map-' + mapDef.id + '-stellar-photosphere', '#ffb34e', 0.06, 0.3, '#ff8b32');
+    star.isPickable = false;
+    for (let i = 0; i < 3; i++) {
+      const corona = MeshBuilder.CreateTorus('map-' + mapDef.id + '-corona-ring-' + i, {
+        diameter: radius * (2.18 + i * 0.23), thickness: 1.6 + i * 0.5, tessellation: 128,
+      }, scene);
+      corona.position.copyFrom(position);
+      corona.rotation.set(0.35 + i * 0.28, 0.15 + i * 0.17, -0.28);
+      corona.material = pbr(scene, 'map-' + mapDef.id + '-corona-material-' + i,
+        i === 1 ? mapDef.palette.ringAccent : mapDef.palette.ringColor, 0.12, 0.18,
+        i === 1 ? mapDef.palette.ringAccent : mapDef.palette.ringColor);
+      corona.isPickable = false;
+    }
+    return;
+  }
+
+  if (index === 23) {
+    const nebulaColors = [mapDef.palette.ringColor, mapDef.palette.ringAccent, mapDef.palette.skyTint];
+    for (let i = 0; i < 4; i++) {
+      const cloud = MeshBuilder.CreateSphere('map-' + mapDef.id + '-nebula-cloud-' + i, { diameter: 1, segments: 24 }, scene);
+      cloud.position.set(position.x + (i - 1.5) * 95, position.y + (i % 2) * 55, position.z + i * 34);
+      cloud.scaling.set(80 + i * 12, 34 + i * 7, 62 + i * 8);
+      const cloudMat = new StandardMaterial('map-' + mapDef.id + '-nebula-cloud-material-' + i, scene);
+      cloudMat.diffuseColor = hexColor(nebulaColors[i % nebulaColors.length]);
+      cloudMat.emissiveColor = hexColor(nebulaColors[i % nebulaColors.length]).scale(0.24);
+      cloudMat.alpha = 0.065 + i * 0.01;
+      cloudMat.backFaceCulling = false;
+      cloud.material = cloudMat;
+      cloud.isPickable = false;
+    }
+    return;
+  }
+
+  const planet = MeshBuilder.CreateSphere('map-' + mapDef.id + '-primary-planet', {
+    diameter: radius * 2, segments: 96,
+  }, scene);
+  planet.position.copyFrom(position);
   const positions = planet.getVerticesData(VertexBuffer.PositionKind);
   const colors = [];
   const base = hexColor(mapDef.palette.terrainTint);
   const ocean = hexColor(mapDef.palette.waterTint);
   const land = hexColor(mapDef.palette.ringAccent);
+  const ice = hexColor(mapDef.palette.skyTint);
+  const gasGiant = index === 12;
+  const volcanic = [2, 9, 19].includes(index);
+  const iceWorld = [4, 8, 24].includes(index);
+  const desertWorld = [6, 14].includes(index);
+  const jungleWorld = [5, 17].includes(index);
+  const prismWorld = [11, 14, 21, 26].includes(index);
+
   for (let i = 0; i < positions.length; i += 3) {
     const nx = positions[i] / radius;
     const ny = positions[i + 1] / radius;
     const nz = positions[i + 2] / radius;
-    const n = Math.sin(nx * 17 + mapDef.index) * Math.cos(ny * 14 - mapDef.index * 0.7) +
-      Math.sin(nz * 21 + nx * 8) * 0.42 +
-      Math.cos(ny * 32 + nz * 11) * 0.2;
-    const displacement = 1 + n * 0.006;
+    const broad = Math.sin(nx * 6.7 + index * 0.83) * Math.cos(ny * 8.3 - index * 0.4);
+    const detail = Math.sin(nz * 19 + nx * 13 + index) * 0.32 + Math.cos(ny * 25 + nz * 9) * 0.18;
+    const ridged = 1 - Math.abs(Math.sin(nx * 12 + ny * 7 - nz * 9 + index));
+    let terrain = broad * 0.42 + detail;
+    if (gasGiant) terrain = Math.sin(ny * 54 + Math.sin(nx * 8 + nz * 7) * 2.4 + index) * 0.6 + detail * 0.13;
+    if (desertWorld) terrain += Math.sin(ny * 23 + nx * 8 + index) * 0.35;
+    if (iceWorld) terrain += ridged * 0.27;
+    if (volcanic) terrain += Math.pow(Math.max(0, Math.sin(nx * 11 + nz * 13 + ny * 7 + index)), 5) * 0.65;
+    if (jungleWorld) terrain += Math.cos(nx * 16 + ny * 12) * Math.sin(nz * 21) * 0.25;
+    if (prismWorld) terrain += Math.sin(nx * 22 + nz * 18) * 0.24;
+    const displacement = 1 + terrain * (gasGiant ? 0.002 : volcanic || iceWorld ? 0.026 : 0.018);
     positions[i] *= displacement;
     positions[i + 1] *= displacement;
     positions[i + 2] *= displacement;
-    const c = n > 0.18 ? land : n > -0.32 ? base : ocean;
-    colors.push(c.r, c.g, c.b, 1);
+
+    let color;
+    if (gasGiant) {
+      const band = Math.sin(ny * 50 + index) + Math.sin(ny * 17 + nz * 3);
+      color = band > 0.65 ? land : band < -0.55 ? ocean : base;
+      const stormSpot = Math.exp(-((nx - 0.25) ** 2 + (ny + 0.18) ** 2) * 36);
+      color = Color3.Lerp(color, land, stormSpot * 0.82);
+    } else if (iceWorld) {
+      color = terrain > 0.05 ? ice : Color3.Lerp(base, ocean, 0.42);
+    } else if (volcanic) {
+      color = terrain > 0.48 ? land : terrain > -0.12 ? base : ocean;
+    } else if (desertWorld) {
+      color = terrain > 0.12 ? land : Color3.Lerp(base, ocean, 0.12);
+    } else if (jungleWorld) {
+      color = terrain > 0.15 ? land : Color3.Lerp(base, ocean, 0.08);
+    } else if (prismWorld) {
+      color = terrain > 0.38 ? ice : terrain > -0.1 ? land : base;
+    } else {
+      color = terrain > 0.22 ? land : terrain > -0.27 ? base : ocean;
+    }
+    colors.push(color.r, color.g, color.b, 1);
   }
-  const indices = planet.getIndices();
+
   const normals = [];
-  VertexData.ComputeNormals(positions, indices, normals);
+  VertexData.ComputeNormals(positions, planet.getIndices(), normals);
   planet.setVerticesData(VertexBuffer.PositionKind, positions, true);
   planet.setVerticesData(VertexBuffer.NormalKind, normals, true);
   planet.setVerticesData(VertexBuffer.ColorKind, colors, true);
   planet.refreshBoundingInfo();
-  planet.material = pbr(scene, 'planet-' + mapDef.id + '-stratified-surface', '#ffffff', 0.06, 0.94);
+  planet.material = pbr(scene, 'planet-' + mapDef.id + '-procedural-pbr-surface', '#ffffff', gasGiant ? 0.02 : 0.12, gasGiant ? 0.72 : 0.9);
   planet.material.useVertexColors = true;
   planet.isPickable = false;
 
   const atmosphereMat = new StandardMaterial('planet-' + mapDef.id + '-atmosphere', scene);
   atmosphereMat.diffuseColor = hexColor(mapDef.palette.skyTint);
-  atmosphereMat.emissiveColor = hexColor(mapDef.palette.skyTint).scale(0.24);
-  atmosphereMat.alpha = 0.12;
+  atmosphereMat.emissiveColor = hexColor(mapDef.palette.skyTint).scale(iceWorld ? 0.34 : 0.2);
+  atmosphereMat.alpha = gasGiant ? 0.16 : 0.1;
   atmosphereMat.backFaceCulling = false;
   const atmosphere = MeshBuilder.CreateSphere('planet-' + mapDef.id + '-atmosphere-shell', {
-    diameter: radius * 2.065, segments: 48,
+    diameter: radius * 2.055, segments: 48,
   }, scene);
-  atmosphere.position.copyFrom(planet.position);
+  atmosphere.position.copyFrom(position);
   atmosphere.material = atmosphereMat;
   atmosphere.isPickable = false;
 
-  const ring = MeshBuilder.CreateTorus('planet-' + mapDef.id + '-orbital-ring', {
-    diameter: radius * 2.85, thickness: Math.max(1.1, radius * 0.022), tessellation: 144,
-  }, scene);
-  ring.position.copyFrom(planet.position);
-  ring.rotation.set(0.36 + mapDef.index * 0.017, 0.22, -0.34);
-  ring.material = pbr(scene, 'planet-' + mapDef.id + '-ice-mineral-ring', mapDef.palette.ringColor, 0.74, 0.22, mapDef.palette.ringColor);
-  ring.isPickable = false;
+  if (gasGiant || [1, 4, 6, 14, 21, 30].includes(index)) {
+    const cloudMat = new StandardMaterial('planet-' + mapDef.id + '-cloud-decks', scene);
+    cloudMat.diffuseColor = iceWorld ? new Color3(0.7, 0.9, 1) : new Color3(0.76, 0.82, 0.9);
+    cloudMat.emissiveColor = hexColor(mapDef.palette.skyTint).scale(0.06);
+    cloudMat.alpha = gasGiant ? 0.12 : 0.07;
+    cloudMat.backFaceCulling = false;
+    const clouds = MeshBuilder.CreateSphere('planet-' + mapDef.id + '-cloud-shell', {
+      diameter: radius * 2.018, segments: 48,
+    }, scene);
+    clouds.position.copyFrom(position);
+    clouds.material = cloudMat;
+    clouds.isPickable = false;
+  }
 
-  const moon = MeshBuilder.CreateSphere('map-' + mapDef.id + '-secondary-moon', {
-    diameter: radius * 0.25, segments: 32,
-  }, scene);
-  moon.position.set(planet.position.x - radius * 1.9, planet.position.y - radius * 0.7, planet.position.z + 65);
-  moon.material = pbr(scene, 'secondary-moon-rock', mapDef.palette.terrainTint, 0.22, 0.94);
-  moon.isPickable = false;
+  if ([1, 4, 10, 12, 16, 22, 24, 30].includes(index)) {
+    const ring = MeshBuilder.CreateTorus('planet-' + mapDef.id + '-distinct-orbital-ring', {
+      diameter: radius * (gasGiant ? 3.2 : 2.75), thickness: Math.max(1.1, radius * 0.026), tessellation: 160,
+    }, scene);
+    ring.position.copyFrom(position);
+    ring.rotation.set(0.36 + index * 0.017, 0.22 + index * 0.03, -0.34);
+    ring.material = pbr(scene, 'planet-' + mapDef.id + '-mineral-ring', mapDef.palette.ringColor, 0.78, 0.2, mapDef.palette.ringColor);
+    ring.isPickable = false;
+  }
+
+  if ([1, 4, 8, 11, 14, 21, 24, 26].includes(index)) {
+    const moon = MeshBuilder.CreateSphere('map-' + mapDef.id + '-secondary-moon', {
+      diameter: radius * (index === 24 ? 0.62 : 0.25), segments: 40,
+    }, scene);
+    moon.position.set(position.x - radius * 1.9, position.y - radius * 0.7, position.z + 65);
+    moon.material = pbr(scene, 'secondary-moon-' + mapDef.id, index === 24 ? mapDef.palette.ringAccent : mapDef.palette.terrainTint, 0.22, 0.94);
+    moon.isPickable = false;
+  }
 }
 
 function createStation(scene, mapDef) {
@@ -1092,14 +1205,14 @@ export class BabylonSpaceRuntime {
         .setTranslation(this.shipRoot.position.x, this.shipRoot.position.y, this.shipRoot.position.z)
         .setLinearDamping(0.025)
         .setAngularDamping(1.2)
+        .setCcdEnabled(true)
         .setCanSleep(false)
     );
     this.world.createCollider(
       this.rapier.ColliderDesc.cuboid(Math.max(2.2, this.shipRoot.metadata.spec.span * 0.68), 0.42, 3.35)
         .setMass(this.planeMass)
         .setFriction(0.22)
-        .setRestitution(0.06)
-        .setCcdEnabled(true),
+        .setRestitution(0.06),
       this.planeBody
     );
     const startingSpeed = this.planeDef.baseSpeedKmh / 3.6;
@@ -1329,7 +1442,7 @@ export class BabylonSpaceRuntime {
     const desiredCamera = this.shipRoot.position.add(new Vector3(0, 7.5, -21));
     this.camera.position = Vector3.Lerp(this.camera.position, desiredCamera, 0.09);
     this.camera.setTarget(this.shipRoot.position.add(new Vector3(0, 1.2, 12)));
-    const targetFov = 0.78 + clamp(Math.hypot(speed.x, speed.y, speed.z) / 300, 0, 0.11);
+    const targetFov = 0.78 + clamp(Math.hypot(velocity.x, velocity.y, velocity.z) / 300, 0, 0.11);
     this.camera.fov += (targetFov - this.camera.fov) * 0.035;
   }
 
