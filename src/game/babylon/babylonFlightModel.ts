@@ -52,7 +52,7 @@ export function calculateFlightForces(input: FlightForceInput): FlightForceOutpu
   const thrust = input.brake ? cruiseThrust * 0.24 : input.boost ? cruiseThrust * (boostSpeed / cruiseSpeed) ** 2 : cruiseThrust;
   const drag = speed * speed * dragCoefficient * (input.brake ? 1.8 : 1);
   const velocityScale = speed > 0.001 ? drag / speed : 0;
-  const liftAuthority = clamp((forwardSpeed - cruiseSpeed * 0.45) / (cruiseSpeed * 0.55), 0, 1.08);
+  const liftAuthority = clamp((forwardSpeed - cruiseSpeed * 0.45) / (cruiseSpeed * 0.55), 0, 1.0);
   const lift = mass * 9.81 * liftAuthority;
 
   const force = {
