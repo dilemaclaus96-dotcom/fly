@@ -1,5 +1,6 @@
 // Static Vite imports for studio PBR textures, biome sky domes, futuristic obstacle skins, and scenic 16:9 track previews
 import skyCanyonPanorama from '../assets/images/sky_canyon_panorama_1797380395844.jpg';
+import mapLumenSpaceCard from '../assets/images/space_map_01_lumen.webp';
 import skySunsetOcean from '../assets/images/sky_sunset_ocean_1797429285584.jpg';
 import skyDramaticHd from '../assets/images/sky_storm_clouds_hd_1797450415213.jpg';
 import skyAuroraArctic from '../assets/images/sky_aurora_arctic_1797429952428.jpg';
@@ -63,7 +64,6 @@ import mapCardZenithOrbit from '../assets/images/map_zenith_orbit_1798086188202.
 
 import type { MapDef, MapId, MapTheme, PlaneId } from './airCatalog';
 import {
-  spaceCardLumen,
   spaceCardCinder,
   spaceCardAstra,
   spaceCardCryo,
@@ -171,7 +171,7 @@ export const MAP_THEME_ART: Record<MapTheme, string> = {
 // All 30 tracks display distinct 16:9 scenic covers matching their chapter, lighting, and biome
 export const MAP_CARD_ART: Record<MapId, string> = {
   // Chapter 1 (1..10)
-  canyon: spaceCardLumen,
+  canyon: mapLumenSpaceCard,
   emerald_bay: spaceCardCinder,
   alpine: spaceCardAstra,
   glacier: spaceCardCryo,
