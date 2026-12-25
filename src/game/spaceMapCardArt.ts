@@ -68,6 +68,26 @@ function createPreview(preview: SpacePreview): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-export const SPACE_MAP_CARD_ART: Partial<Record<MapId, string>> = Object.fromEntries(
-  PREVIEWS.map((preview) => [preview.id, createPreview(preview)])
-) as Partial<Record<MapId, string>>;
+export const spaceCardLumen = createPreview(PREVIEWS[0]);
+export const spaceCardCinder = createPreview(PREVIEWS[1]);
+export const spaceCardAstra = createPreview(PREVIEWS[2]);
+export const spaceCardCryo = createPreview(PREVIEWS[3]);
+export const spaceCardVerdant = createPreview(PREVIEWS[4]);
+export const spaceCardRedshift = createPreview(PREVIEWS[5]);
+export const spaceCardNacre = createPreview(PREVIEWS[6]);
+export const spaceCardEuropa = createPreview(PREVIEWS[7]);
+export const spaceCardShardbelt = createPreview(PREVIEWS[8]);
+export const spaceCardHelios = createPreview(PREVIEWS[9]);
+
+export const SPACE_MAP_CARD_ART: Partial<Record<MapId, string>> = {
+  canyon: spaceCardLumen,
+  emerald_bay: spaceCardCinder,
+  alpine: spaceCardAstra,
+  glacier: spaceCardCryo,
+  sunset_city: spaceCardVerdant,
+  sahara: spaceCardRedshift,
+  neon_city: spaceCardNacre,
+  storm_sea: spaceCardEuropa,
+  volcano: spaceCardShardbelt,
+  stratosphere: spaceCardHelios,
+};
