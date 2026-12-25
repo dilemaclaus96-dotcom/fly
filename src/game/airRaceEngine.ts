@@ -2249,6 +2249,9 @@ export class AirRaceEngine {
           .set(lx + (Math.random() - 0.5) * 0.35, ly, lz)
           .applyQuaternion(q)
           .add(pPos);
+        // Burning hardpoints shed their own soot plume as well as flame, rather than
+        // concentrating every damage trail at the center of the tail.
+        this.spawnSmokePuff(_v1, true, 0.72 + plan.fireIntensity * 0.42, backWash);
         this.spawnFireBurstPuff(_v1, plan.fireIntensity, backWash);
       }
     }
@@ -3353,6 +3356,12 @@ export class AirRaceEngine {
     this.cameraTrauma = Math.min(1, this.cameraTrauma + (heavy ? 0.6 : 0.36));
     this.audio.playArmorHit(res.nextArmor > 0, pan, heavy);
     if (heavy) {
+      // Enemy homing missile strike: brief impact time-dilation and a dedicated
+      // close, directional pressure/metal tearing sound. This is not a kill-cam.
+      this.audio.playIncomingMissileImpact(pan);
+      this.slowMoTimer = Math.max(this.slowMoTimer, 0.52);
+      this.slowMoTargetRival = null;
+      this.slowMoFocus.copy(pPos);
       this.spawnExplosion(pPos, false);
     }
 
