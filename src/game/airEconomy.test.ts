@@ -714,7 +714,7 @@ test('evaluateMissionProgress checks all 10 mission objective types accurately',
   assert.equal(evaluateMissionProgress('sahara', { ...baseRun, missilesCollected: 1 }).completed, false);
 });
 
-test('Maps 8 and 18 storm routes dive underwater and climb back out with a clear escape lane', () => {
+test('Maps 8 and 18 keep their deep-space vertical dive routes and a readable escape lane', () => {
   for (const id of ['storm_sea', 'maelstrom_dive'] as const) {
     const storm = MAPS.find((m) => m.id === id)!;
     const minY = Math.min(...storm.waypoints.map((w) => w[1]));
@@ -1112,7 +1112,7 @@ test('rivals separate into realistic tiers: top aces contest P1/P2 while backmar
   );
 });
 
-test('Map 6 Sahara features clean sky visibility and open arches while Map 9 Volcano keeps original lethal lava rule', () => {
+test('Map 6 and Map 9 keep their authored fog and difficulty tuning after the space-world conversion', () => {
   const sahara = MAPS.find((m) => m.id === 'sahara')!;
   const volcano = MAPS.find((m) => m.id === 'volcano')!;
   assert.ok(sahara.palette.fogDensity <= 0.00028, 'Sahara should have clean visibility without mud fog');
@@ -1759,14 +1759,10 @@ test('all 30 maps deploy max 3 non-circular set-piece mechanics from the 10-item
     }
   }
 
-  // Water & lava surface danger rocket tagging across biomes
-  assert.equal(getMapSurfaceDangerKind(MAPS.find((m) => m.id === 'emerald_bay')!), 'none');
-  assert.equal(getMapSurfaceDangerKind(MAPS.find((m) => m.id === 'storm_sea')!), 'water');
-  assert.equal(getMapSurfaceDangerKind(MAPS.find((m) => m.id === 'alpine')!), 'water');
-  assert.equal(getMapSurfaceDangerKind(MAPS.find((m) => m.id === 'canyon')!), 'none');
-  assert.equal(getMapSurfaceDangerKind(MAPS.find((m) => m.id === 'volcano')!), 'lava');
-  assert.equal(getMapSurfaceDangerKind(MAPS.find((m) => m.id === 'inferno_core')!), 'lava');
-  assert.equal(getMapSurfaceDangerKind(MAPS.find((m) => m.id === 'canyon')!), 'none');
+  // No map applies legacy water/lava floor damage in the production space environment.
+  for (const map of MAPS) {
+    assert.equal(getMapSurfaceDangerKind(map), 'none', `Space map ${map.id} must not have a ground-surface damage zone`);
+  }
 
   // Chapter 1 starts with a deliberately lighter 9-piece onboarding map; later Ch1 maps scale to 12..18.
   // Ch2 and Ch3 continue the intended escalation without weakening the first-map learning curve.
