@@ -1767,6 +1767,231 @@ function addSolarCanyonLandmarks(
   }
 }
 
+/**
+ * Chapter 1 / Map 2: side-of-runway military infrastructure.
+ * All structures stay well outside the racing corridor and are visual-only scenery.
+ */
+export function addMilitaryBaseLandmarks(
+  spline: THREE.CatmullRomCurve3,
+  floorY: number,
+  worldGroup: THREE.Group
+): void {
+  const shellMat = new THREE.MeshStandardMaterial({
+    color: 0x64748b,
+    metalness: 0.72,
+    roughness: 0.42,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0x263746,
+    metalness: 0.82,
+    roughness: 0.3,
+  });
+  const doorMat = new THREE.MeshStandardMaterial({
+    color: 0x172536,
+    metalness: 0.48,
+    roughness: 0.62,
+  });
+  const amberMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+  const cyanMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const roofGeo = new THREE.CylinderGeometry(30, 30, 78, 20, 1, true, Math.PI / 2, Math.PI);
+  roofGeo.rotateX(Math.PI / 2);
+  const baseGeo = new THREE.BoxGeometry(82, 2.8, 92);
+  const doorGeo = new THREE.PlaneGeometry(58, 38);
+  const archGeo = new THREE.TorusGeometry(29, 1.4, 6, 24, Math.PI);
+
+  const hangarSites = [
+    { t: 0.18, side: -1 },
+    { t: 0.49, side: 1 },
+    { t: 0.8, side: -1 },
+  ] as const;
+
+  for (let i = 0; i < hangarSites.length; i++) {
+    const site = hangarSites[i];
+    const point = spline.getPointAt(site.t);
+    const tangent = spline.getTangentAt(site.t).normalize();
+    const right = new THREE.Vector3().crossVectors(tangent, WORLD_UP).normalize();
+    const basis = new THREE.Matrix4().makeBasis(right, WORLD_UP, tangent);
+    const hangar = new THREE.Group();
+    hangar.name = `military-hangar-${i + 1}`;
+    hangar.position.copy(point).addScaledVector(right, site.side * 218);
+    hangar.position.y = floorY + 30;
+    hangar.quaternion.setFromRotationMatrix(basis);
+
+    const foundation = new THREE.Mesh(baseGeo, trimMat);
+    foundation.position.y = -29;
+    hangar.add(foundation);
+
+    const roof = new THREE.Mesh(roofGeo, shellMat);
+    hangar.add(roof);
+
+    const door = new THREE.Mesh(doorGeo, doorMat);
+    door.position.set(0, -8, 39.2);
+    hangar.add(door);
+
+    const arch = new THREE.Mesh(archGeo, trimMat);
+    arch.position.z = 39.4;
+    hangar.add(arch);
+
+    for (const y of [-20, -8, 4]) {
+      const shutterRib = new THREE.Mesh(new THREE.BoxGeometry(58, 0.9, 0.8), shellMat);
+      shutterRib.position.set(0, y, 40);
+      hangar.add(shutterRib);
+    }
+
+    for (const x of [-34, 34]) {
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.7, 8, 6), i === 1 ? amberMat : cyanMat);
+      lamp.position.set(x, 12, 39.5);
+      hangar.add(lamp);
+    }
+
+    worldGroup.add(hangar);
+  }
+
+  // A single control tower gives the airbase a readable skyline landmark.
+  const towerPoint = spline.getPointAt(0.62);
+  const towerTangent = spline.getTangentAt(0.62).normalize();
+  const towerRight = new THREE.Vector3().crossVectors(towerTangent, WORLD_UP).normalize();
+  const towerBasis = new THREE.Matrix4().makeBasis(towerRight, WORLD_UP, towerTangent);
+  const tower = new THREE.Group();
+  tower.name = 'military-control-tower';
+  tower.position.copy(towerPoint).addScaledVector(towerRight, 270);
+  tower.position.y = floorY + 50;
+  tower.quaternion.setFromRotationMatrix(towerBasis);
+
+  const towerBody = new THREE.Mesh(new THREE.BoxGeometry(17, 100, 17), trimMat);
+  towerBody.position.y = 0;
+  tower.add(towerBody);
+
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(38, 19, 34), shellMat);
+  cabin.position.y = 58;
+  tower.add(cabin);
+
+  const windowBand = new THREE.Mesh(
+    new THREE.BoxGeometry(39, 5, 35),
+    new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.72 })
+  );
+  windowBand.position.y = 57;
+  tower.add(windowBand);
+
+  const dishStem = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.8, 18, 8), trimMat);
+  dishStem.position.set(0, 78, 0);
+  tower.add(dishStem);
+
+  const radarDish = new THREE.Mesh(
+    new THREE.CircleGeometry(13, 20),
+    new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.74, roughness: 0.3, side: THREE.DoubleSide })
+  );
+  radarDish.position.set(0, 90, 0);
+  radarDish.rotation.set(-0.55, 0, 0.18);
+  tower.add(radarDish);
+
+  for (const x of [-12, 12]) {
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(2.2, 8, 6), amberMat);
+    beacon.position.set(x, 72, 0);
+    tower.add(beacon);
+  }
+  worldGroup.add(tower);
+}
+
+/**
+ * Chapter 1 / Map 3: a high alpine cableway above the valley.
+ * Its cable and cabins are intentionally elevated above the flight envelope.
+ */
+export function addAlpinePassLandmarks(
+  spline: THREE.CatmullRomCurve3,
+  worldGroup: THREE.Group
+): void {
+  const point = spline.getPointAt(0.47);
+  const tangent = spline.getTangentAt(0.47).normalize();
+  const right = new THREE.Vector3().crossVectors(tangent, WORLD_UP).normalize();
+  const cableHeight = 188;
+  const span = 224;
+  const leftBase = point.clone().addScaledVector(right, -span);
+  const rightBase = point.clone().addScaledVector(right, span);
+  leftBase.y = point.y + 8;
+  rightBase.y = point.y + 8;
+  const leftTop = leftBase.clone();
+  const rightTop = rightBase.clone();
+  leftTop.y = point.y + cableHeight;
+  rightTop.y = point.y + cableHeight;
+
+  const pylonMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.62, roughness: 0.42 });
+  const cableMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.82, roughness: 0.28 });
+  const cabinMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, metalness: 0.52, roughness: 0.28 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x7dd3fc,
+    emissive: 0x075985,
+    emissiveIntensity: 0.18,
+    metalness: 0.24,
+    roughness: 0.12,
+    transparent: true,
+    opacity: 0.78,
+  });
+
+  const addCable = (a: THREE.Vector3, b: THREE.Vector3, radius: number) => {
+    const delta = b.clone().sub(a);
+    const cable = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, delta.length(), 7), cableMat);
+    cable.position.copy(a).add(b).multiplyScalar(0.5);
+    cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize());
+    worldGroup.add(cable);
+  };
+
+  for (const [index, base, top] of [[0, leftBase, leftTop], [1, rightBase, rightTop]] as const) {
+    const pylon = new THREE.Group();
+    pylon.name = `alpine-cable-pylon-${index + 1}`;
+    pylon.position.copy(base);
+    const mast = new THREE.Mesh(
+      new THREE.BoxGeometry(8, cableHeight - 8, 8),
+      pylonMat
+    );
+    mast.position.y = (cableHeight - 8) * 0.5;
+    pylon.add(mast);
+
+    const crossArm = new THREE.Mesh(new THREE.BoxGeometry(42, 6, 7), pylonMat);
+    crossArm.position.y = cableHeight - 10;
+    pylon.add(crossArm);
+
+    for (const x of [-16, 16]) {
+      const wheel = new THREE.Mesh(new THREE.TorusGeometry(5.5, 1.1, 6, 12), cableMat);
+      wheel.position.set(x, cableHeight - 5, 0);
+      wheel.rotation.y = Math.PI / 2;
+      pylon.add(wheel);
+    }
+    worldGroup.add(pylon);
+    addCable(top, top.clone().add(new THREE.Vector3(0, 0, -1)), 0.01);
+  }
+
+  addCable(leftTop, rightTop, 0.72);
+
+  for (let i = 0; i < 3; i++) {
+    const f = 0.24 + i * 0.26;
+    const cabin = new THREE.Group();
+    cabin.name = `alpine-cable-gondola-${i + 1}`;
+    cabin.position.copy(leftTop).lerp(rightTop, f);
+    cabin.position.y -= 28;
+
+    const hanger = new THREE.Mesh(new THREE.BoxGeometry(1.8, 25, 1.8), cableMat);
+    hanger.position.y = 14;
+    cabin.add(hanger);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(20, 13, 16), cabinMat);
+    cabin.add(body);
+
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(22, 2.2, 18), pylonMat);
+    roof.position.y = 7.5;
+    cabin.add(roof);
+
+    const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(20.4, 8.5, 0.8), glassMat);
+    frontGlass.position.z = 8.1;
+    cabin.add(frontGlass);
+    const rearGlass = frontGlass.clone();
+    rearGlass.position.z = -8.1;
+    cabin.add(rearGlass);
+
+    worldGroup.add(cabin);
+  }
+}
+
 export function buildRaceWorld(
   map: MapDef,
   textures: WorldTextures,
@@ -2466,6 +2691,13 @@ export function buildRaceWorld(
         worldGroup.add(bulb);
       }
     }
+  }
+
+  if (map.theme === 'abandoned_base') {
+    addMilitaryBaseLandmarks(spline, floorY, worldGroup);
+  }
+  if (map.id === 'alpine') {
+    addAlpinePassLandmarks(spline, worldGroup);
   }
 
   // Dramatic glowing sun/planet corona disc floating high downrange for cinematic horizon depth
