@@ -945,6 +945,8 @@ export class BabylonSpaceRuntime {
       handling: this.planeDef.handling,
       mass: this.planeMass,
     });
+    this.planeBody.resetForces(true);
+    this.planeBody.resetTorques(true);
     this.planeBody.addForce(model.force, true);
     this.planeBody.addTorque(model.torque, true);
     this.world.timestep = dt;

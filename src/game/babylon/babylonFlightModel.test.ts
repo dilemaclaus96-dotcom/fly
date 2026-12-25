@@ -103,6 +103,8 @@ test('Rapier WASM flight body accelerates without unstable velocity or transform
       handling: 82,
       mass: 16,
     });
+    body.resetForces(true);
+    body.resetTorques(true);
     body.addForce(force.force, true);
     body.addTorque(force.torque, true);
     world.step();
