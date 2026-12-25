@@ -40,7 +40,7 @@ export function getAcousticSpec(
       return {
         isProp: false,
         isTwin: false,
-        oscType: 'sawtooth',
+        oscType: 'triangle',
         subType: 'sine',
         baseHz: 76,
         pitchSpanHz: 52,
