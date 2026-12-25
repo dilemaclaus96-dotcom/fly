@@ -1166,7 +1166,10 @@ function buildBiomeObstacle(
     const tunnelX = spec.offsetX;
     const tunnelY = spec.offsetY;
     const blockerSign = tunnelX >= 0 ? -1 : 1;
-    const blockerCenterX = blockerSign * 7.5 - tunnelX;
+    // Keep the opposite-flank ridge outside the central flight lane.
+    // Its world-space center matches the collision volume in obstaclePhysics.ts.
+    const blockerCenterX = blockerSign * 24 - tunnelX;
+    const blockerTopY = 13.5 - tunnelY;
 
     const wallMat =
       theme === 'canyon' || theme === 'desert' || theme === 'forest'
@@ -1181,10 +1184,10 @@ function buildBiomeObstacle(
     // Jagged sculpted mountain ridge blocking opposite main flank (no cube!)
     const flankShape = new THREE.Shape();
     flankShape.moveTo(-18, -32);
-    flankShape.lineTo(-14, 16);
-    flankShape.lineTo(-5, 31);
-    flankShape.lineTo(4, 24);
-    flankShape.lineTo(13, 33);
+    flankShape.lineTo(-14, blockerTopY - 17);
+    flankShape.lineTo(-5, blockerTopY - 2);
+    flankShape.lineTo(4, blockerTopY - 7);
+    flankShape.lineTo(13, blockerTopY);
     flankShape.lineTo(18, -32);
     flankShape.closePath();
     const flankGeo = new THREE.ExtrudeGeometry(flankShape, {
