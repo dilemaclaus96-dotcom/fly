@@ -10,7 +10,7 @@ Existing map id: `canyon`
 - Course length: 6,800 m; target duration label: ~45 sec; 20 rings.
 - Mission: collect 8 Flys coins; mission bonus: 90 Flys.
 - Podium rewards: 170 / 115 / 75 Flys.
-- Existing encounter blueprint: 6 `blocked_climb_ridge` and 6 `bridge_underpass_skim`; no moving obstacles; gap scale 1.12.
+- Current encounter blueprint: 3 `blocked_climb_ridge`, 3 `bridge_underpass_skim` and 3 optional `tunnel_shortcut_missile` side caves; no moving obstacles; gap scale 1.12.
 - World theme is `canyon`; existing sky variant is `canyon`.
 - Current map artwork is reused from the canyon card art; this concept is a separate art-direction reference, not a replacement for the 3D scene.
 
