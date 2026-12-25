@@ -67,6 +67,8 @@ export interface MissionDef {
 export type PlaneSilhouette =
   | 'prop_single'
   | 'prop_twin'
+  | 'orbital_needle'
+  | 'ion_twin_boom'
   | 'swept_twin'
   | 'delta_canard'
   | 'forward_swept'
@@ -177,7 +179,7 @@ export const PLANES: PlaneDef[] = [
     name: 'Искра',
     modelCode: 'SP-01',
     tierLabel: 'Лёгкий орбитальный перехватчик',
-    silhouette: 'stealth_diamond',
+    silhouette: 'orbital_needle',
     isFree: true,
     priceFlys: 0,
     hullColor: 0x1b3554,
@@ -206,7 +208,7 @@ export const PLANES: PlaneDef[] = [
     name: 'Корсар-X',
     modelCode: 'CR-02',
     tierLabel: 'Тяжёлый двухдвигательный рейдер',
-    silhouette: 'twin_boom',
+    silhouette: 'ion_twin_boom',
     isFree: true,
     priceFlys: 0,
     hullColor: 0x485c71,
@@ -417,7 +419,7 @@ export const PLANES: PlaneDef[] = [
     name: 'Страйкер',
     modelCode: 'GS-09',
     tierLabel: 'Тяжёлый стелс-бомбардировщик',
-    silhouette: 'quad_heavy',
+    silhouette: 'twin_boom',
     isFree: false,
     priceFlys: 0,
     unlockMissionsRequired: 22,
