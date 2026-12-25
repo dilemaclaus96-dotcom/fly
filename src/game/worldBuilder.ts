@@ -2016,13 +2016,16 @@ interface MapSignatureSpec {
 // One distinct distant silhouette for every later track. These are scenic landmarks,
 // not gates or collision objects, and sit outside the racing corridor.
 const MAP_SIGNATURES: Partial<Record<MapDef['id'], MapSignatureSpec>> = {
-  glacier: { kind: 'crystal', t: 0.42, side: -1, elevation: 210, scale: 1.05, primary: 0x7dd3fc, accent: 0x34d399 },
-  sunset_city: { kind: 'pagoda', t: 0.58, side: 1, elevation: 190, scale: 1.0, primary: 0x7c2d52, accent: 0xfbbf24 },
-  sahara: { kind: 'obelisk', t: 0.36, side: -1, elevation: 180, scale: 1.1, primary: 0xc28b4b, accent: 0xfde68a },
-  neon_city: { kind: 'skyline', t: 0.64, side: 1, elevation: 205, scale: 1.0, primary: 0x1e3a8a, accent: 0x22d3ee },
-  storm_sea: { kind: 'airship', t: 0.48, side: -1, elevation: 225, scale: 1.0, primary: 0x475569, accent: 0x38bdf8 },
-  volcano: { kind: 'vent', t: 0.72, side: 1, elevation: 185, scale: 1.1, primary: 0x45201b, accent: 0xff6b35 },
-  stratosphere: { kind: 'orbital', t: 0.55, side: -1, elevation: 245, scale: 1.0, primary: 0x475569, accent: 0xfacc15 },
+  canyon: { kind: 'arch', t: 0.38, side: -1, elevation: 205, scale: 1.18, primary: 0x38566f, accent: 0x49e6f4 },
+  emerald_bay: { kind: 'vent', t: 0.62, side: 1, elevation: 185, scale: 1.12, primary: 0x351e2c, accent: 0xff754f },
+  alpine: { kind: 'fortress', t: 0.44, side: -1, elevation: 225, scale: 1.08, primary: 0x445c70, accent: 0x37d7e8 },
+  glacier: { kind: 'crystal', t: 0.42, side: -1, elevation: 210, scale: 1.18, primary: 0x65d8ed, accent: 0x9c9bff },
+  sunset_city: { kind: 'spire', t: 0.58, side: 1, elevation: 220, scale: 1.22, primary: 0x24584f, accent: 0x61edbd },
+  sahara: { kind: 'obelisk', t: 0.36, side: -1, elevation: 180, scale: 1.22, primary: 0x8c433e, accent: 0xffc36e },
+  neon_city: { kind: 'pagoda', t: 0.64, side: 1, elevation: 215, scale: 1.08, primary: 0x35416d, accent: 0x68eaff },
+  storm_sea: { kind: 'airship', t: 0.48, side: -1, elevation: 225, scale: 1.15, primary: 0x24495b, accent: 0x57eaff },
+  volcano: { kind: 'skyline', t: 0.72, side: 1, elevation: 210, scale: 1.12, primary: 0x252c45, accent: 0xffb35b },
+  stratosphere: { kind: 'orbital', t: 0.55, side: -1, elevation: 245, scale: 1.12, primary: 0x475569, accent: 0xffd66e },
   red_mesa_rally: { kind: 'arch', t: 0.32, side: 1, elevation: 200, scale: 1.2, primary: 0x9a4b2b, accent: 0xf59e0b },
   iron_fortress: { kind: 'fortress', t: 0.66, side: -1, elevation: 205, scale: 1.05, primary: 0x475569, accent: 0xef4444 },
   pine_avalanche: { kind: 'spire', t: 0.38, side: 1, elevation: 235, scale: 1.15, primary: 0x64748b, accent: 0xe0f2fe },
@@ -2068,6 +2071,76 @@ function createChamferedLandmarkBox(width: number, height: number, depth: number
   geometry.translate(0, 0, -coreDepth * 0.5);
   geometry.computeVertexNormals();
   return geometry;
+}
+
+function addChapterOnePlanetBackdrop(map: MapDef, splineLength: number, worldGroup: THREE.Group): void {
+  if (map.index < 1 || map.index > 9) return;
+
+  const side = map.index % 2 === 0 ? 1 : -1;
+  const radius = 1080 + (map.index % 3) * 145;
+  const planetColor = new THREE.Color(map.palette.terrainTint).lerp(
+    new THREE.Color(map.palette.fogColor),
+    0.22
+  );
+  const accentColor = new THREE.Color(map.palette.ringColor);
+  const planet = new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 40, 28),
+    new THREE.MeshStandardMaterial({
+      color: planetColor,
+      roughness: 0.94,
+      metalness: 0.04,
+      emissive: accentColor,
+      emissiveIntensity: 0.045,
+    })
+  );
+  planet.position.set(
+    side * (1720 + (map.index % 3) * 230),
+    -1510 + (map.index % 4) * 145,
+    -splineLength * (0.46 + (map.index % 3) * 0.025)
+  );
+  planet.rotation.set(0.18 * map.index, 0.31 * map.index, -0.07 * map.index);
+  worldGroup.add(planet);
+
+  const atmosphere = new THREE.Mesh(
+    new THREE.SphereGeometry(radius * 1.045, 36, 24),
+    new THREE.MeshBasicMaterial({
+      color: map.palette.ringAccent,
+      transparent: true,
+      opacity: 0.115,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+    })
+  );
+  atmosphere.position.copy(planet.position);
+  worldGroup.add(atmosphere);
+
+  if (map.index === 1 || map.index === 4 || map.index === 7) {
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(radius * 1.34, 13 + map.index, 6, 64),
+      new THREE.MeshBasicMaterial({
+        color: map.palette.ringAccent,
+        transparent: true,
+        opacity: 0.58,
+      })
+    );
+    ring.position.copy(planet.position);
+    ring.rotation.set(0.85, 0.12 * map.index, 0.28);
+    worldGroup.add(ring);
+  }
+
+  const moon = new THREE.Mesh(
+    new THREE.SphereGeometry(76 + (map.index % 3) * 18, 14, 10),
+    new THREE.MeshStandardMaterial({
+      color: map.palette.ringAccent,
+      roughness: 0.86,
+      metalness: 0.08,
+    })
+  );
+  moon.position.copy(planet.position).add(
+    new THREE.Vector3(-radius * 1.55, radius * 0.72, radius * 0.2)
+  );
+  worldGroup.add(moon);
 }
 
 export function addMapSignatureLandmark(
@@ -2270,6 +2343,9 @@ export function buildRaceWorld(
     skyMesh.rotation.y = -Math.PI / 2;
   }
   worldGroup.add(skyMesh);
+
+  // Chapter I is now a space frontier: give every planetary course its own distant world.
+  addChapterOnePlanetBackdrop(map, splineLength, worldGroup);
 
   // 2. Ground / Sea / Runway Surface (ONLY assign waterTex when floor actually animates like water/lava!)
   let waterTex: THREE.Texture | null = null;
@@ -2609,21 +2685,15 @@ export function buildRaceWorld(
 
   // 3b. Continuous Sculpted Terrain Heightfields + Planet Earth Horizon for Stratosphere
   if (map.theme === 'stratosphere') {
-    const earthTex = textures.earthOrbit;
-    if (earthTex) {
-      earthTex.colorSpace = THREE.SRGBColorSpace;
-    }
-    const earthMat = new THREE.MeshStandardMaterial({
-      color: earthTex ? 0xffffff : 0x1d4ed8,
-      map: earthTex,
-      roughness: 0.72,
-      metalness: 0.06,
-      emissive: 0x1e3a5f,
-      emissiveMap: earthTex,
-      emissiveIntensity: 0.42,
+    const alienPlanetMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(p.terrainTint),
+      roughness: 0.9,
+      metalness: 0.08,
+      emissive: new THREE.Color(p.ringAccent),
+      emissiveIntensity: 0.07,
       fog: false,
     });
-    const earthSphere = new THREE.Mesh(new THREE.SphereGeometry(2800, 56, 36), earthMat);
+    const earthSphere = new THREE.Mesh(new THREE.SphereGeometry(2800, 56, 36), alienPlanetMat);
     earthSphere.position.set(-380, -3020, -splineLength * 0.48);
     earthSphere.rotation.set(0.32, 1.15, -0.22);
     worldGroup.add(earthSphere);
