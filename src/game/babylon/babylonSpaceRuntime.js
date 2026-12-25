@@ -77,6 +77,7 @@ function createWing(scene, name, sign, material, root) {
   }
 
   const mesh = new Mesh(name, scene);
+  material.backFaceCulling = false;
   const data = new VertexData();
   const normals = [];
   data.positions = positions;
@@ -287,7 +288,8 @@ function createStars(scene) {
     segments: 4,
   }, scene);
   starBase.material = starMaterial;
-  starBase.isVisible = false;
+  starBase.position.set(0, -1200, 0);
+  starBase.scaling.setAll(0.001);
 
   let seed = 8093;
   const random = () => {
@@ -303,7 +305,6 @@ function createStars(scene) {
     star.position.set(Math.cos(angle) * radius, Math.sin(angle) * radius, z);
     star.scaling.setAll(0.08 + random() * 0.34);
   }
-  starBase.dispose(false, false);
 }
 
 function createAsteroidField(scene, rapier, world) {
@@ -313,7 +314,8 @@ function createAsteroidField(scene, rapier, world) {
     segments: 8,
   }, scene);
   source.material = rockMaterial;
-  source.isVisible = false;
+  source.position.set(0, -1200, 0);
+  source.scaling.setAll(0.001);
 
   let seed = 4117;
   const random = () => {
@@ -342,7 +344,6 @@ function createAsteroidField(scene, rapier, world) {
       z
     );
   }
-  source.dispose(false, false);
 }
 
 export class BabylonSpaceRuntime {
@@ -755,8 +756,6 @@ export class BabylonSpaceRuntime {
       this.shipRoot.position.add(new Vector3(0, 1.5, 10))
     );
 
-    const roll = this.planeBody.angvel().z;
-    this.shipRoot.rotation.z += clamp(-roll * 0.0012, -0.015, 0.015);
   }
 
   emitTelemetry() {
