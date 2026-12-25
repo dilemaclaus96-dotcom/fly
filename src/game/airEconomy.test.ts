@@ -157,6 +157,12 @@ test('catalog defines 10 planes (first 3 free, 4-10 mission-only) and 30 mission
   assert.equal(MAPS.filter((m) => m.chapter === 1).length, 10);
   assert.equal(MAPS.filter((m) => m.chapter === 2).length, 10);
   assert.equal(MAPS.filter((m) => m.chapter === 3).length, 10);
+  assert.ok(
+    MAPS.slice(0, 9).every((map, index) => map.difficultyTier <= MAPS[index + 1].difficultyTier),
+    'Chapter I difficulty tiers should never step backwards before the finale'
+  );
+  assert.equal(MAPS[9].difficultyTier, 7, 'Orbital Station must be the hardest Chapter I tier');
+
   for (let i = 0; i < MAPS.length; i++) {
     assert.equal(MAPS[i].index, i + 1);
     assert.equal(MAPS[i].isFree, i < 3);
