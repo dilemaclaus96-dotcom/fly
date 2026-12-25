@@ -85,4 +85,4 @@ The generated concept image for this map is maintained as a separate visual refe
 
 ### Validation still required
 
-Added `.github/workflows/quality.yml` to run `bun install --frozen-lockfile`, `bun run lint` and `bun run build` on pushes to `main` / `redesign/**` and pull requests to `main`. No workflow run has been returned yet, so these checks are not claimed as passed. After CI runs, test collision clearances, waterfall placement and low-end GPU frame rate in-browser before merging. The numbers above are design targets, not a claim that runtime balance has already been measured.
+Added `.github/workflows/quality.yml` to run `bun install --frozen-lockfile`, `bun run lint` and `bun run build` on pushes to `main` / `redesign/**` and pull requests to `main`. GitHub Actions completed the push run successfully on commit `ba531ea9844b480e1783fa6763aa3f750f82db22`: locked dependency install, TypeScript check and production build all passed. Runtime collision clearances, waterfall placement and low-end GPU frame rate still need in-browser validation. The numbers above are design targets, not a claim that runtime balance has already been measured.
