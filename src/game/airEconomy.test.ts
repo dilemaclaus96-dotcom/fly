@@ -1402,6 +1402,19 @@ test('track missile pickups stay strictly <= 5 scaled by map length & difficulty
     'Short starter tracks spawn fewer missile pickups than long late-chapter tracks'
   );
 
+  // Chapter I keeps standard track pickups to a restrained 2..4; the rack itself
+  // remains capped at each aircraft's 2- or 4-missile capacity.
+  const chapterOnePickupCounts = [2, 2, 3, 3, 3, 3, 4, 4, 4, 4];
+  MAPS.slice(0, 10).forEach((map, index) => {
+    const count = computeMapMissilePickupCount(map.courseLengthMeters, map.difficultyTier);
+    assert.equal(count, chapterOnePickupCounts[index], `Map ${index + 1} pickup pacing changed unexpectedly`);
+    assert.ok(count <= 4, `Chapter I Map ${index + 1} must not spawn more than 4 standard missile pickups`);
+  });
+  assert.ok(
+    PLANES.every((plane) => plane.maxMissileCapacity <= 4),
+    'No aircraft may carry more than four missiles at once'
+  );
+
   // Collecting missiles mid-race MUST NOT add to persistent Hangar/ad missileStock!
   const save = { ...createDefaultSave(), missileStock: 4 };
   const collectedOnly = evaluateRaceFinish(save, {
