@@ -2045,6 +2045,31 @@ const MAP_SIGNATURES: Partial<Record<MapDef['id'], MapSignatureSpec>> = {
   zenith_orbit: { kind: 'orbital', t: 0.52, side: -1, elevation: 285, scale: 1.4, primary: 0x1e293b, accent: 0xfacc15 },
 };
 
+function createChamferedLandmarkBox(width: number, height: number, depth: number): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(-width * 0.5, -height * 0.5);
+  shape.lineTo(width * 0.5, -height * 0.5);
+  shape.lineTo(width * 0.5, height * 0.5);
+  shape.lineTo(-width * 0.5, height * 0.5);
+  shape.closePath();
+
+  const shortestEdge = Math.min(width, height, depth);
+  const bevel = Math.max(0.01, shortestEdge * 0.12);
+  const coreDepth = Math.max(0.02, depth - bevel * 2);
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: coreDepth,
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 3,
+    curveSegments: 3,
+    steps: 1,
+  });
+  geometry.translate(0, 0, -coreDepth * 0.5);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 export function addMapSignatureLandmark(
   spline: THREE.CatmullRomCurve3,
   map: MapDef,
@@ -2090,11 +2115,11 @@ export function addMapSignatureLandmark(
       for (const x of [-42, 42]) {
         addMesh(new THREE.CylinderGeometry(8 * s, 11 * s, 54 * s, 8), primary, x * s, -25 * s, 0);
       }
-      addMesh(new THREE.BoxGeometry(104 * s, 3 * s, 12 * s), accent, 0, -50 * s, 0);
+      addMesh(createChamferedLandmarkBox(104 * s, 3 * s, 12 * s), accent, 0, -50 * s, 0);
       break;
     }
     case 'pagoda': {
-      addMesh(new THREE.BoxGeometry(34 * s, 54 * s, 34 * s), primary, 0, 26 * s, 0);
+      addMesh(createChamferedLandmarkBox(34 * s, 54 * s, 34 * s), primary, 0, 26 * s, 0);
       for (let tier = 0; tier < 3; tier++) {
         const roof = new THREE.Mesh(
           new THREE.CylinderGeometry((25 - tier * 4) * s, (39 - tier * 4) * s, 7 * s, 4),
@@ -2103,12 +2128,12 @@ export function addMapSignatureLandmark(
         roof.rotation.y = Math.PI / 4;
         roof.position.y = (55 + tier * 23) * s;
         group.add(roof);
-        addMesh(new THREE.BoxGeometry(2.4 * s, 18 * s, 2.4 * s), accent, 0, (66 + tier * 23) * s, 0);
+        addMesh(createChamferedLandmarkBox(2.4 * s, 18 * s, 2.4 * s), accent, 0, (66 + tier * 23) * s, 0);
       }
       break;
     }
     case 'obelisk': {
-      addMesh(new THREE.BoxGeometry(48 * s, 9 * s, 48 * s), primary, 0, -4 * s, 0);
+      addMesh(createChamferedLandmarkBox(48 * s, 9 * s, 48 * s), primary, 0, -4 * s, 0);
       addMesh(new THREE.CylinderGeometry(2 * s, 15 * s, 102 * s, 5), primary, 0, 48 * s, 0);
       addMesh(new THREE.OctahedronGeometry(8 * s, 0), accent, 0, 103 * s, 0);
       for (const x of [-24, 24]) {
@@ -2121,19 +2146,19 @@ export function addMapSignatureLandmark(
       for (let i = 0; i < heights.length; i++) {
         const x = (i - 1.5) * 28 * s;
         const h = heights[i] * s;
-        addMesh(new THREE.BoxGeometry(22 * s, h, 22 * s), primary, x, h * 0.5, 0);
-        const band = addMesh(new THREE.BoxGeometry(22.8 * s, 3.2 * s, 22.8 * s), accent, x, h * 0.68, 0);
+        addMesh(createChamferedLandmarkBox(22 * s, h, 22 * s), primary, x, h * 0.5, 0);
+        const band = addMesh(createChamferedLandmarkBox(22.8 * s, 3.2 * s, 22.8 * s), accent, x, h * 0.68, 0);
         band.position.z = 0;
-        addMesh(new THREE.BoxGeometry(3 * s, 9 * s, 3 * s), glow, x, h + 5 * s, 0);
+        addMesh(createChamferedLandmarkBox(3 * s, 9 * s, 3 * s), glow, x, h + 5 * s, 0);
       }
       break;
     }
     case 'airship': {
       const hull = addMesh(new THREE.SphereGeometry(1, 18, 12), primary, 0, 0, 0);
       hull.scale.set(74 * s, 22 * s, 28 * s);
-      addMesh(new THREE.BoxGeometry(44 * s, 8 * s, 18 * s), accent, 0, -24 * s, 0);
+      addMesh(createChamferedLandmarkBox(44 * s, 8 * s, 18 * s), accent, 0, -24 * s, 0);
       for (const x of [-54, 54]) {
-        const fin = addMesh(new THREE.BoxGeometry(22 * s, 3 * s, 20 * s), primary, x * s, 0, 0);
+        const fin = addMesh(createChamferedLandmarkBox(22 * s, 3 * s, 20 * s), primary, x * s, 0, 0);
         fin.rotation.z = x < 0 ? 0.2 : -0.2;
       }
       addMesh(new THREE.ConeGeometry(8 * s, 28 * s, 8), accent, 0, -8 * s, 24 * s).rotation.x = Math.PI / 2;
@@ -2153,21 +2178,21 @@ export function addMapSignatureLandmark(
       const core = addMesh(new THREE.SphereGeometry(17 * s, 16, 12), primary, 0, 0, 0);
       core.scale.set(1.0, 0.76, 1.0);
       for (const side of [-1, 1]) {
-        const panel = addMesh(new THREE.BoxGeometry(54 * s, 2.2 * s, 22 * s), primary, side * 72 * s, 0, 0);
+        const panel = addMesh(createChamferedLandmarkBox(54 * s, 2.2 * s, 22 * s), primary, side * 72 * s, 0, 0);
         panel.rotation.y = side * 0.12;
         for (let i = 0; i < 4; i++) {
-          addMesh(new THREE.BoxGeometry(1.1 * s, 2.6 * s, 22 * s), accent, side * (52 + i * 13) * s, 0, 0);
+          addMesh(createChamferedLandmarkBox(1.1 * s, 2.6 * s, 22 * s), accent, side * (52 + i * 13) * s, 0, 0);
         }
       }
       break;
     }
     case 'fortress': {
-      addMesh(new THREE.BoxGeometry(112 * s, 38 * s, 54 * s), primary, 0, 0, 0);
+      addMesh(createChamferedLandmarkBox(112 * s, 38 * s, 54 * s), primary, 0, 0, 0);
       for (const x of [-48, 48]) {
-        addMesh(new THREE.BoxGeometry(24 * s, 92 * s, 24 * s), primary, x * s, 55 * s, 0);
+        addMesh(createChamferedLandmarkBox(24 * s, 92 * s, 24 * s), primary, x * s, 55 * s, 0);
         addMesh(new THREE.ConeGeometry(16 * s, 24 * s, 4), accent, x * s, 112 * s, 0);
       }
-      addMesh(new THREE.BoxGeometry(42 * s, 8 * s, 58 * s), accent, 0, 24 * s, 0);
+      addMesh(createChamferedLandmarkBox(42 * s, 8 * s, 58 * s), accent, 0, 24 * s, 0);
       break;
     }
     case 'spire': {
