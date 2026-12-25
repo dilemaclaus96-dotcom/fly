@@ -47,7 +47,7 @@ export interface MapEncounterMix {
 
 type BlueprintDef = Omit<MapEncounterMix, 'mapId' | 'mapIndex' | 'chapter' | 'theme' | 'difficultyTier'>;
 
-// Strictly <= 3 distinct obstacle mechanics per map (balanced 2-3 per track across the 10-set-piece pool!)
+// At most 3 active encounter mechanics per map; two additional catalog entries describe missile pickup challenge variants.
 const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
   // ==================== CHAPTER 1: THRILLING VARIETY (9 onboarding, then 12..18) ====================
   canyon: {
@@ -277,7 +277,7 @@ export function buildInterleavedEncounterSequence(
 
 /**
  * Generates balanced, readable, high-stakes set-piece specs across all 30 maps.
- * - Max 3 distinct obstacle mechanics per map (out of the 10-piece catalog)
+ * - Max 3 distinct obstacle mechanics per map (9 core mechanics; two catalog entries are pickup challenge variants)
  * - Zero circular stone rings
  * - Preserves storm hydro-tunnel & steep escape pull-up clearance
  */
