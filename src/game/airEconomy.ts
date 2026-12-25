@@ -20,12 +20,12 @@ export const MISSILE_PACK_QTY = 2;
 export const MISSILE_PACK_COST_FLYS = 120;
 export const KILL_BONUS_FLYS = 40;
 export const FLYS_PER_COIN = 10;
-export const MAX_MAP_MISSILE_PICKUPS = 5;
+export const MAX_MAP_MISSILE_PICKUPS = 4;
 export const FREE_MAP_IDS: MapId[] = MAPS.filter((m) => m.isFree).map((m) => m.id);
 export const FREE_PLANE_IDS: PlaneId[] = PLANES.filter((p) => p.isFree).map((p) => p.id);
 
 /**
- * Computes collectible in-flight missile pickup count per track (strictly <= 5).
+ * Computes collectible in-flight missile pickup count per track (strictly <= 4).
  * Scales cleanly with track difficulty tier & course length; track pickups are
  * single-race temporary ammo only and NEVER accumulate into persistent Hangar reserve.
  */
