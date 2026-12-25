@@ -1293,6 +1293,49 @@ test('10x10 balance simulation across 6-16yo skill tiers maintains tension, unde
   assert.ok(teenFree.survivalRatePct >= 65 && teenFree.survivalRatePct <= 100, `Expected healthy teen survival band, got ${teenFree.survivalRatePct}%`);
 });
 
+test('Chapter II maps 11–20 have mission-feasible career-matched ace runs', () => {
+  const baseSave = createDefaultSave();
+  const ch2Save = {
+    ...baseSave,
+    armorLevels: {
+      miraj_4: 2,
+      yastreb_m: 2,
+      valkyrie_gt: 2,
+      mirage_v: 2,
+      buran_9: 2,
+      phantom_x: 2,
+      thunder_s: 2,
+    },
+  };
+
+  for (const map of MAPS.filter((candidate) => candidate.chapter === 2)) {
+    const planeIndex = Math.min(8, Math.max(3, map.index - 8));
+    const planeId = PLANES[planeIndex].id;
+    const race = simulateRace(planeId, map.id, 'ace_15yo', ch2Save, map.index);
+    assert.equal(race.survived, true, `Ace must finish Chapter II Map ${map.index} (${map.id})`);
+    const mission = evaluateMissionProgress(map.id, {
+      survived: race.survived,
+      reachedFinish: race.survived,
+      placement: race.placement,
+      kills: race.kills,
+      ringsPassed: race.coinsCollected,
+      coinsCollected: race.coinsCollected,
+      stuntsPassed: race.stuntsPassed,
+      nearMisses: race.nearMisses,
+      barrelRolls: 0,
+      finalArmorPct: Math.round((race.finalArmor / Math.max(1, race.maxArmor)) * 100),
+      boostTimeSec: race.boostTimeSec,
+      obstacleHits: race.obstacleHits,
+      missilesCollected: race.missilesCollected,
+    });
+    assert.equal(
+      mission.completed,
+      true,
+      `Career-matched ace should be able to complete Map ${map.index} mission ${map.mission.type}: ${mission.current}/${mission.target}`
+    );
+  }
+});
+
 test('virtual podium ceremony triggers strictly for 1st-3rd place with stepped elevations and exact player/bot aircraft slots', () => {
   assert.equal(shouldShowPodiumCeremony(true, true, 1), true);
   assert.equal(shouldShowPodiumCeremony(true, true, 2), true);
