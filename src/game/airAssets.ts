@@ -62,7 +62,18 @@ import mapCardObsidianCanyon from '../assets/images/map_obsidian_canyon_17980861
 import mapCardZenithOrbit from '../assets/images/map_zenith_orbit_1798086188202.jpg';
 
 import type { MapDef, MapId, MapTheme, PlaneId } from './airCatalog';
-import { SPACE_MAP_CARD_ART } from './spaceMapCardArt';
+import {
+  spaceCardLumen,
+  spaceCardCinder,
+  spaceCardAstra,
+  spaceCardCryo,
+  spaceCardVerdant,
+  spaceCardRedshift,
+  spaceCardNacre,
+  spaceCardEuropa,
+  spaceCardShardbelt,
+  spaceCardHelios,
+} from './spaceMapCardArt';
 
 export const AIR_ASSETS = {
   skyCanyonPanorama,
@@ -160,16 +171,16 @@ export const MAP_THEME_ART: Record<MapTheme, string> = {
 // All 30 tracks display distinct 16:9 scenic covers matching their chapter, lighting, and biome
 export const MAP_CARD_ART: Record<MapId, string> = {
   // Chapter 1 (1..10)
-  canyon: SPACE_MAP_CARD_ART.canyon!,
-  emerald_bay: SPACE_MAP_CARD_ART.emerald_bay!,
-  alpine: SPACE_MAP_CARD_ART.alpine!,
-  glacier: SPACE_MAP_CARD_ART.glacier!,
-  sunset_city: SPACE_MAP_CARD_ART.sunset_city!,
-  sahara: SPACE_MAP_CARD_ART.sahara!,
-  neon_city: SPACE_MAP_CARD_ART.neon_city!,
-  storm_sea: SPACE_MAP_CARD_ART.storm_sea!,
-  volcano: SPACE_MAP_CARD_ART.volcano!,
-  stratosphere: SPACE_MAP_CARD_ART.stratosphere!,
+  canyon: spaceCardLumen,
+  emerald_bay: spaceCardCinder,
+  alpine: spaceCardAstra,
+  glacier: spaceCardCryo,
+  sunset_city: spaceCardVerdant,
+  sahara: spaceCardRedshift,
+  neon_city: spaceCardNacre,
+  storm_sea: spaceCardEuropa,
+  volcano: spaceCardShardbelt,
+  stratosphere: spaceCardHelios,
   // Chapter 2 (11..20)
   red_mesa_rally: mapCardRedMesa,
   iron_fortress: mapCardIronFortress,
