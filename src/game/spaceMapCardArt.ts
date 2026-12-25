@@ -1,0 +1,73 @@
+import type { MapId } from './airCatalog';
+
+type SpacePreview = {
+  id: MapId;
+  sky: string;
+  nebula: string;
+  planet: string;
+  accent: string;
+  horizon: string;
+  scene: string;
+};
+
+const PREVIEWS: SpacePreview[] = [
+  { id: 'canyon', sky: '#071a36', nebula: '#1b718a', planet: '#b7dbea', accent: '#46eaff', horizon: '#102d48', scene: 'canyon' },
+  { id: 'emerald_bay', sky: '#180d20', nebula: '#9b3044', planet: '#ff9b67', accent: '#ff714d', horizon: '#30151f', scene: 'volcano' },
+  { id: 'alpine', sky: '#071a2a', nebula: '#1c6b85', planet: '#8bb8d1', accent: '#45e8f4', horizon: '#172d3a', scene: 'foundry' },
+  { id: 'glacier', sky: '#061d3b', nebula: '#247d9d', planet: '#b8efff', accent: '#83f7e9', horizon: '#123854', scene: 'ice' },
+  { id: 'sunset_city', sky: '#062b35', nebula: '#187c72', planet: '#90e7c7', accent: '#8dffd0', horizon: '#123d38', scene: 'jungle' },
+  { id: 'sahara', sky: '#281424', nebula: '#9f4b4c', planet: '#f5b77b', accent: '#ffd17c', horizon: '#482536', scene: 'badlands' },
+  { id: 'neon_city', sky: '#0b1234', nebula: '#493b8b', planet: '#b9c9ed', accent: '#6beaff', horizon: '#171c42', scene: 'city' },
+  { id: 'storm_sea', sky: '#031b31', nebula: '#126b88', planet: '#79dce9', accent: '#a3f6ff', horizon: '#082d47', scene: 'ocean' },
+  { id: 'volcano', sky: '#090f26', nebula: '#354d80', planet: '#9aaed1', accent: '#ffb76a', horizon: '#171d36', scene: 'asteroids' },
+  { id: 'stratosphere', sky: '#060f2a', nebula: '#285e9a', planet: '#e8b96d', accent: '#ffe18a', horizon: '#111f3d', scene: 'orbital' },
+];
+
+function sceneMarkup(scene: string, accent: string, horizon: string): string {
+  switch (scene) {
+    case 'canyon':
+      return `<path d="M0 335 92 214 184 285 256 179 335 298 430 226 520 317 620 220 720 300 825 190 960 310V540H0Z" fill="${horizon}"/><path d="M0 408 125 310 235 380 345 290 460 395 580 300 700 390 815 285 960 390V540H0Z" fill="#08182d"/><path d="M330 400Q470 310 610 400" fill="none" stroke="${accent}" stroke-width="14" opacity=".8"/><path d="M0 470 960 430" stroke="${accent}" stroke-width="7" opacity=".9"/><path d="M140 305 165 260 195 308 165 320Z M752 318 785 260 819 320 784 333Z" fill="${accent}" opacity=".65"/>`;
+    case 'volcano':
+      return `<path d="M0 420 140 330 260 370 420 170 590 385 700 315 820 385 960 290V540H0Z" fill="${horizon}"/><path d="M330 265 420 170 515 280 472 270 445 303 420 286 390 310Z" fill="${accent}" opacity=".9"/><path d="M0 463Q180 422 320 470T640 462T960 440V540H0Z" fill="#170d1b"/><path d="M0 488Q170 460 300 495T610 490T960 468" fill="none" stroke="${accent}" stroke-width="8" opacity=".8"/>`;
+    case 'foundry':
+      return `<g stroke="${accent}" stroke-width="12" fill="none" opacity=".82"><path d="M100 420V225H360V420M130 260H330M130 325H330M160 225V420M300 225V420"/><path d="M610 420V165H865V420M640 205H835M640 280H835M680 165V420M810 165V420"/><path d="M470 175V380M470 185H580M535 185V300M470 300 555 350"/></g><path d="M0 448H960V540H0Z" fill="${horizon}"/><path d="M80 450 250 430 400 450 590 420 820 450" fill="none" stroke="#91b9cd" stroke-width="9"/>`;
+    case 'ice':
+      return `<path d="M0 430 90 300 185 360 295 155 400 370 510 215 610 365 720 165 845 350 960 245V540H0Z" fill="${horizon}"/><path d="M90 300 185 360 295 155 260 345 190 390Z M510 215 610 365 720 165 685 340 610 390Z" fill="${accent}" opacity=".36"/><path d="M0 465Q220 420 410 470T780 450T960 465" fill="none" stroke="${accent}" stroke-width="10"/><path d="M110 245Q300 150 490 230T870 205" fill="none" stroke="#80ffc9" stroke-width="7" opacity=".55"/>`;
+    case 'jungle':
+      return `<path d="M0 420Q90 270 210 370T420 330T650 370T960 300V540H0Z" fill="${horizon}"/><g fill="${accent}" opacity=".58"><path d="M90 405Q105 255 145 185Q195 260 180 405Z"/><path d="M260 415Q290 235 345 145Q400 245 385 415Z"/><path d="M690 425Q700 255 760 170Q820 270 805 425Z"/><path d="M835 420Q850 300 900 235Q945 310 930 420Z"/></g><g fill="#e1fff0" opacity=".78"><circle cx="145" cy="210" r="20"/><circle cx="345" cy="168" r="25"/><circle cx="760" cy="193" r="22"/></g><path d="M0 492Q240 445 480 490T960 475" fill="none" stroke="#74e9c4" stroke-width="7"/>`;
+    case 'badlands':
+      return `<path d="M0 390 145 290 250 360 370 230 515 375 665 260 800 355 960 255V540H0Z" fill="${horizon}"/><path d="M0 455Q135 380 270 445T545 440T810 420T960 438V540H0Z" fill="#24172b"/><path d="M90 430Q200 390 310 430T540 427T780 410T960 425" fill="none" stroke="${accent}" stroke-width="9"/><path d="M380 230 420 188 462 248" fill="none" stroke="#ffd99d" stroke-width="8" opacity=".7"/>`;
+    case 'city':
+      return `<g fill="${horizon}" stroke="${accent}" stroke-width="4"><path d="M45 450V300H125V450ZM145 450V220H235V450ZM255 450V275H330V450ZM360 450V170H455V450ZM485 450V245H560V450ZM590 450V195H685V450ZM710 450V285H800V450ZM825 450V225H915V450Z"/></g><g fill="${accent}" opacity=".75">${Array.from({length:28},(_,i)=>`<rect x="${62+(i%7)*122}" y="${320+Math.floor(i/7)*34}" width="12" height="10"/>`).join('')}</g><path d="M0 475H960" stroke="#6beaff" stroke-width="8"/>`;
+    case 'ocean':
+      return `<path d="M0 320Q180 260 345 330T680 320T960 305V540H0Z" fill="${horizon}"/><path d="M0 385Q210 325 420 390T840 375T960 390" fill="none" stroke="${accent}" stroke-width="10" opacity=".8"/><path d="M110 345Q180 220 255 345M690 345Q765 205 845 345" fill="none" stroke="#baf8ff" stroke-width="16" opacity=".7"/><g fill="${accent}" opacity=".62"><circle cx="220" cy="435" r="8"/><circle cx="285" cy="465" r="6"/><circle cx="720" cy="440" r="9"/><circle cx="790" cy="468" r="6"/></g>`;
+    case 'asteroids':
+      return `<g fill="${horizon}" stroke="${accent}" stroke-width="4"><path d="M30 265 68 200 142 184 188 238 160 300 80 315Z"/><path d="M310 330 354 245 445 225 510 275 492 365 390 385Z"/><path d="M675 210 730 125 810 140 856 220 820 290 725 275Z"/><path d="M820 390 850 340 915 345 945 405 920 455 850 448Z"/></g><path d="M0 468 960 420" stroke="${accent}" stroke-width="7" opacity=".7"/><path d="M455 380V250H540V380M440 280H555" stroke="#c6d9eb" stroke-width="10" fill="none"/>`;
+    default:
+      return `<circle cx="480" cy="330" r="125" fill="none" stroke="${accent}" stroke-width="18" opacity=".85"/><path d="M0 450 160 380 300 440 450 355 610 430 760 360 960 425V540H0Z" fill="${horizon}"/><path d="M0 470H960" stroke="${accent}" stroke-width="8"/><g fill="#b5cbe4"><rect x="150" y="350" width="100" height="72"/><rect x="710" y="345" width="150" height="77"/></g><g fill="${accent}"><rect x="160" y="325" width="14" height="112"/><rect x="190" y="325" width="14" height="112"/><rect x="220" y="325" width="14" height="112"/><rect x="730" y="320" width="14" height="120"/><rect x="760" y="320" width="14" height="120"/><rect x="790" y="320" width="14" height="120"/></g>`;
+  }
+}
+
+function createPreview(preview: SpacePreview): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540">
+    <defs>
+      <linearGradient id="sky" x2="0" y2="1"><stop stop-color="${preview.sky}"/><stop offset="1" stop-color="${preview.nebula}"/></linearGradient>
+      <radialGradient id="glow"><stop stop-color="${preview.accent}" stop-opacity=".62"/><stop offset="1" stop-color="${preview.accent}" stop-opacity="0"/></radialGradient>
+      <linearGradient id="track" x2="0" y2="1"><stop stop-color="${preview.accent}"/><stop offset="1" stop-color="#14213c"/></linearGradient>
+    </defs>
+    <rect width="960" height="540" fill="url(#sky)"/>
+    <ellipse cx="760" cy="170" rx="300" ry="180" fill="url(#glow)"/>
+    <g fill="#fff" opacity=".76">${Array.from({length:52},(_,i)=>`<circle cx="${(i*173+31)%960}" cy="${(i*97+21)%250}" r="${i%7===0?2.3:1.2}"/>`).join('')}</g>
+    <circle cx="715" cy="160" r="100" fill="${preview.planet}" opacity=".9"/>
+    <path d="M600 154Q710 62 830 130" stroke="${preview.accent}" stroke-width="8" fill="none" opacity=".8"/>
+    <path d="M0 350Q250 300 480 352T960 330V540H0Z" fill="${preview.horizon}" opacity=".55"/>
+    ${sceneMarkup(preview.scene,preview.accent,preview.horizon)}
+    <path d="M0 500Q240 465 480 482T960 455" stroke="url(#track)" stroke-width="15" fill="none" opacity=".92"/>
+    <path d="M0 500Q240 465 480 482T960 455" stroke="#effcff" stroke-width="2.5" stroke-dasharray="24 20" fill="none" opacity=".75"/>
+  </svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+export const SPACE_MAP_CARD_ART: Partial<Record<MapId, string>> = Object.fromEntries(
+  PREVIEWS.map((preview) => [preview.id, createPreview(preview)])
+) as Partial<Record<MapId, string>>;
