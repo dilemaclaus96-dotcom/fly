@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+import BabylonEnginePreview from './components/BabylonEnginePreview';
 import { SAVE_KEY } from './game/airEconomy';
 import './index.css';
 
@@ -72,8 +73,10 @@ class RootErrorBoundary extends React.Component<
   }
 }
 
+const showBabylonPreview = new URLSearchParams(window.location.search).get('renderer') === 'babylon';
+
 createRoot(document.getElementById('root')!).render(
   <RootErrorBoundary>
-    <App />
+    {showBabylonPreview ? <BabylonEnginePreview /> : <App />}
   </RootErrorBoundary>
 );
