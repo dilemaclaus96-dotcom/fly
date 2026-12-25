@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { MAPS, PLANES } from './airCatalog';
+import { MAPS, PLANES } from '../airCatalog';
 import { AIRCRAFT_ROLE_PROFILES, MAP_WORLD_PROFILES } from './babylonContentProfile';
 
 test('all 30 maps have a unique world identity and signature art direction', () => {

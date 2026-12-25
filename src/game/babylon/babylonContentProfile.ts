@@ -1,4 +1,4 @@
-import type { MapId, PlaneId } from './airCatalog';
+import type { MapId, PlaneId } from '../airCatalog';
 
 export interface MapWorldProfile {
   worldType: string;
