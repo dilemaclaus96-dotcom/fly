@@ -1991,6 +1991,214 @@ export function addAlpinePassLandmarks(
   }
 }
 
+type MapSignatureKind =
+  | 'arch'
+  | 'pagoda'
+  | 'obelisk'
+  | 'skyline'
+  | 'airship'
+  | 'vent'
+  | 'orbital'
+  | 'fortress'
+  | 'spire'
+  | 'crystal';
+
+interface MapSignatureSpec {
+  kind: MapSignatureKind;
+  t: number;
+  side: -1 | 1;
+  elevation: number;
+  scale: number;
+  primary: number;
+  accent: number;
+}
+
+// One distinct distant silhouette for every later track. These are scenic landmarks,
+// not gates or collision objects, and sit outside the racing corridor.
+const MAP_SIGNATURES: Partial<Record<MapDef['id'], MapSignatureSpec>> = {
+  glacier: { kind: 'crystal', t: 0.42, side: -1, elevation: 210, scale: 1.05, primary: 0x7dd3fc, accent: 0x34d399 },
+  sunset_city: { kind: 'pagoda', t: 0.58, side: 1, elevation: 190, scale: 1.0, primary: 0x7c2d52, accent: 0xfbbf24 },
+  sahara: { kind: 'obelisk', t: 0.36, side: -1, elevation: 180, scale: 1.1, primary: 0xc28b4b, accent: 0xfde68a },
+  neon_city: { kind: 'skyline', t: 0.64, side: 1, elevation: 205, scale: 1.0, primary: 0x1e3a8a, accent: 0x22d3ee },
+  storm_sea: { kind: 'airship', t: 0.48, side: -1, elevation: 225, scale: 1.0, primary: 0x475569, accent: 0x38bdf8 },
+  volcano: { kind: 'vent', t: 0.72, side: 1, elevation: 185, scale: 1.1, primary: 0x45201b, accent: 0xff6b35 },
+  stratosphere: { kind: 'orbital', t: 0.55, side: -1, elevation: 245, scale: 1.0, primary: 0x475569, accent: 0xfacc15 },
+  red_mesa_rally: { kind: 'arch', t: 0.32, side: 1, elevation: 200, scale: 1.2, primary: 0x9a4b2b, accent: 0xf59e0b },
+  iron_fortress: { kind: 'fortress', t: 0.66, side: -1, elevation: 205, scale: 1.05, primary: 0x475569, accent: 0xef4444 },
+  pine_avalanche: { kind: 'spire', t: 0.38, side: 1, elevation: 235, scale: 1.15, primary: 0x64748b, accent: 0xe0f2fe },
+  aurora_drift: { kind: 'crystal', t: 0.7, side: -1, elevation: 235, scale: 1.25, primary: 0x38bdf8, accent: 0xa78bfa },
+  crimson_pagoda: { kind: 'pagoda', t: 0.44, side: 1, elevation: 205, scale: 1.2, primary: 0x991b1b, accent: 0xfbbf24 },
+  mirage_dunes: { kind: 'obelisk', t: 0.74, side: -1, elevation: 190, scale: 1.25, primary: 0xb77936, accent: 0x38bdf8 },
+  cyber_grid: { kind: 'skyline', t: 0.35, side: 1, elevation: 220, scale: 1.2, primary: 0x312e81, accent: 0xf472b6 },
+  maelstrom_dive: { kind: 'airship', t: 0.62, side: -1, elevation: 250, scale: 1.2, primary: 0x334155, accent: 0x67e8f9 },
+  magma_ridge: { kind: 'vent', t: 0.4, side: 1, elevation: 210, scale: 1.3, primary: 0x292524, accent: 0xf97316 },
+  solar_ring: { kind: 'orbital', t: 0.72, side: -1, elevation: 260, scale: 1.2, primary: 0x334155, accent: 0xfde047 },
+  obsidian_canyon: { kind: 'arch', t: 0.6, side: 1, elevation: 230, scale: 1.35, primary: 0x292524, accent: 0xa78bfa },
+  bunker_gauntlet: { kind: 'fortress', t: 0.34, side: -1, elevation: 225, scale: 1.25, primary: 0x1e293b, accent: 0xf97316 },
+  thunder_peaks: { kind: 'spire', t: 0.68, side: 1, elevation: 265, scale: 1.35, primary: 0x64748b, accent: 0xfde68a },
+  frostbite_chasm: { kind: 'crystal', t: 0.4, side: -1, elevation: 255, scale: 1.45, primary: 0x67e8f9, accent: 0xa5f3fc },
+  amber_metropolis: { kind: 'pagoda', t: 0.72, side: 1, elevation: 225, scale: 1.35, primary: 0x92400e, accent: 0xfef08a },
+  sirocco_sprint: { kind: 'obelisk', t: 0.42, side: -1, elevation: 215, scale: 1.4, primary: 0xd97706, accent: 0xfef3c7 },
+  midnight_overdrive: { kind: 'skyline', t: 0.68, side: 1, elevation: 245, scale: 1.35, primary: 0x111827, accent: 0x818cf8 },
+  kraken_trench: { kind: 'airship', t: 0.4, side: -1, elevation: 275, scale: 1.35, primary: 0x1e293b, accent: 0x22d3ee },
+  inferno_core: { kind: 'vent', t: 0.64, side: 1, elevation: 235, scale: 1.5, primary: 0x1c1917, accent: 0xfb3c1f },
+  zenith_orbit: { kind: 'orbital', t: 0.52, side: -1, elevation: 285, scale: 1.4, primary: 0x1e293b, accent: 0xfacc15 },
+};
+
+export function addMapSignatureLandmark(
+  spline: THREE.CatmullRomCurve3,
+  map: MapDef,
+  worldGroup: THREE.Group
+): void {
+  const spec = MAP_SIGNATURES[map.id];
+  if (!spec) return;
+
+  const point = spline.getPointAt(spec.t);
+  const tangent = spline.getTangentAt(spec.t).normalize();
+  const right = new THREE.Vector3().crossVectors(tangent, WORLD_UP).normalize();
+  const basis = new THREE.Matrix4().makeBasis(right, WORLD_UP, tangent);
+  const group = new THREE.Group();
+  group.name = `signature-${map.id}`;
+  group.position.copy(point).addScaledVector(right, spec.side * 252);
+  group.position.y = point.y + spec.elevation;
+  group.quaternion.setFromRotationMatrix(basis);
+
+  const primary = new THREE.MeshStandardMaterial({
+    color: spec.primary,
+    metalness: 0.62,
+    roughness: 0.36,
+  });
+  const accent = new THREE.MeshStandardMaterial({
+    color: spec.accent,
+    emissive: spec.accent,
+    emissiveIntensity: 0.32,
+    metalness: 0.68,
+    roughness: 0.24,
+  });
+  const glow = new THREE.MeshBasicMaterial({ color: spec.accent });
+  const s = spec.scale;
+  const addMesh = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
+
+  switch (spec.kind) {
+    case 'arch': {
+      addMesh(new THREE.TorusGeometry(42 * s, 5.2 * s, 8, 28, Math.PI), primary, 0, 0, 0);
+      for (const x of [-42, 42]) {
+        addMesh(new THREE.CylinderGeometry(8 * s, 11 * s, 54 * s, 8), primary, x * s, -25 * s, 0);
+      }
+      addMesh(new THREE.BoxGeometry(104 * s, 3 * s, 12 * s), accent, 0, -50 * s, 0);
+      break;
+    }
+    case 'pagoda': {
+      addMesh(new THREE.BoxGeometry(34 * s, 54 * s, 34 * s), primary, 0, 26 * s, 0);
+      for (let tier = 0; tier < 3; tier++) {
+        const roof = new THREE.Mesh(
+          new THREE.CylinderGeometry((25 - tier * 4) * s, (39 - tier * 4) * s, 7 * s, 4),
+          tier === 1 ? accent : primary
+        );
+        roof.rotation.y = Math.PI / 4;
+        roof.position.y = (55 + tier * 23) * s;
+        group.add(roof);
+        addMesh(new THREE.BoxGeometry(2.4 * s, 18 * s, 2.4 * s), accent, 0, (66 + tier * 23) * s, 0);
+      }
+      break;
+    }
+    case 'obelisk': {
+      addMesh(new THREE.BoxGeometry(48 * s, 9 * s, 48 * s), primary, 0, -4 * s, 0);
+      addMesh(new THREE.CylinderGeometry(2 * s, 15 * s, 102 * s, 5), primary, 0, 48 * s, 0);
+      addMesh(new THREE.OctahedronGeometry(8 * s, 0), accent, 0, 103 * s, 0);
+      for (const x of [-24, 24]) {
+        addMesh(new THREE.TorusGeometry(7 * s, 1.2 * s, 6, 12), accent, x * s, 10 * s, 0);
+      }
+      break;
+    }
+    case 'skyline': {
+      const heights = [76, 118, 92, 145];
+      for (let i = 0; i < heights.length; i++) {
+        const x = (i - 1.5) * 28 * s;
+        const h = heights[i] * s;
+        addMesh(new THREE.BoxGeometry(22 * s, h, 22 * s), primary, x, h * 0.5, 0);
+        const band = addMesh(new THREE.BoxGeometry(22.8 * s, 3.2 * s, 22.8 * s), accent, x, h * 0.68, 0);
+        band.position.z = 0;
+        addMesh(new THREE.BoxGeometry(3 * s, 9 * s, 3 * s), glow, x, h + 5 * s, 0);
+      }
+      break;
+    }
+    case 'airship': {
+      const hull = addMesh(new THREE.SphereGeometry(1, 18, 12), primary, 0, 0, 0);
+      hull.scale.set(74 * s, 22 * s, 28 * s);
+      addMesh(new THREE.BoxGeometry(44 * s, 8 * s, 18 * s), accent, 0, -24 * s, 0);
+      for (const x of [-54, 54]) {
+        const fin = addMesh(new THREE.BoxGeometry(22 * s, 3 * s, 20 * s), primary, x * s, 0, 0);
+        fin.rotation.z = x < 0 ? 0.2 : -0.2;
+      }
+      addMesh(new THREE.ConeGeometry(8 * s, 28 * s, 8), accent, 0, -8 * s, 24 * s).rotation.x = Math.PI / 2;
+      for (const x of [-30, 0, 30]) addMesh(new THREE.SphereGeometry(2.2 * s, 8, 6), glow, x * s, -25 * s, 0);
+      break;
+    }
+    case 'vent': {
+      addMesh(new THREE.CylinderGeometry(20 * s, 42 * s, 48 * s, 12, 1, true), primary, 0, 0, 0);
+      addMesh(new THREE.TorusGeometry(31 * s, 5 * s, 8, 18), accent, 0, 24 * s, 0);
+      addMesh(new THREE.ConeGeometry(13 * s, 44 * s, 8), glow, 0, 48 * s, 0);
+      addMesh(new THREE.OctahedronGeometry(10 * s, 0), accent, 0, 76 * s, 0);
+      break;
+    }
+    case 'orbital': {
+      const ring = addMesh(new THREE.TorusGeometry(52 * s, 4 * s, 8, 32), accent, 0, 0, 0);
+      ring.rotation.set(0.58, 0.2, 0.32);
+      const core = addMesh(new THREE.SphereGeometry(17 * s, 16, 12), primary, 0, 0, 0);
+      core.scale.set(1.0, 0.76, 1.0);
+      for (const side of [-1, 1]) {
+        const panel = addMesh(new THREE.BoxGeometry(54 * s, 2.2 * s, 22 * s), primary, side * 72 * s, 0, 0);
+        panel.rotation.y = side * 0.12;
+        for (let i = 0; i < 4; i++) {
+          addMesh(new THREE.BoxGeometry(1.1 * s, 2.6 * s, 22 * s), accent, side * (52 + i * 13) * s, 0, 0);
+        }
+      }
+      break;
+    }
+    case 'fortress': {
+      addMesh(new THREE.BoxGeometry(112 * s, 38 * s, 54 * s), primary, 0, 0, 0);
+      for (const x of [-48, 48]) {
+        addMesh(new THREE.BoxGeometry(24 * s, 92 * s, 24 * s), primary, x * s, 55 * s, 0);
+        addMesh(new THREE.ConeGeometry(16 * s, 24 * s, 4), accent, x * s, 112 * s, 0);
+      }
+      addMesh(new THREE.BoxGeometry(42 * s, 8 * s, 58 * s), accent, 0, 24 * s, 0);
+      break;
+    }
+    case 'spire': {
+      for (let i = 0; i < 5; i++) {
+        const x = (i - 2) * 25 * s;
+        const h = (72 + (i % 3) * 26) * s;
+        addMesh(new THREE.ConeGeometry((15 + (i % 2) * 5) * s, h, 7), primary, x, h * 0.5, 0);
+        addMesh(new THREE.ConeGeometry(12 * s, 22 * s, 7), accent, x, h * 0.78, 0);
+      }
+      break;
+    }
+    case 'crystal': {
+      for (let i = 0; i < 5; i++) {
+        const x = (i - 2) * 24 * s;
+        const crystal = addMesh(
+          new THREE.OctahedronGeometry((17 + (i % 2) * 7) * s, 1),
+          i % 2 === 0 ? primary : accent,
+          x,
+          (34 + (i % 3) * 12) * s,
+          0
+        );
+        crystal.scale.y = 2.6;
+        crystal.rotation.z = (i - 2) * 0.12;
+      }
+      break;
+    }
+  }
+
+  worldGroup.add(group);
+}
+
 export function buildRaceWorld(
   map: MapDef,
   textures: WorldTextures,
@@ -2698,6 +2906,8 @@ export function buildRaceWorld(
   if (map.id === 'alpine') {
     addAlpinePassLandmarks(spline, worldGroup);
   }
+
+  addMapSignatureLandmark(spline, map, worldGroup);
 
   // Dramatic glowing sun/planet corona disc floating high downrange for cinematic horizon depth
   if (
