@@ -2005,6 +2005,10 @@ export class AirRaceEngine {
     const lenScale = (boosting ? 1.75 : 0.72 + speedNorm * 0.42) * flicker;
     for (const flame of rig.afterburners) {
       flame.scale.set(boosting ? 1.2 : 0.9, lenScale, boosting ? 1.2 : 0.9);
+      const flameMaterial = flame.material as THREE.MeshBasicMaterial;
+      flameMaterial.opacity = boosting
+        ? 0.98
+        : THREE.MathUtils.clamp(0.42 + Math.max(0, speedNorm) * 0.22, 0.38, 0.74);
     }
   }
 
