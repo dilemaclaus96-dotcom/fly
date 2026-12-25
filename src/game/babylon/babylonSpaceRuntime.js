@@ -12,6 +12,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { GlowLayer } from '@babylonjs/core/Layers/glowLayer';
 import { MAPS, PLANES } from '../airCatalog';
 import { calculateFlightForces } from './babylonFlightModel';
@@ -155,9 +156,9 @@ function createWing(scene, name, sign, points, material, root) {
   }
   const mesh = new Mesh(name, scene);
   const normals = [];
-  const { VertexData } = requireVertexDataShim;
-  void VertexData;
-  mesh.setVerticesData(VertexBuffer.PositionKind, positions);
+  VertexData.ComputeNormals(positions, indices, normals);
+  mesh.setVerticesData(VertexBuffer.PositionKind, positions, true);
+  mesh.setVerticesData(VertexBuffer.NormalKind, normals, true);
   mesh.setIndices(indices);
   mesh.material = material;
   mesh.parent = root;
@@ -165,8 +166,6 @@ function createWing(scene, name, sign, points, material, root) {
   mesh.convertToFlatShadedMesh();
   return mesh;
 }
-
-const requireVertexDataShim = { VertexData: null };
 
 function createAircraft(scene, planeDef) {
   const spec = AIRFRAME[planeDef.silhouette] || AIRFRAME.swept_twin;
@@ -360,8 +359,12 @@ function createPlanet(scene, mapDef) {
     const c = n > 0.18 ? land : n > -0.32 ? base : ocean;
     colors.push(c.r, c.g, c.b, 1);
   }
-  planet.updateVerticesData(VertexBuffer.PositionKind, positions);
-  planet.setVerticesData(VertexBuffer.ColorKind, colors);
+  const indices = planet.getIndices();
+  const normals = [];
+  VertexData.ComputeNormals(positions, indices, normals);
+  planet.setVerticesData(VertexBuffer.PositionKind, positions, true);
+  planet.setVerticesData(VertexBuffer.NormalKind, normals, true);
+  planet.setVerticesData(VertexBuffer.ColorKind, colors, true);
   planet.refreshBoundingInfo();
   planet.material = pbr(scene, 'planet-' + mapDef.id + '-stratified-surface', '#ffffff', 0.06, 0.94);
   planet.material.useVertexColors = true;
@@ -748,7 +751,8 @@ export class BabylonSpaceRuntime {
     createStation(this.scene, this.mapDef);
     this.buildTrack(samples);
     buildThemeLandmarks(this.scene, this.mapDef, samples).parent = this.environmentRoot;
-    this.rapier = (await import('@dimforge/rapier3d-compat')).default;
+    const rapierModule = await import('@dimforge/rapier3d-compat');
+    this.rapier = rapierModule.default ?? rapierModule;
     await this.rapier.init();
     if (this.disposed) return;
     this.world = new this.rapier.World({ x: 0, y: -9.81, z: 0 });
@@ -766,7 +770,7 @@ export class BabylonSpaceRuntime {
     buildCollisionHazards(this.scene, this.mapDef, this.rapier, this.world, samples, this.courseWidth);
 
     this.shipRoot = createAircraft(this.scene, this.planeDef);
-    this.shipRoot.position.set(samples[0].x, samples[0].y + 14, -9);
+    this.shipRoot.position.set(samples[0].x, samples[0].y + 1.2, -9);
     this.planeMass = this.shipRoot.metadata.spec.mass;
     this.planeBody = this.world.createRigidBody(
       this.rapier.RigidBodyDesc.dynamic()
@@ -941,8 +945,8 @@ export class BabylonSpaceRuntime {
       handling: this.planeDef.handling,
       mass: this.planeMass,
     });
-    this.planeBody.applyForce(model.force, true);
-    this.planeBody.applyTorque(model.torque, true);
+    this.planeBody.addForce(model.force, true);
+    this.planeBody.addTorque(model.torque, true);
     this.world.timestep = dt;
     this.world.step();
 

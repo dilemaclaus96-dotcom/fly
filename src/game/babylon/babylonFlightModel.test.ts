@@ -30,6 +30,7 @@ test('boost adds thrust and raises target speed; brake reduces thrust and raises
     right: { x: 1, y: 0, z: 0 },
     angularVelocity: { x: 0, y: 0, z: 0 },
     pitch: 0, roll: 0, yaw: 0,
+    boost: false, brake: false,
     baseSpeedKmh: 500, boostSpeedKmh: 650, handling: 90, mass: 18,
   };
   const cruise = calculateFlightForces(base);
@@ -101,8 +102,8 @@ test('Rapier WASM flight body accelerates without unstable velocity or transform
       handling: 82,
       mass: 16,
     });
-    body.applyForce(force.force, true);
-    body.applyTorque(force.torque, true);
+    body.addForce(force.force, true);
+    body.addTorque(force.torque, true);
     world.step();
 
     const position = body.translation();
