@@ -1515,6 +1515,13 @@ test('hull damage FX trails smoke when armor breaks and triggers intermittent mu
   assert.equal(intact.fireEligible, false);
   assert.equal(intact.fireActive, false);
 
+  const exactHalfHealth = computeHullDamageFxPlan(0, 50, 100, 12.0, 17);
+  assert.equal(exactHalfHealth.emitSmoke, true, 'Broken armor should trail smoke at exactly 50% HP');
+  assert.equal(exactHalfHealth.fireEligible, false, 'Fire begins strictly below half health');
+
+  const justBelowHalf = computeHullDamageFxPlan(0, 49, 100, 12.0, 17);
+  assert.equal(justBelowHalf.fireEligible, true, 'Fire should become eligible below 50% HP');
+
   const armorBrokenOnly = computeHullDamageFxPlan(0, 72, 100, 12.0, 17);
   assert.equal(armorBrokenOnly.armorBroken, true);
   assert.equal(armorBrokenOnly.emitSmoke, true);
