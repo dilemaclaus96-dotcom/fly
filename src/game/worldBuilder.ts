@@ -2027,14 +2027,14 @@ const MAP_SIGNATURES: Partial<Record<MapDef['id'], MapSignatureSpec>> = {
   volcano: { kind: 'skyline', t: 0.72, side: 1, elevation: 210, scale: 1.12, primary: 0x252c45, accent: 0xffb35b },
   stratosphere: { kind: 'orbital', t: 0.55, side: -1, elevation: 245, scale: 1.12, primary: 0x475569, accent: 0xffd66e },
   red_mesa_rally: { kind: 'arch', t: 0.32, side: 1, elevation: 200, scale: 1.2, primary: 0x9a4b2b, accent: 0xf59e0b },
-  iron_fortress: { kind: 'fortress', t: 0.66, side: -1, elevation: 205, scale: 1.05, primary: 0x475569, accent: 0xef4444 },
-  pine_avalanche: { kind: 'spire', t: 0.38, side: 1, elevation: 235, scale: 1.15, primary: 0x64748b, accent: 0xe0f2fe },
+  iron_fortress: { kind: 'airship', t: 0.66, side: -1, elevation: 205, scale: 1.05, primary: 0x475569, accent: 0xef4444 },
+  pine_avalanche: { kind: 'fortress', t: 0.38, side: 1, elevation: 235, scale: 1.15, primary: 0x64748b, accent: 0xe0f2fe },
   aurora_drift: { kind: 'crystal', t: 0.7, side: -1, elevation: 235, scale: 1.25, primary: 0x38bdf8, accent: 0xa78bfa },
-  crimson_pagoda: { kind: 'pagoda', t: 0.44, side: 1, elevation: 205, scale: 1.2, primary: 0x991b1b, accent: 0xfbbf24 },
-  mirage_dunes: { kind: 'obelisk', t: 0.74, side: -1, elevation: 190, scale: 1.25, primary: 0xb77936, accent: 0x38bdf8 },
-  cyber_grid: { kind: 'skyline', t: 0.35, side: 1, elevation: 220, scale: 1.2, primary: 0x312e81, accent: 0xf472b6 },
-  maelstrom_dive: { kind: 'airship', t: 0.62, side: -1, elevation: 250, scale: 1.2, primary: 0x334155, accent: 0x67e8f9 },
-  magma_ridge: { kind: 'vent', t: 0.4, side: 1, elevation: 210, scale: 1.3, primary: 0x292524, accent: 0xf97316 },
+  crimson_pagoda: { kind: 'skyline', t: 0.44, side: 1, elevation: 205, scale: 1.2, primary: 0x991b1b, accent: 0xfbbf24 },
+  mirage_dunes: { kind: 'skyline', t: 0.74, side: -1, elevation: 190, scale: 1.25, primary: 0xb77936, accent: 0x38bdf8 },
+  cyber_grid: { kind: 'spire', t: 0.35, side: 1, elevation: 220, scale: 1.2, primary: 0x312e81, accent: 0xf472b6 },
+  maelstrom_dive: { kind: 'vent', t: 0.62, side: -1, elevation: 250, scale: 1.2, primary: 0x334155, accent: 0x67e8f9 },
+  magma_ridge: { kind: 'pagoda', t: 0.4, side: 1, elevation: 210, scale: 1.3, primary: 0x292524, accent: 0xf97316 },
   solar_ring: { kind: 'orbital', t: 0.72, side: -1, elevation: 260, scale: 1.2, primary: 0x334155, accent: 0xfde047 },
   obsidian_canyon: { kind: 'arch', t: 0.6, side: 1, elevation: 230, scale: 1.35, primary: 0x292524, accent: 0xa78bfa },
   bunker_gauntlet: { kind: 'fortress', t: 0.34, side: -1, elevation: 225, scale: 1.25, primary: 0x1e293b, accent: 0xf97316 },
@@ -2073,8 +2073,9 @@ function createChamferedLandmarkBox(width: number, height: number, depth: number
   return geometry;
 }
 
-function addChapterOnePlanetBackdrop(map: MapDef, splineLength: number, worldGroup: THREE.Group): void {
-  if (map.index < 1 || map.index > 9) return;
+function addSpacePlanetBackdrop(map: MapDef, splineLength: number, worldGroup: THREE.Group): void {
+  // Orbital themes already create their own hero planet; all other courses receive a distinct distant world.
+  if (map.index < 1 || map.index > 30 || map.theme === 'stratosphere') return;
 
   const side = map.index % 2 === 0 ? 1 : -1;
   const radius = 1080 + (map.index % 3) * 145;
@@ -2115,7 +2116,7 @@ function addChapterOnePlanetBackdrop(map: MapDef, splineLength: number, worldGro
   atmosphere.position.copy(planet.position);
   worldGroup.add(atmosphere);
 
-  if (map.index === 1 || map.index === 4 || map.index === 7) {
+  if (map.index % 4 === 1) {
     const ring = new THREE.Mesh(
       new THREE.TorusGeometry(radius * 1.34, 13 + map.index, 6, 64),
       new THREE.MeshBasicMaterial({
@@ -2345,7 +2346,7 @@ export function buildRaceWorld(
   worldGroup.add(skyMesh);
 
   // Chapter I is now a space frontier: give every planetary course its own distant world.
-  addChapterOnePlanetBackdrop(map, splineLength, worldGroup);
+  addSpacePlanetBackdrop(map, splineLength, worldGroup);
 
   // 2. Ground / Sea / Runway Surface (ONLY assign waterTex when floor actually animates like water/lava!)
   let waterTex: THREE.Texture | null = null;
@@ -2807,6 +2808,20 @@ export function buildRaceWorld(
     roughness: 0.18,
     metalness: 0.18,
   });
+  const myceliumStemMat = new THREE.MeshStandardMaterial({
+    color: 0x34446f,
+    roughness: 0.68,
+    metalness: 0.08,
+    emissive: 0x29205f,
+    emissiveIntensity: 0.28,
+  });
+  const myceliumGlowMat = new THREE.MeshStandardMaterial({
+    color: 0xd1c4ff,
+    emissive: 0x815cff,
+    emissiveIntensity: 1.35,
+    roughness: 0.16,
+    metalness: 0.12,
+  });
   const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.65, metalness: 0.08 });
   const iceCrystalMat = new THREE.MeshStandardMaterial({
     color: 0x7dd3fc,
@@ -3266,6 +3281,33 @@ export function buildRaceWorld(
             flora.add(root, pod);
           }
           worldGroup.add(flora);
+        } else if (map.id === 'cyber_grid') {
+          // Mycelium Deep: giant fungal caps, violet gills, and glowing spore clusters replace all terrestrial vegetation.
+          const grove = new THREE.Group();
+          grove.position.set(lx, baseY, lz);
+          grove.rotation.y = yaw + side * 0.18;
+          if (i % 3 === 0) {
+            const stalk = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 8, 48 + rand() * 18, 10), myceliumStemMat);
+            stalk.position.y = 25;
+            const cap = new THREE.Mesh(new THREE.SphereGeometry(22 + rand() * 6, 14, 9), myceliumGlowMat);
+            cap.scale.set(1.45, 0.48, 1.2);
+            cap.position.y = 54;
+            const gills = new THREE.Mesh(new THREE.TorusGeometry(24, 2.2, 6, 24), myceliumGlowMat);
+            gills.position.y = 46;
+            gills.rotation.x = Math.PI / 2;
+            grove.add(stalk, cap, gills);
+          } else {
+            const arch = new THREE.Mesh(new THREE.TorusGeometry(30 + rand() * 12, 4.2, 8, 22, Math.PI), myceliumStemMat);
+            arch.rotation.x = Math.PI / 2;
+            arch.rotation.z = (rand() - 0.5) * 0.6;
+            arch.position.y = 34;
+            const sporeA = new THREE.Mesh(new THREE.SphereGeometry(7 + rand() * 4, 10, 8), myceliumGlowMat);
+            sporeA.position.set(-19, 42, 3);
+            const sporeB = new THREE.Mesh(new THREE.SphereGeometry(5 + rand() * 3, 10, 8), myceliumGlowMat);
+            sporeB.position.set(17, 26, -8);
+            grove.add(arch, sporeA, sporeB);
+          }
+          worldGroup.add(grove);
         } else if (side === 1 && i % 14 === 0) {
           // Scenic orbital service bridges suspended high above the alien valley!
           const susp = new THREE.Group();
