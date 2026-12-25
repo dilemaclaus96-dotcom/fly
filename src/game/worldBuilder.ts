@@ -2793,6 +2793,20 @@ export function buildRaceWorld(
   const beaconAmberMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
   const pineDarkMat = new THREE.MeshStandardMaterial({ color: 0x18422b, roughness: 0.92, metalness: 0.04 });
   const pineMidMat = new THREE.MeshStandardMaterial({ color: 0x265e3a, roughness: 0.9, metalness: 0.04 });
+  const alienFloraStemMat = new THREE.MeshStandardMaterial({
+    color: 0x235c59,
+    roughness: 0.56,
+    metalness: 0.12,
+    emissive: 0x0b625c,
+    emissiveIntensity: 0.22,
+  });
+  const alienFloraGlowMat = new THREE.MeshStandardMaterial({
+    color: 0x8dffd0,
+    emissive: 0x37e8b3,
+    emissiveIntensity: 1.15,
+    roughness: 0.18,
+    metalness: 0.18,
+  });
   const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.65, metalness: 0.08 });
   const iceCrystalMat = new THREE.MeshStandardMaterial({
     color: 0x7dd3fc,
@@ -3226,8 +3240,34 @@ export function buildRaceWorld(
         const slopeLift = Math.max(0, (dist - 55) * 0.44);
         const baseY = 18 + slopeLift;
 
-        if (side === 1 && i % 14 === 0) {
-          // Scenic Alpine Timber Suspension Span high over the valley!
+        if (map.id === 'sunset_city') {
+          // Verdant Exoplanet: replace Earth pines/chalets with alien spore towers and luminous root fans.
+          const flora = new THREE.Group();
+          flora.position.set(lx, baseY, lz);
+          flora.rotation.y = yaw + side * 0.22;
+          if (i % 3 === 0) {
+            const stem = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 6.4, 38 + rand() * 18, 9), alienFloraStemMat);
+            stem.position.y = 20;
+            const crown = new THREE.Mesh(new THREE.SphereGeometry(17 + rand() * 8, 12, 9), alienFloraGlowMat);
+            crown.scale.set(1.35, 0.62, 1.1);
+            crown.position.y = 43;
+            const halo = new THREE.Mesh(new THREE.TorusGeometry(21, 1.4, 6, 18), beaconCyanMat);
+            halo.position.y = 44;
+            halo.rotation.x = Math.PI / 2;
+            flora.add(stem, crown, halo);
+          } else {
+            const root = new THREE.Mesh(new THREE.TorusGeometry(24 + rand() * 8, 3.2, 7, 18, Math.PI), alienFloraStemMat);
+            root.rotation.x = Math.PI / 2;
+            root.rotation.z = (rand() - 0.5) * 0.5;
+            root.position.y = 24;
+            const pod = new THREE.Mesh(new THREE.SphereGeometry(7 + rand() * 4, 10, 8), alienFloraGlowMat);
+            pod.scale.y = 1.45;
+            pod.position.set((rand() - 0.5) * 28, 38, (rand() - 0.5) * 25);
+            flora.add(root, pod);
+          }
+          worldGroup.add(flora);
+        } else if (side === 1 && i % 14 === 0) {
+          // Scenic orbital service bridges suspended high above the alien valley!
           const susp = new THREE.Group();
           susp.position.set(pt.x, pt.y + 42, pt.z);
           susp.rotation.y = yaw;
