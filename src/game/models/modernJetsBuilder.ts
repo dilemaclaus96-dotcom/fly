@@ -150,7 +150,54 @@ function getJetSkins(id: JetPlaneId): JetSkinPack {
     ha.restore();
   };
 
-  if (id === 'typhoon_s') {
+  if (id === 'strizh_1') {
+    // SP-01 Iskra: deep navy stealth ceramic with cyan plasma rails and a bright ion nose.
+    ha.fillStyle = '#17334f';
+    ha.fillRect(0, 0, size, size);
+    paintSplinterPatches(ha, size, ['#274b68', '#10253c', '#5a819a'], 181, 30, true);
+    ha.fillStyle = '#62eaff';
+    ha.fillRect(size * 0.12, 0, size * 0.035, size);
+    ha.fillRect(size * 0.12, size * 0.92, size * 0.035, size * 0.08);
+    paintFlankCode('01', 0.26, '#8defff', '#0b1c31', 82);
+
+    wa.fillStyle = '#17334f';
+    wa.fillRect(0, 0, size, size);
+    paintSplinterPatches(wa, size, ['#244762', '#0d2137'], 187, 24, true);
+    wa.strokeStyle = '#62eaff';
+    wa.lineWidth = 18;
+    wa.strokeRect(24, 24, size - 48, size - 48);
+
+    ta.fillStyle = '#142c45';
+    ta.fillRect(0, 0, tSize, tSize);
+    ta.fillStyle = '#62eaff';
+    ta.fillRect(0, tSize * 0.18, tSize, 18);
+    ta.fillRect(0, tSize * 0.78, tSize, 12);
+  } else if (id === 'korsar_2') {
+    // CR-02 Korsar-X: gunmetal armor, warm amber safety rails, and twin-engine service markings.
+    ha.fillStyle = '#485c71';
+    ha.fillRect(0, 0, size, size);
+    paintSplinterPatches(ha, size, ['#263d55', '#6f8497', '#344d64'], 193, 34, true);
+    ha.fillStyle = '#ffbd73';
+    ha.fillRect(size * 0.1, 0, size * 0.08, size);
+    ha.fillRect(size * 0.1, size * 0.93, size * 0.08, size * 0.07);
+    paintFlankCode('02', 0.28, '#ffcb8b', '#1d2b3d', 82);
+
+    wa.fillStyle = '#41576e';
+    wa.fillRect(0, 0, size, size);
+    paintSplinterPatches(wa, size, ['#283e54', '#71879a'], 197, 28, true);
+    wa.fillStyle = '#ffbd73';
+    wa.fillRect(size * 0.84, 0, size * 0.045, size);
+    wa.fillRect(size * 0.1, 0, size * 0.045, size);
+
+    ta.fillStyle = '#33485f';
+    ta.fillRect(0, 0, tSize, tSize);
+    ta.fillStyle = '#ffbd73';
+    ta.fillRect(0, tSize * 0.16, tSize, 34);
+    ta.fillStyle = '#23354a';
+    ta.font = 'bold 100px sans-serif';
+    ta.textAlign = 'center';
+    ta.fillText('CR-X', tSize * 0.5, tSize * 0.72);
+  } else if (id === 'typhoon_s') {
     // #3 Su-35S: Bright vibrant icy sky-blue / azure Flanker camo + white/grey radome + black anti-glare + red "06"
     ha.fillStyle = '#8fd0f2';
     ha.fillRect(0, 0, size, size);
@@ -722,7 +769,9 @@ export function buildModernJetRig(
   const ailerons: THREE.Object3D[] = [];
   const skins = getJetSkins(id);
 
-  const isStealth = id === 'phantom_x' || id === 'thunder_s';
+  const isStrizh = id === 'strizh_1';
+  const isKorsar = id === 'korsar_2';
+  const isStealth = id === 'phantom_x' || id === 'thunder_s' || isStrizh;
   const isMirage = id === 'mirage_v';
   const isMig31 = id === 'yastreb_m';
   const isF15 = id === 'buran_9';
@@ -762,34 +811,14 @@ export function buildModernJetRig(
     roughness: 0.34,
     metalness: 0.82,
   });
-  const intakeHullColor =
-    id === 'buran_9'
-      ? 0xad2720
-      : id === 'typhoon_s'
-      ? 0x6cb8e6
-      : id === 'valkyrie_gt'
-      ? 0x263a4d
-      : id === 'yastreb_m'
-      ? 0x9aa4ae
-      : id === 'mirage_v'
-      ? 0x8ea2b2
-      : id === 'thunder_s'
-      ? 0x2a3038
-      : 0x78828c;
+  const intakeHullColor = getPlaneById(id).hullColor;
   const intakeMat = new THREE.MeshStandardMaterial({
     color: intakeHullColor,
     roughness: 0.48,
     metalness: isMig31 ? 0.58 : 0.45,
   });
 
-  const canopyHex =
-    id === 'phantom_x' || id === 'thunder_s'
-      ? 0xc89a3d
-      : id === 'typhoon_s'
-      ? 0x3a4858
-      : id === 'buran_9'
-      ? 0x93b2c8
-      : 0x6e8598;
+  const canopyHex = getPlaneById(id).canopyColor;
   const glassMat = createCanopyGlassMaterial(
     canopyHex,
     isSoftwareGl,
@@ -799,18 +828,18 @@ export function buildModernJetRig(
   // =========================================================================
   // 1. SCULPTED FUSELAGE (Dramatically distinct airframe proportions per jet!)
   // =========================================================================
-  const noseZ = isMig31 ? -5.15 : isSu35 ? -4.95 : isMirage ? -4.75 : isStealth ? -4.65 : -4.45;
-  const tailZ = isSu35 ? 4.45 : isSu47 ? 4.15 : isMig31 ? 3.95 : isMirage ? 3.55 : 3.6;
-  const chine = isStealth ? 1.55 : isMig31 ? 1.38 : isF15 ? 1.25 : 1.05;
-  const flatB = isStealth ? 0.85 : isMig31 ? 0.72 : isF15 ? 0.52 : 0.2;
-  const noseDroop = isSu35 ? -0.22 : isSu47 ? -0.1 : -0.02;
+  const noseZ = isStrizh ? -4.9 : isKorsar ? -4.62 : isMig31 ? -5.15 : isSu35 ? -4.95 : isMirage ? -4.75 : isStealth ? -4.65 : -4.45;
+  const tailZ = isKorsar ? 4.25 : isSu35 ? 4.45 : isSu47 ? 4.15 : isMig31 ? 3.95 : isMirage ? 3.55 : 3.6;
+  const chine = isStealth ? 1.55 : isKorsar ? 1.42 : isMig31 ? 1.38 : isF15 ? 1.25 : 1.05;
+  const flatB = isStealth ? 0.85 : isKorsar ? 0.64 : isMig31 ? 0.72 : isF15 ? 0.52 : 0.2;
+  const noseDroop = isStrizh ? 0.02 : isKorsar ? -0.08 : isSu35 ? -0.22 : isSu47 ? -0.1 : -0.02;
 
   const stations: FuselageStation[] = [
     { z: noseZ, rx: 0.02, ryTop: 0.02, ryBot: 0.02, cy: noseDroop, u: 0.0 },
     { z: noseZ * 0.8, rx: isMig31 ? 0.34 : 0.24, ryTop: isMig31 ? 0.3 : 0.22, ryBot: isMig31 ? 0.28 : 0.2, cy: noseDroop * 0.65, u: 0.1, chinePower: chine },
     { z: noseZ * 0.55, rx: isMig31 ? 0.58 : isF15 ? 0.54 : 0.45, ryTop: isMig31 ? 0.48 : 0.42, ryBot: 0.36, cy: noseDroop * 0.25, u: 0.22, chinePower: chine, flatBottom: flatB },
     { z: noseZ * 0.26, rx: isStealth ? 0.86 : isMig31 ? 0.82 : isF15 ? 0.78 : 0.64, ryTop: isF15 ? 0.62 : 0.56, ryBot: 0.42, cy: 0.04, u: 0.37, chinePower: chine, flatBottom: flatB },
-    { z: 0.15, rx: isStealth ? 1.24 : isMig31 ? 1.12 : isF15 ? 1.04 : isMirage ? 0.66 : 0.82, ryTop: isMig31 ? 0.62 : 0.54, ryBot: 0.44, cy: 0.05, u: 0.56, chinePower: chine, flatBottom: flatB },
+    { z: 0.15, rx: isStealth ? 1.24 : isKorsar ? 1.22 : isMig31 ? 1.12 : isF15 ? 1.04 : isMirage ? 0.66 : 0.82, ryTop: isMig31 ? 0.62 : isKorsar ? 0.6 : 0.54, ryBot: 0.44, cy: 0.05, u: 0.56, chinePower: chine, flatBottom: flatB },
     { z: 1.85, rx: isStealth ? 1.18 : isMig31 ? 1.14 : isF15 ? 1.02 : isMirage ? 0.58 : 0.9, ryTop: isMig31 ? 0.56 : 0.48, ryBot: 0.4, cy: 0.04, u: 0.78, chinePower: chine, flatBottom: flatB },
     { z: 3.15, rx: isMirage ? 0.48 : isMig31 ? 1.02 : 0.86, ryTop: 0.42, ryBot: 0.34, cy: 0.02, u: 0.93, flatBottom: flatB },
     { z: tailZ, rx: isFlanker ? 0.12 : isMirage ? 0.42 : 0.78, ryTop: isFlanker ? 0.12 : 0.34, ryBot: isFlanker ? 0.1 : 0.3, cy: 0.02, u: 1.0 },
@@ -845,17 +874,17 @@ export function buildModernJetRig(
 
   // Smoothly tapered twin engine dorsal fairings (distinct spacing per jet!)
   if (!isMirage) {
-    const nacelleGeo = new THREE.CapsuleGeometry(isStealth ? 0.3 : isMig31 ? 0.4 : 0.34, 3.15, 8, 16);
+    const nacelleGeo = new THREE.CapsuleGeometry(isStealth ? 0.3 : isKorsar ? 0.42 : isMig31 ? 0.4 : 0.34, isKorsar ? 3.45 : 3.15, 8, 16);
     nacelleGeo.rotateX(Math.PI / 2);
     for (const side of [-1, 1]) {
       const hump = new THREE.Mesh(nacelleGeo, intakeMat);
       hump.scale.set(
-        isMig31 ? 1.15 : isSu47 ? 0.96 : 1.05,
+        isMig31 ? 1.15 : isKorsar ? 0.78 : isSu47 ? 0.96 : 1.05,
         isMig31 ? 0.66 : isSu47 ? 0.46 : 0.58,
         1.0
       );
       hump.position.set(
-        side * (isFlanker ? 0.64 : isMig31 ? 0.58 : 0.48),
+        side * (isFlanker ? 0.64 : isKorsar ? 0.68 : isMig31 ? 0.58 : 0.48),
         isMig31 ? 0.28 : isSu47 ? 0.14 : 0.2,
         1.55
       );
@@ -1154,7 +1183,28 @@ export function buildModernJetRig(
   let tipZOverride: number | null = null;
   let rightWingGeo: THREE.BufferGeometry;
 
-  if (isMirage) {
+  if (isStrizh) {
+    // SP-01 Iskra: compact, low-observable arrowhead wing with clipped plasma tips.
+    spanHalf = 4.18;
+    wingY = 0.02;
+    tipZOverride = 1.9;
+    rightWingGeo = loftAirfoilWing({
+      spanStart: 0.72, spanEnd: spanHalf, rootLeZ: -1.82, rootTeZ: 1.95,
+      tipLeZ: 0.42, tipTeZ: 1.82, rootThickness: 0.18, tipThickness: 0.045,
+      camber: 0.006, sharpLeadingEdge: true, knifeTip: true, spanStations: 16,
+    });
+  } else if (isKorsar) {
+    // CR-02 Korsar-X: broader twin-boom wing with staggered trailing edges and heavier lift surfaces.
+    spanHalf = 5.0;
+    wingY = -0.02;
+    tipZOverride = 1.55;
+    rightWingGeo = loftAirfoilWing({
+      spanStart: 0.86, spanEnd: spanHalf, rootLeZ: -1.1, rootTeZ: 2.35,
+      tipLeZ: 0.72, tipTeZ: 2.02, kinkFrac: 0.28, kinkLeZ: -0.42, kinkTeZ: 2.28,
+      rootThickness: 0.26, tipThickness: 0.07, camber: 0.02,
+      sharpLeadingEdge: true, knifeTip: true, spanStations: 18,
+    });
+  } else if (isMirage) {
     // #8 Pure Tailless Mirage 2000 Swept Delta Wing with Razor Knife Tip!
     spanHalf = 4.35;
     wingY = -0.14;
@@ -1173,7 +1223,27 @@ export function buildModernJetRig(
       knifeTip: true,
       spanStations: 18,
     });
-  } else if (id === 'phantom_x' || id === 'thunder_s') {
+  } else if (isKorsar) {
+    // CR-02 twin intake cheeks and armored side ducts for the wide twin-engine raider.
+    const corsairIntake = createAngledSupersonicIntake({
+      innerX: 0.64, width: 0.72, halfHeight: 0.3, centerY: -0.02,
+      frontZ: -1.62, rearZ: 2.55, bottomRakeZ: 0.48, outerSweepZ: 0.3,
+      topCantX: 0.1, botCantX: 0.14,
+    });
+    const mirrored = {
+      shellGeo: mirrorGeometryX(corsairIntake.shellGeo),
+      throatGeo: mirrorGeometryX(corsairIntake.throatGeo),
+      rampGeo: mirrorGeometryX(corsairIntake.rampGeo),
+    };
+    root.add(
+      new THREE.Mesh(corsairIntake.shellGeo, intakeMat),
+      new THREE.Mesh(corsairIntake.throatGeo, darkMetalMat),
+      new THREE.Mesh(corsairIntake.rampGeo, titaniumMat),
+      new THREE.Mesh(mirrored.shellGeo, intakeMat),
+      new THREE.Mesh(mirrored.throatGeo, darkMetalMat),
+      new THREE.Mesh(mirrored.rampGeo, titaniumMat)
+    );
+  } else if (isStealth) {
     // #7 F-22X & #9 YF-23X Stealth Diamond / Wide Trapezoid Wings with Knife Tips!
     spanHalf = id === 'thunder_s' ? 4.95 : 4.72;
     wingY = 0.0;
@@ -1504,21 +1574,23 @@ export function buildModernJetRig(
   // 6. JET EXHAUST NOZZLES & AFTERBURNERS
   // =========================================================================
   const afterburners: THREE.Mesh[] = [];
-  const flameHex = id === 'typhoon_s' || id === 'valkyrie_gt' ? 0x38bdf8 : 0xff6b2b;
-  if (isMirage) {
-    const noz = createJetExhaustNozzle(0, 0.0, 3.45, 0.42, flameHex, false);
+  const flameHex = getPlaneById(id).flameColor;
+  if (isMirage || isStrizh) {
+    const nozzleZ = isStrizh ? tailZ + 0.16 : 3.45;
+    const nozzleRadius = isStrizh ? 0.3 : 0.42;
+    const noz = createJetExhaustNozzle(0, 0.0, nozzleZ, nozzleRadius, flameHex, isStrizh);
     root.add(noz.group);
     afterburners.push(noz.flame);
   } else {
-    const sep = isFlanker ? 0.6 : 0.48;
+    const sep = isFlanker ? 0.6 : isKorsar ? 0.68 : 0.48;
     for (const nx of [-sep, sep]) {
       const noz = createJetExhaustNozzle(
         nx,
         0.0,
-        3.48,
-        0.34,
+        isKorsar ? 3.82 : 3.48,
+        isKorsar ? 0.42 : 0.34,
         flameHex,
-        id === 'phantom_x'
+        id === 'phantom_x' || id === 'thunder_s'
       );
       root.add(noz.group);
       afterburners.push(noz.flame);
