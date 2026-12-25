@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MAPS, PLANES, MapId, PlaneId } from '../game/airCatalog';
+import { AIRCRAFT_ROLE_PROFILES, MAP_WORLD_PROFILES } from '../game/babylon/babylonContentProfile';
 
 interface FlightTelemetry {
   speedKmh: number;
@@ -74,6 +75,8 @@ export default function BabylonEnginePreview() {
 
   const selectedMap = MAPS.find((map) => map.id === mapId) ?? MAPS[0];
   const selectedPlane = PLANES.find((plane) => plane.id === planeId) ?? PLANES[0];
+  const mapProfile = MAP_WORLD_PROFILES[selectedMap.id];
+  const aircraftProfile = AIRCRAFT_ROLE_PROFILES[selectedPlane.id];
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#030712] text-white">
@@ -84,7 +87,7 @@ export default function BabylonEnginePreview() {
       />
 
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 p-3 sm:p-5">
-        <section className="max-w-[52vw] rounded-xl border border-cyan-300/20 bg-slate-950/78 px-3 py-3 shadow-2xl backdrop-blur-md sm:px-4">
+        <section className="max-w-[60vw] rounded-xl border border-cyan-300/20 bg-slate-950/78 px-3 py-3 shadow-2xl backdrop-blur-md sm:px-4">
           <div className="text-[9px] font-bold uppercase tracking-[0.2em] text-cyan-300 sm:text-[10px]">
             Space flight lab · Babylon.js + Rapier WASM
           </div>
@@ -92,7 +95,10 @@ export default function BabylonEnginePreview() {
           <div className="mt-1 line-clamp-2 text-[10px] text-slate-400 sm:text-xs">
             {selectedMap.name} · {selectedMap.regionTag}
           </div>
-          <div className="mt-1 text-[10px] text-slate-500">{ready ? 'Физика активна · маршрут использует контрольные точки карты' : error ? 'Ошибка запуска движка' : 'Загрузка сцены и физики…'}</div>
+          <div className="mt-1 text-[10px] font-semibold text-cyan-100">{mapProfile.worldType}</div>
+          <div className="mt-1 line-clamp-2 text-[10px] leading-4 text-slate-300 sm:text-xs">{selectedMap.description}</div>
+          <div className="mt-1 text-[9px] text-slate-500">{mapProfile.signature}</div>
+          <div className="mt-1 text-[10px] text-slate-500">{ready ? 'Физика активна · маршрут использует геометрию этой карты' : error ? 'Ошибка запуска движка' : 'Загрузка сцены и физики…'}</div>
         </section>
 
         <section className="grid min-w-[128px] grid-cols-2 gap-2 rounded-xl border border-white/10 bg-slate-950/78 p-2.5 shadow-2xl backdrop-blur-md sm:min-w-[180px] sm:p-3">
@@ -138,8 +144,10 @@ export default function BabylonEnginePreview() {
         </label>
         <div className="flex max-w-[190px] flex-col justify-center rounded-lg border border-white/10 bg-slate-950/85 px-3 py-2 text-[10px] shadow-lg backdrop-blur-md">
           <span className="font-semibold text-cyan-200">{selectedPlane.name}</span>
-          <span className="text-slate-400">{selectedPlane.tierLabel}</span>
-          <span className="text-slate-500">Крейсерская: {selectedPlane.baseSpeedKmh} км/ч</span>
+          <span className="text-[9px] uppercase tracking-[0.12em] text-cyan-100/80">{aircraftProfile.progression}</span>
+          <span className="text-slate-400">{aircraftProfile.classLabel}</span>
+          <span className="text-slate-500">Крейсерская: {selectedPlane.baseSpeedKmh} · Форсаж: {selectedPlane.boostSpeedKmh} км/ч</span>
+          <span className="text-[9px] leading-4 text-slate-500">{aircraftProfile.designNote}</span>
         </div>
       </div>
 
@@ -147,7 +155,7 @@ export default function BabylonEnginePreview() {
         <div className="mb-1 font-semibold uppercase tracking-[0.15em] text-cyan-300">Управление полётом</div>
         <div><b className="text-white">W / S</b> — тангаж · <b className="text-white">A / D</b> — крен и поворот · <b className="text-white">Q / E</b> — рыскание</div>
         <div><b className="text-white">Пробел</b> — форсаж · <b className="text-white">Shift</b> — торможение · мышь с зажатой кнопкой — управление</div>
-        <div className="mt-1 text-[9px] text-slate-500">Тестовый 3D-режим. Основная игра пока работает отдельно на прежнем движке.</div>
+        <div className="mt-1 text-[9px] text-slate-500">Звук двигателя включается после первого нажатия. Тестовый 3D-режим; основная игра пока работает отдельно на прежнем движке.</div>
       </div>
 
       <a
