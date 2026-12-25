@@ -51,8 +51,9 @@ type BlueprintDef = Omit<MapEncounterMix, 'mapId' | 'mapIndex' | 'chapter' | 'th
 const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
   // ==================== CHAPTER 1: THRILLING VARIETY (12..18) ====================
   canyon: {
-    // Iconic canyon: pull UP over cliff bulkheads + swoop UNDER frontier steel bridges! (2 mechanics)
-    counts: { blocked_climb_ridge: 6, bridge_underpass_skim: 6 },
+    // Beginner canyon rhythm: four readable ridge climbs, four bridge underpasses,
+    // and four optional side-cave shortcuts. The tunnel is a reward route, never a finish gate.
+    counts: { blocked_climb_ridge: 4, bridge_underpass_skim: 4, tunnel_shortcut_missile: 4 },
     motionProbability: 0,
     gapScale: 1.12,
   },
