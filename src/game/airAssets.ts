@@ -94,6 +94,7 @@ import {
   spaceCardSilentSingularity,
   spaceCardGalacticCrown,
 } from './spaceMapCardArt';
+import { SPACE_PLANE_CARD_ART } from './spacePlaneCardArt';
 
 export const AIR_ASSETS = {
   skyCanyonPanorama,
@@ -132,48 +133,7 @@ export const AIR_ASSETS = {
 } as const;
 
 // All 10 aircraft cards use the exact studio reference photos uploaded by the user (1..10)
-export const PLANE_CARD_ART: Record<PlaneId, { src: string; tintClass: string }> = {
-  strizh_1: {
-    src: './assets/aistudio/1_9f18f1c1.png',
-    tintClass: '',
-  },
-  korsar_2: {
-    src: './assets/aistudio/2_485590c7.webp',
-    tintClass: '',
-  },
-  typhoon_s: {
-    src: './assets/aistudio/3_743e1f5f.jpg',
-    tintClass: '',
-  },
-  yastreb_m: {
-    src: './assets/aistudio/4_4441021a.webp',
-    tintClass: '',
-  },
-  valkyrie_gt: {
-    src: './assets/aistudio/5_0c2d5a2d.webp',
-    tintClass: '',
-  },
-  buran_9: {
-    src: './assets/aistudio/6_d22ad9e6.webp',
-    tintClass: '',
-  },
-  phantom_x: {
-    src: './assets/aistudio/7_462ff35e.webp',
-    tintClass: '',
-  },
-  mirage_v: {
-    src: './assets/aistudio/8_34f6fb4b.webp',
-    tintClass: '',
-  },
-  thunder_s: {
-    src: './assets/aistudio/9_7cab4d2e.webp',
-    tintClass: '',
-  },
-  sokol_x_gold: {
-    src: './assets/aistudio/10_a5106d1a.webp',
-    tintClass: '',
-  },
-};
+export const PLANE_CARD_ART = SPACE_PLANE_CARD_ART;
 
 export const MAP_THEME_ART: Record<MapTheme, string> = {
   canyon: mapCardCanyonDry,
