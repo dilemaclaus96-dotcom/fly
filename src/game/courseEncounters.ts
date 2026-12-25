@@ -424,8 +424,14 @@ export function buildMapEncounterSpecs(
         resolved: false,
       });
     } else if (kind === 'bridge_underpass_skim') {
-      // Elevated steel/pagoda/carrier bridge deck across track: dive UNDER for +25 Flys + adrenaline boost!
-      const deckY = map.theme === 'storm' ? 8.0 : 7.5;
+      // The beginner canyon bridge sits close to the flight line, so a real controlled dive is required.
+      // Other maps retain their established elevated bridge heights.
+      const deckY =
+        map.id === 'canyon'
+          ? Number((1.7 + waveFrac * 0.8).toFixed(2))
+          : map.theme === 'storm'
+          ? 8.0
+          : 7.5;
       specs.push({
         id: i + 1,
         kind: 'bridge_underpass_skim',
