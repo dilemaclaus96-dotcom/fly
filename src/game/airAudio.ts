@@ -1042,8 +1042,8 @@ export class AirAudioEngine {
     tearFilter.Q.value = 1.05;
     const tearGain = ctx.createGain();
     tearGain.gain.setValueAtTime(0.001, now);
-    tearGain.linearRampToValueAtTime(0.48, now + 0.003);
-    tearGain.exponentialRampToValueAtTime(0.001, now + 0.29);
+    tearGain.gain.linearRampToValueAtTime(0.48, now + 0.003);
+    tearGain.gain.exponentialRampToValueAtTime(0.001, now + 0.29);
     tearing.connect(tearFilter);
     tearFilter.connect(tearGain);
     tearGain.connect(out);
@@ -1057,8 +1057,8 @@ export class AirAudioEngine {
     debrisFilter.frequency.exponentialRampToValueAtTime(105, now + 0.68);
     const debrisGain = ctx.createGain();
     debrisGain.gain.setValueAtTime(0.001, now);
-    debrisGain.linearRampToValueAtTime(0.34, now + 0.035);
-    debrisGain.exponentialRampToValueAtTime(0.001, now + 0.72);
+    debrisGain.gain.linearRampToValueAtTime(0.34, now + 0.035);
+    debrisGain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
     debris.connect(debrisFilter);
     debrisFilter.connect(debrisGain);
     debrisGain.connect(out);
