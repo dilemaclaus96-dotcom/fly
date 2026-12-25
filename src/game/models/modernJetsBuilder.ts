@@ -692,6 +692,7 @@ function buildSokolGoldRig(visibleMissiles: number, isSoftwareGl: boolean): Airc
     wingtipRight,
     strobeLightLeft,
     strobeLightRight,
+    ailerons,
   };
 }
 
@@ -708,6 +709,7 @@ export function buildModernJetRig(
   }
 
   const root = new THREE.Group();
+  const ailerons: THREE.Object3D[] = [];
   const skins = getJetSkins(id);
 
   const isStealth = id === 'phantom_x' || id === 'thunder_s';
@@ -1296,6 +1298,51 @@ export function buildModernJetRig(
   const leftWing = new THREE.Mesh(mirrorGeometryX(rightWingGeo), wingMat);
   leftWing.position.set(0, wingY, 0);
   root.add(rightWing, leftWing);
+
+  // Hinged trailing-edge ailerons. The panels follow each jet's actual wing
+  // planform and remain separate pivots so roll input can animate them in flight.
+  const aileronTrailingZ = isMirage
+    ? 2.68
+    : isSu47
+      ? 0.34
+      : isStealth
+        ? 1.84
+        : isMig31
+          ? 1.82
+          : 1.86;
+  const aileronShape = new THREE.Shape();
+  aileronShape.moveTo(-0.56, 0);
+  aileronShape.lineTo(0.56, 0);
+  aileronShape.lineTo(0.45, 0.46);
+  aileronShape.lineTo(-0.45, 0.46);
+  aileronShape.closePath();
+  const aileronGeo = new THREE.ExtrudeGeometry(aileronShape, {
+    depth: 0.045,
+    bevelEnabled: true,
+    bevelThickness: 0.012,
+    bevelSize: 0.014,
+    bevelSegments: 2,
+  });
+  aileronGeo.rotateX(Math.PI / 2);
+  const hingeMat = new THREE.MeshStandardMaterial({
+    color: 0x202832,
+    metalness: 0.72,
+    roughness: 0.42,
+  });
+  for (const side of [-1, 1]) {
+    const hinge = new THREE.Group();
+    hinge.position.set(side * spanHalf * 0.72, wingY + 0.12, aileronTrailingZ - 0.46);
+    const panel = new THREE.Mesh(aileronGeo, wingMat);
+    hinge.add(panel);
+    const hingeLine = new THREE.Mesh(
+      new THREE.BoxGeometry(1.04, 0.018, 0.028),
+      hingeMat
+    );
+    hingeLine.position.set(0, 0.018, 0.035);
+    hinge.add(hingeLine);
+    root.add(hinge);
+    ailerons.push(hinge);
+  }
 
   // Outboard shoulder ECM pods on #3 Su-35S & launch rails on #4/#6 + underwing flap actuator fairings
   if (isSu35) {
