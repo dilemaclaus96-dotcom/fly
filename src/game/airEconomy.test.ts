@@ -1800,6 +1800,19 @@ test('all 8 interactive set-piece obstacle mechanics compute climb crests, tunne
   const deckHit = evaluateObstacleInteraction(0.651, 0.647, 0, 4.2, bridge);
   assert.equal(deckHit.outcome, 'hit');
 
+  // The visible bridge mesh rises higher than its center; its upper thickness must also collide.
+  const upperDeckHit = evaluateObstacleInteraction(0.651, 0.647, 0, 7.5, bridge);
+  assert.equal(upperDeckHit.outcome, 'hit');
+
+  // A close pass just above the actual top face is a near-miss, not a collision.
+  const aboveDeckSkim = evaluateObstacleInteraction(0.651, 0.647, 0, 9.0, bridge);
+  assert.equal(aboveDeckSkim.outcome, 'near_miss');
+  assert.equal(aboveDeckSkim.rewardKind, 'underpass_skim');
+
+  // The outer bridge pier blocks the edge of the opening down to the visible arch base.
+  const pierHit = evaluateObstacleInteraction(0.651, 0.647, 19, -10, bridge);
+  assert.equal(pierHit.outcome, 'hit');
+
   // 7. aa_flak_curtain: shave grants near_miss flak_dodge; direct core hits
   const flak: ObstacleLogicSpec = {
     id: 7,
