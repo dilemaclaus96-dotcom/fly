@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -70,6 +71,10 @@ import {
   getMapSurfaceDangerKind,
   SET_PIECE_CATALOG_10,
 } from './courseEncounters';
+import {
+  addAlpinePassLandmarks,
+  addMilitaryBaseLandmarks,
+} from './worldBuilder';
 import {
   createAngledSupersonicIntake,
   createPlaneMatchedMissile,
@@ -321,6 +326,36 @@ test('podium awards bonus Flys and collected Flys coins always reward players ev
     fifth.payout.totalFlys,
     fifth.payout.finishFlys + 12 * FLYS_PER_COIN + fifth.payout.missionBonusFlys
   );
+});
+
+test('Chapter 1 signature landmarks add real 3D scenery outside the racing corridor', () => {
+  const spline = new THREE.CatmullRomCurve3(
+    [
+      new THREE.Vector3(0, 100, 0),
+      new THREE.Vector3(90, 102, -900),
+      new THREE.Vector3(-65, 98, -1800),
+      new THREE.Vector3(20, 104, -2700),
+    ],
+    false,
+    'catmullrom',
+    0.45
+  );
+
+  const baseGroup = new THREE.Group();
+  addMilitaryBaseLandmarks(spline, 4, baseGroup);
+  assert.equal(baseGroup.children.filter((child) => child.name.startsWith('military-hangar-')).length, 3);
+  assert.equal(baseGroup.children.filter((child) => child.name === 'military-control-tower').length, 1);
+  for (const structure of baseGroup.children) {
+    assert.ok(structure.position.y >= 4, 'Airbase landmarks must sit above the runway floor');
+  }
+
+  const alpineGroup = new THREE.Group();
+  addAlpinePassLandmarks(spline, alpineGroup);
+  assert.equal(alpineGroup.children.filter((child) => child.name.startsWith('alpine-cable-pylon-')).length, 2);
+  assert.equal(alpineGroup.children.filter((child) => child.name.startsWith('alpine-cable-gondola-')).length, 3);
+  for (const gondola of alpineGroup.children.filter((child) => child.name.startsWith('alpine-cable-gondola-'))) {
+    assert.ok(gondola.position.y > spline.getPointAt(0.47).y + 120, 'Gondolas must remain well above the flight corridor');
+  }
 });
 
 test('all 30 maps target crisp 45 to 70 second race durations with scaled course distances', () => {
