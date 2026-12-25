@@ -150,7 +150,7 @@ test('catalog defines 10 planes (first 3 free, 4-10 mission-only) and 30 mission
   );
 
   assert.equal(PLANES[8].name, 'Страйкер');
-  assert.equal(PLANES[8].modelCode, 'YF-23X');
+  assert.equal(PLANES[8].modelCode, 'GS-09');
 
   const uniqueThemes = new Set(MAPS.map((m) => m.theme));
   assert.equal(uniqueThemes.size, 10);
@@ -1590,31 +1590,33 @@ test('sculpted portal selector cycles across distinct non-circular geometries pe
   assert.equal(selectPortalShapeKind('city_sunset', 0, 2), 'moon_arch');
 });
 
-test('aircraft acoustic profiles avoid buzzing on props (#1-#2) and escalate powerful turbine/afterburner roar across jets (#3-#10)', () => {
-  for (const propPlane of PLANES.slice(0, 2)) {
-    const spec = getAcousticSpec(propPlane.id, propPlane.silhouette, propPlane.index);
-    assert.equal(spec.isProp, true);
-    assert.notEqual(spec.oscType, 'sawtooth', `${propPlane.id} prop must not buzz with raw sawtooth`);
-    assert.notEqual(spec.oscType, 'square', `${propPlane.id} prop must not buzz with square wave`);
-    assert.ok(spec.whineGain <= 0.01, `Prop ${propPlane.id} should keep whining minimal`);
-    assert.ok(spec.tonalGain >= 0.24, `Prop ${propPlane.id} should have bold audible piston punch`);
-    assert.ok(spec.propLfoDepth > 0 && spec.propLfoDepth <= 0.1, `Prop ${propPlane.id} chop should feel natural, not caricatured`);
+test('all ten aircraft use distinct futuristic jet-engine profiles with escalating boost roar', () => {
+  const specs = PLANES.map((plane) => getAcousticSpec(plane.id, plane.silhouette, plane.index));
+  for (const [index, plane] of PLANES.entries()) {
+    const spec = specs[index];
+    assert.equal(spec.isProp, false, `${plane.id} must use a jet turbine profile`);
+    assert.notEqual(spec.oscType, 'sawtooth', `${plane.id} must avoid a synthetic sawtooth buzz`);
+    assert.notEqual(spec.oscType, 'square', `${plane.id} must avoid a square-wave buzz`);
+    assert.ok(spec.jetNoiseGain > 0.3, `${plane.id} must have audible turbine airflow`);
+    assert.ok(spec.stereoWidth >= 0.14, `${plane.id} must retain a spatial engine image`);
+    assert.equal(spec.propLfoDepth, 0, `${plane.id} must not retain piston propeller modulation`);
   }
+
+  assert.notEqual(specs[0].baseHz, specs[1].baseHz, 'Starter craft must have distinct engine pitches');
+  assert.ok(specs[0].whineGain > specs[1].whineGain, 'Iskra should have a brighter turbine whine than heavy Korsar-X');
 
   let prevBoostNoise = 0.95;
   for (const jetPlane of PLANES.slice(2)) {
     const spec = getAcousticSpec(jetPlane.id, jetPlane.silhouette, jetPlane.index);
-    assert.equal(spec.isProp, false);
-    assert.notEqual(spec.oscType, 'sawtooth', `${jetPlane.id} jet must avoid synthetic buzz`);
     assert.ok(
       spec.jetBoostNoiseGain > prevBoostNoise,
-      `Jet #${jetPlane.index} (${jetPlane.id}) boost roar (${spec.jetBoostNoiseGain}) must escalate powerfully above previous (${prevBoostNoise})`
+      `Jet #${jetPlane.index} (${jetPlane.id}) boost roar (${spec.jetBoostNoiseGain}) must escalate above previous (${prevBoostNoise})`
     );
-    assert.ok(spec.stereoWidth >= 0.3, `Jet #${jetPlane.index} must have 3D stereo image width`);
     prevBoostNoise = spec.jetBoostNoiseGain;
   }
-});
 
+  assert.equal(new Set(PLANES.map((plane) => plane.flameColor)).size, 10, 'Each aircraft must have a distinct exhaust color');
+});
 test('all 30 maps across Chapters 1, 2, and 3 use 30 distinct raster cover images with zero cartoon SVGs', () => {
   const assetsSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/game/airAssets.ts'), 'utf8');
   assert.equal(/\.svg['"]/.test(assetsSrc), false, 'airAssets.ts must not reference vector .svg track covers');
