@@ -98,3 +98,34 @@ This is not a recolor. Each track must have a distinct environment silhouette, l
 - Do not create branches or pull requests.
 - Preserve existing progress/save compatibility where practical; if IDs or save schemas change, add explicit migration logic.
 - Do not claim a feature is complete until code, tests, and runtime behavior have been checked.
+
+
+## Implementation progress — 26 December 2026
+
+Changes have been committed directly to `main`; no new branch or pull request was created.
+
+### Maps
+- All 30 map definitions now have Space Era names, region tags, descriptions, revised palettes, and English localization.
+- All 30 map-selection entries now point to unique Space Era preview artwork. The current set consists of one generated raster WebP cover for Lumen Frontier and 29 procedural SVG previews; these are functional previews, not the final set of bespoke photorealistic map renders.
+- Non-orbital maps receive a distant planetary backdrop; orbital themes retain their dedicated orbital scene.
+- Chapter I and II received dedicated alien flora / mycelium 3D environment props and refreshed landmark signatures. Chapter III landmark signatures were also rethemed.
+- Existing route encounter blueprints remain in place for now; they still provide three distinct active mechanics per map, but the new gravity/anomaly mechanics and route-specific playtesting remain future work.
+
+### Pickups and balance
+- The collectible track missile count is capped at four.
+- Aircraft missile rack capacities remain at or below four.
+- Chapter II test expectations were updated to enforce the new four-missile maximum.
+
+### Aircraft and audio
+- All ten aircraft received Space Era names, designations, palette, exhaust colors, and new selection-card artwork.
+- Player aircraft dispatch now sends all ten definitions through the modern jet rig; Iskra and Korsar-X have dedicated geometry paths instead of the former starter propeller rigs.
+- Exhaust nozzle spacing, radius, and flattened/round profiles vary by aircraft; the ten exhaust colors are distinct.
+- The first two aircraft have new turbine audio profiles; all ten are intended to use jet-engine audio rather than propeller modulation.
+
+### Not yet complete
+- Latest full CI validation after the current aircraft changes and browser playtesting.
+- Verify that rival, podium, and preview render paths all use the new aircraft rigs.
+- Tune flight inertia, lift/drag, banking, stunt controls, and camera response.
+- Replace the 29 procedural map covers with bespoke high-resolution raster renders.
+- Further redesign coin and missile pickup meshes, rocket launch/hit reactions, and obstacle geometry where blocky artifacts remain.
+- Complete CrazyGames SDK, performance, mobile, and submission-readiness audit.
