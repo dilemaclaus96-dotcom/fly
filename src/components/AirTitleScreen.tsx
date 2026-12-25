@@ -88,7 +88,7 @@ function getPlaneCardRarityTheme(index: number, active: boolean): PlaneCardRarit
   if (index <= 2) {
     return {
       cardClass: active
-        ? 'border-white bg-[#232632]' + activeRing
+        ? 'border-sky-300 bg-[#202c3b]' + activeRing
         : 'border-[#f5ede0]/16 bg-[#1f1d27] hover:border-[#f5ede0]/40' + activeRing,
       topBarClass: active ? 'bg-sky-300' : 'bg-transparent',
       nameClass: active ? 'text-white' : 'text-[#f6f3ee]',
