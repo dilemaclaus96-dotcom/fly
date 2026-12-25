@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { getSpaceWorldProfile } from './spaceEnvironment';
+
+test('all 30 production maps have unique deep-space locations', () => {
+  const profiles = Array.from({ length: 30 }, (_, index) => getSpaceWorldProfile(index + 1));
+  assert.equal(profiles.length, 30);
+  assert.equal(new Set(profiles.map((profile) => profile.name)).size, 30);
+  assert.equal(new Set(profiles.map((profile) => profile.archetype)).size, 30);
+  assert.equal(profiles.filter((profile) => profile.body === 'blackhole').length, 3);
+  assert.equal(profiles.filter((profile) => profile.body === 'star').length, 3);
+});
+
+test('space profile lookup safely clamps invalid map indices', () => {
+  assert.equal(getSpaceWorldProfile(0).name, getSpaceWorldProfile(1).name);
+  assert.equal(getSpaceWorldProfile(31).name, getSpaceWorldProfile(30).name);
+});
