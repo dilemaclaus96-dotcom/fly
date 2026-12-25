@@ -160,9 +160,10 @@ const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
     gapScale: 0.91,
   },
   solar_ring: {
-    counts: { razor_canyon_slot: 8, wall_boost_bank: 8, jetstream_slingshot: 7 },
-    motionProbability: 0.68,
-    gapScale: 0.91,
+    // Orbital finale: precision razor slots, banked solar walls, and contracting station shutters.
+    counts: { razor_canyon_slot: 8, wall_boost_bank: 8, closing_blast_doors: 7 },
+    motionProbability: 0.62,
+    gapScale: 0.93,
   },
 
   // ==================== CHAPTER 3: APEX GAMBLE (24..28) ====================
@@ -453,6 +454,7 @@ export function buildMapEncounterSpecs(
       // Armored tethered AA flak mines / patrol drones with wide shave zone
       const coreR = Number((4.2 + Math.min(1.0, tier * 0.09)).toFixed(2));
       const motionType: ObstacleMotionType = i % 3 === 0 ? 'oscillate_y' : 'oscillate_x';
+      const isStormRoute = map.theme === 'storm';
       specs.push({
         id: i + 1,
         kind: 'aa_flak_curtain',
@@ -464,8 +466,12 @@ export function buildMapEncounterSpecs(
         pillarRadius: coreR,
         pillarTopY: 0,
         motionType,
-        motionAmp: motionType === 'oscillate_x' ? 7.0 + tier * 0.44 : 4.8 + tier * 0.28,
-        motionSpeed: 1.05 + tier * 0.06,
+        // Storm mines stay visibly in motion but drift more slowly so the underwater
+        // corridor and steep escape climb remain readable at high race speed.
+        motionAmp: isStormRoute
+          ? motionType === 'oscillate_x' ? 4.6 + tier * 0.24 : 3.4 + tier * 0.18
+          : motionType === 'oscillate_x' ? 7.0 + tier * 0.44 : 4.8 + tier * 0.28,
+        motionSpeed: isStormRoute ? 0.78 + tier * 0.035 : 1.05 + tier * 0.06,
         motionPhase: seedPhase,
         surpriseShift: tier >= 8,
         damageMultiplier: damageScale * 0.94,
