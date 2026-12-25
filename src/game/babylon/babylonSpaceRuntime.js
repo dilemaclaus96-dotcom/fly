@@ -137,24 +137,132 @@ function addStaticCollider(rapier, world, shape, x, y, z) {
   world.createCollider(shape, body);
 }
 
-function createWing(scene, name, sign, points, material, root) {
-  const contour = points.map(([x, z]) => [x * sign, z]);
-  const count = contour.length;
+function buildLoftedFuselage(scene, planeDef, spec, material) {
+  const scaleX = spec.bodyWidth;
+  const scaleY = spec.thickness;
+  const length = spec.length;
+  const stations = [
+    [0.59, 0.025, 0.035],
+    [0.48, 0.22, 0.17],
+    [0.31, 0.40, 0.28],
+    [0.08, 0.50, 0.34],
+    [-0.18, 0.47, 0.32],
+    [-0.39, 0.35, 0.25],
+    [-0.55, 0.24, 0.18],
+  ];
+  const radialSegments = 32;
   const positions = [];
   const indices = [];
-  const halfThickness = 0.13;
-  for (const [x, z] of contour) positions.push(x, halfThickness, z);
-  for (const [x, z] of contour) positions.push(x, -halfThickness, z);
-  for (let i = 1; i < count - 1; i++) {
-    indices.push(0, i, i + 1);
-    indices.push(count, count + i + 1, count + i);
+
+  for (const [zFraction, rxScale, ryScale] of stations) {
+    for (let j = 0; j < radialSegments; j++) {
+      const angle = (j / radialSegments) * Math.PI * 2;
+      positions.push(
+        Math.cos(angle) * scaleX * rxScale,
+        Math.sin(angle) * scaleY * ryScale,
+        zFraction * length
+      );
+    }
   }
-  for (let i = 0; i < count; i++) {
-    const next = (i + 1) % count;
-    indices.push(i, count + i, count + next);
-    indices.push(i, count + next, next);
+
+  for (let i = 0; i < stations.length - 1; i++) {
+    for (let j = 0; j < radialSegments; j++) {
+      const next = (j + 1) % radialSegments;
+      const a = i * radialSegments + j;
+      const b = i * radialSegments + next;
+      const c = (i + 1) * radialSegments + j;
+      const d = (i + 1) * radialSegments + next;
+      indices.push(a, c, b, b, c, d);
+    }
   }
-  const mesh = new Mesh(name, scene);
+
+  const mesh = new Mesh(planeDef.id + '-sculpted-fuselage-loft', scene);
+  const normals = [];
+  VertexData.ComputeNormals(positions, indices, normals);
+  mesh.setVerticesData(VertexBuffer.PositionKind, positions, true);
+  mesh.setVerticesData(VertexBuffer.NormalKind, normals, true);
+  mesh.setIndices(indices);
+  mesh.material = material;
+  mesh.isPickable = false;
+  return mesh;
+}
+
+function wingBoundsAt(points, spanPosition) {
+  const intersections = [];
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    const minX = Math.min(a[0], b[0]);
+    const maxX = Math.max(a[0], b[0]);
+    if (spanPosition < minX - 0.0001 || spanPosition > maxX + 0.0001) continue;
+    if (Math.abs(b[0] - a[0]) < 0.0001) {
+      intersections.push(a[1], b[1]);
+    } else {
+      const t = (spanPosition - a[0]) / (b[0] - a[0]);
+      if (t >= -0.0001 && t <= 1.0001) intersections.push(a[1] + (b[1] - a[1]) * t);
+    }
+  }
+  if (intersections.length < 2) {
+    const maxSpan = Math.max(...points.map((point) => point[0]));
+    const fraction = Math.max(0, Math.min(1, spanPosition / Math.max(0.001, maxSpan)));
+    return { leading: 1.8 * (1 - fraction) + 0.45, trailing: -1.6 * (1 - fraction) - 0.24 };
+  }
+  return {
+    leading: Math.max(...intersections),
+    trailing: Math.min(...intersections),
+  };
+}
+
+function createAirfoilWing(scene, planeDef, spec, sign, material, edgeMaterial, root) {
+  const spanRows = 9;
+  const chordRows = 15;
+  const maxSpan = Math.max(...spec.wing.map((point) => point[0]));
+  const positions = [];
+  const indices = [];
+  const leadingEdge = [];
+  const trailingEdge = [];
+  const thicknessRatio = planeDef.index <= 2 ? 0.105 : planeDef.index <= 5 ? 0.12 : planeDef.index <= 7 ? 0.095 : 0.082;
+
+  for (let surface = 0; surface < 2; surface++) {
+    const offset = surface * spanRows * chordRows;
+    for (let row = 0; row < spanRows; row++) {
+      const spanFraction = 0.035 + (row / (spanRows - 1)) * 0.965;
+      const x = maxSpan * spanFraction;
+      const bounds = wingBoundsAt(spec.wing, x);
+      const chord = Math.max(0.28, bounds.leading - bounds.trailing);
+      const dihedral = (spec.dihedral ?? 0.19) * spanFraction * spanFraction;
+      for (let col = 0; col < chordRows; col++) {
+        const chordFraction = col / (chordRows - 1);
+        const profile = 5 * thicknessRatio * (
+          0.2969 * Math.sqrt(Math.max(0.0001, chordFraction)) -
+          0.1260 * chordFraction -
+          0.3516 * chordFraction ** 2 +
+          0.2843 * chordFraction ** 3 -
+          0.1015 * chordFraction ** 4
+        );
+        const camber = Math.sin(chordFraction * Math.PI) * chord * 0.009;
+        const upper = (profile * chord + camber) * (surface === 0 ? 1 : -1);
+        positions.push(sign * x, dihedral + upper, bounds.leading - chordFraction * chord);
+        if (row === 0 && col === 0) leadingEdge.push(new Vector3(sign * x, dihedral, bounds.leading));
+        if (row === spanRows - 1 && col === 0) leadingEdge.push(new Vector3(sign * x, dihedral, bounds.leading));
+        if (row === 0 && col === chordRows - 1) trailingEdge.push(new Vector3(sign * x, dihedral, bounds.trailing));
+        if (row === spanRows - 1 && col === chordRows - 1) trailingEdge.push(new Vector3(sign * x, dihedral, bounds.trailing));
+      }
+    }
+
+    for (let row = 0; row < spanRows - 1; row++) {
+      for (let col = 0; col < chordRows - 1; col++) {
+        const a = offset + row * chordRows + col;
+        const b = a + 1;
+        const c = offset + (row + 1) * chordRows + col;
+        const d = c + 1;
+        if (surface === 0) indices.push(a, c, b, b, c, d);
+        else indices.push(a, b, c, b, d, c);
+      }
+    }
+  }
+
+  const mesh = new Mesh(planeDef.id + (sign > 0 ? '-right-airfoil-wing' : '-left-airfoil-wing'), scene);
   const normals = [];
   VertexData.ComputeNormals(positions, indices, normals);
   mesh.setVerticesData(VertexBuffer.PositionKind, positions, true);
@@ -163,149 +271,341 @@ function createWing(scene, name, sign, points, material, root) {
   mesh.material = material;
   mesh.parent = root;
   mesh.isPickable = false;
-  mesh.convertToFlatShadedMesh();
-  return mesh;
+
+  const leadingPoints = [];
+  const trailingPoints = [];
+  for (let row = 0; row < spanRows; row++) {
+    const spanFraction = 0.035 + (row / (spanRows - 1)) * 0.965;
+    const x = maxSpan * spanFraction;
+    const bounds = wingBoundsAt(spec.wing, x);
+    const dihedral = (spec.dihedral ?? 0.19) * spanFraction * spanFraction;
+    leadingPoints.push(new Vector3(sign * x, dihedral, bounds.leading));
+    trailingPoints.push(new Vector3(sign * x, dihedral, bounds.trailing));
+  }
+  const leading = MeshBuilder.CreateTube(planeDef.id + '-leading-edge-' + sign, {
+    path: leadingPoints, radius: 0.045, tessellation: 8,
+  }, scene);
+  leading.material = edgeMaterial;
+  leading.parent = root;
+  leading.isPickable = false;
+
+  const trailing = MeshBuilder.CreateTube(planeDef.id + '-trailing-edge-' + sign, {
+    path: trailingPoints, radius: 0.026, tessellation: 8,
+  }, scene);
+  trailing.material = edgeMaterial;
+  trailing.parent = root;
+  trailing.isPickable = false;
+  return { mesh, maxSpan };
 }
 
 function createAircraft(scene, planeDef) {
   const spec = AIRFRAME[planeDef.silhouette] || AIRFRAME.swept_twin;
+  const tier = planeDef.index;
   const root = new TransformNode('airframe-' + planeDef.id, scene);
-  const hull = pbr(scene, planeDef.id + '-ceramic-titanium', planeDef.hullColor, 0.84, 0.27);
-  const secondary = pbr(scene, planeDef.id + '-carbon-composite', planeDef.secondaryColor, 0.78, 0.34);
-  const accent = pbr(scene, planeDef.id + '-edge-alloy', planeDef.accentColor, 0.68, 0.2, planeDef.accentColor);
-  const glass = pbr(scene, planeDef.id + '-canopy-glass', planeDef.canopyColor, 0.72, 0.12);
-  const exhaust = pbr(scene, planeDef.id + '-plasma', planeDef.flameColor, 0.12, 0.18, planeDef.flameColor);
+  const hull = pbr(scene, planeDef.id + '-ceramic-titanium', planeDef.hullColor, 0.84, tier >= 8 ? 0.2 : 0.28);
+  const secondary = pbr(scene, planeDef.id + '-carbon-composite', planeDef.secondaryColor, 0.8, 0.34);
+  const accent = pbr(scene, planeDef.id + '-edge-alloy', planeDef.accentColor, 0.72, 0.19, planeDef.accentColor);
+  const darkTrim = pbr(scene, planeDef.id + '-recessed-composite', '#080f1c', 0.86, 0.24);
+  const glass = pbr(scene, planeDef.id + '-ceramic-canopy', planeDef.canopyColor, 0.76, 0.11);
+  const exhaust = pbr(scene, planeDef.id + '-plasma', planeDef.flameColor, 0.08, 0.16, planeDef.flameColor);
+  const nozzleGlow = pbr(scene, planeDef.id + '-nozzle-ceramic', planeDef.accentColor, 0.76, 0.2, planeDef.flameColor);
 
-  const fuselage = MeshBuilder.CreateCylinder(planeDef.id + '-fuselage', {
-    height: spec.length, diameterTop: spec.bodyWidth * 0.2, diameterBottom: spec.bodyWidth,
-    tessellation: 32,
-  }, scene);
-  fuselage.rotation.x = Math.PI / 2;
-  fuselage.position.z = 0;
-  fuselage.material = hull;
+  // The starter aircraft remain visually clean; advanced tiers gain more aerodynamic
+  // surfaces, ducts, cooling panels, vector nozzles and hardpoint fairings.
+  const fuselage = buildLoftedFuselage(scene, planeDef, spec, hull);
   fuselage.parent = root;
 
-  const nose = MeshBuilder.CreateCylinder(planeDef.id + '-needle-nose', {
-    height: spec.length * 0.25, diameterTop: 0.025, diameterBottom: spec.bodyWidth * 0.58,
-    tessellation: 28,
+  const lowerKeel = MeshBuilder.CreateBox(planeDef.id + '-ventral-armored-keel', {
+    width: spec.bodyWidth * 0.62, height: 0.18 + tier * 0.012, depth: spec.length * 0.55,
   }, scene);
-  nose.rotation.x = Math.PI / 2;
-  nose.position.z = spec.length * 0.61;
-  nose.material = accent;
-  nose.parent = root;
+  lowerKeel.position.set(0, -spec.thickness * 0.28, -0.12);
+  lowerKeel.material = secondary;
+  lowerKeel.parent = root;
 
-  createWing(scene, planeDef.id + '-right-wing', 1, spec.wing, hull, root);
-  createWing(scene, planeDef.id + '-left-wing', -1, spec.wing, hull, root);
-
-  const canopy = MeshBuilder.CreateSphere(planeDef.id + '-panoramic-canopy', {
-    diameter: 1, segments: 28,
+  const cockpit = MeshBuilder.CreateSphere(planeDef.id + '-single-seat-panoramic-canopy', {
+    diameter: 1, segments: tier >= 8 ? 36 : 24,
   }, scene);
-  canopy.scaling.set(spec.bodyWidth * 0.48, 0.34 + spec.thickness * 0.08, spec.length * 0.19);
-  canopy.position.set(0, spec.thickness * 0.44, spec.length * 0.12);
-  canopy.material = glass;
-  canopy.parent = root;
+  cockpit.scaling.set(spec.bodyWidth * (tier >= 8 ? 0.53 : 0.46), 0.29 + spec.thickness * 0.14, spec.length * (tier >= 8 ? 0.22 : 0.18));
+  cockpit.position.set(0, spec.thickness * 0.42, spec.length * 0.13);
+  cockpit.material = glass;
+  cockpit.parent = root;
 
-  const detailSpine = MeshBuilder.CreateBox(planeDef.id + '-upper-spine', {
-    width: 0.24, height: 0.1, depth: spec.length * 0.6,
+  const cockpitRim = MeshBuilder.CreateTorus(planeDef.id + '-canopy-pressure-seal', {
+    diameter: spec.bodyWidth * 0.92, thickness: 0.075, tessellation: 32,
   }, scene);
-  detailSpine.position.set(0, spec.thickness * 0.45, -0.3);
-  detailSpine.material = accent;
-  detailSpine.parent = root;
+  cockpitRim.scaling.set(1, 0.74, 1.35);
+  cockpitRim.position.set(0, spec.thickness * 0.39, spec.length * 0.11);
+  cockpitRim.material = accent;
+  cockpitRim.parent = root;
 
+  const dorsalSpine = MeshBuilder.CreateBox(planeDef.id + '-dorsal-composite-spine', {
+    width: spec.bodyWidth * (tier >= 8 ? 0.5 : 0.34),
+    height: 0.1 + tier * 0.018,
+    depth: spec.length * 0.46,
+  }, scene);
+  dorsalSpine.position.set(0, spec.thickness * 0.42, -spec.length * 0.17);
+  dorsalSpine.material = tier >= 8 ? accent : secondary;
+  dorsalSpine.parent = root;
+
+  const wingControls = [];
   const plumeNodes = [];
+  const vectorNozzles = [];
+
+  for (const sign of [-1, 1]) {
+    const wing = createAirfoilWing(scene, planeDef, spec, sign, hull, accent, root);
+    const control = MeshBuilder.CreateBox(planeDef.id + '-outer-aileron-' + sign, {
+      width: spec.span * 0.25, height: 0.075, depth: 0.68 + tier * 0.035,
+    }, scene);
+    control.position.set(sign * wing.maxSpan * 0.71, 0.06, -1.15 - tier * 0.025);
+    control.material = tier >= 7 ? accent : secondary;
+    control.parent = root;
+    wingControls.push(control);
+
+    if (tier >= 3) {
+      const flap = MeshBuilder.CreateBox(planeDef.id + '-inner-flaperon-' + sign, {
+        width: spec.span * 0.16, height: 0.06, depth: 0.54,
+      }, scene);
+      flap.position.set(sign * wing.maxSpan * 0.36, 0.035, -1.1);
+      flap.material = secondary;
+      flap.parent = root;
+      wingControls.push(flap);
+    }
+
+    if (tier >= 5) {
+      const wingFence = MeshBuilder.CreateBox(planeDef.id + '-wing-fence-' + sign, {
+        width: 0.12, height: 0.5 + tier * 0.045, depth: 1.65,
+      }, scene);
+      wingFence.position.set(sign * wing.maxSpan * 0.62, 0.22, -0.15);
+      wingFence.material = accent;
+      wingFence.parent = root;
+    }
+
+    if (tier >= 7) {
+      const wingtipPod = MeshBuilder.CreateCylinder(planeDef.id + '-wingtip-sensor-pod-' + sign, {
+        height: 1.65, diameterTop: 0.14, diameterBottom: 0.34, tessellation: 18,
+      }, scene);
+      wingtipPod.rotation.x = Math.PI / 2;
+      wingtipPod.position.set(sign * wing.maxSpan * 0.97, 0.1, -0.15);
+      wingtipPod.material = darkTrim;
+      wingtipPod.parent = root;
+      const nav = sphere(scene, root, planeDef.id + '-wingtip-nav-light-' + sign,
+        wingtipPod.position.add(new Vector3(0, 0.18, 0)), [0.16, 0.16, 0.16], sign < 0 ? accent : exhaust);
+      void nav;
+    }
+  }
+
+  // Distinct intakes and engine nacelles make the propulsion architecture readable at a glance.
   for (let i = 0; i < spec.engines.length; i++) {
     const x = spec.engines[i];
-    const nozzleLength = spec.engines.length === 4 ? 1.7 : spec.engines.length === 1 ? 2.3 : 2;
-    const engine = MeshBuilder.CreateCylinder(planeDef.id + '-engine-pod-' + i, {
-      height: nozzleLength * 1.45, diameterTop: 0.44, diameterBottom: 0.76, tessellation: 24,
+    const nozzleLength = spec.engines.length === 4 ? 1.7 : spec.engines.length === 1 ? 2.45 : 2.15;
+    const engine = MeshBuilder.CreateCylinder(planeDef.id + '-turbine-nacelle-' + i, {
+      height: nozzleLength * 1.45,
+      diameterTop: 0.36 + tier * 0.018,
+      diameterBottom: 0.68 + tier * 0.024,
+      tessellation: 28,
     }, scene);
     engine.rotation.x = Math.PI / 2;
-    engine.position.set(x, -0.14, -spec.length * 0.39);
+    engine.position.set(x, -0.17, -spec.length * 0.37);
     engine.material = secondary;
     engine.parent = root;
 
-    const nozzle = MeshBuilder.CreateTorus(planeDef.id + '-nozzle-rim-' + i, {
-      diameter: 0.72, thickness: 0.13, tessellation: 28,
+    const intake = MeshBuilder.CreateTorus(planeDef.id + '-variable-intake-lip-' + i, {
+      diameter: 0.74 + tier * 0.035, thickness: 0.095, tessellation: 28,
     }, scene);
-    nozzle.position.set(x, -0.14, -spec.length * 0.39 - nozzleLength * 0.7);
-    nozzle.material = accent;
+    intake.position.set(x, -0.16, -spec.length * 0.37 + nozzleLength * 0.55);
+    intake.material = darkTrim;
+    intake.parent = root;
+
+    const nozzle = MeshBuilder.CreateTorus(planeDef.id + '-ceramic-exhaust-nozzle-' + i, {
+      diameter: 0.72 + tier * 0.04, thickness: 0.14 + tier * 0.006, tessellation: 32,
+    }, scene);
+    nozzle.position.set(x, -0.17, -spec.length * 0.37 - nozzleLength * 0.73);
+    nozzle.material = nozzleGlow;
     nozzle.parent = root;
 
-    const plume = MeshBuilder.CreateSphere(planeDef.id + '-plasma-plume-' + i, {
-      diameter: 1, segments: 14,
+    const inner = MeshBuilder.CreateCylinder(planeDef.id + '-exhaust-core-' + i, {
+      height: 0.26, diameterTop: 0.46 + tier * 0.025, diameterBottom: 0.46 + tier * 0.025, tessellation: 28,
     }, scene);
-    plume.scaling.set(0.23, 0.23, 1.65);
-    plume.position.set(x, -0.14, -spec.length * 0.39 - nozzleLength * 1.3);
+    inner.rotation.x = Math.PI / 2;
+    inner.position.set(x, -0.17, -spec.length * 0.37 - nozzleLength * 0.71);
+    inner.material = darkTrim;
+    inner.parent = root;
+
+    const plume = MeshBuilder.CreateSphere(planeDef.id + '-plasma-plume-' + i, { diameter: 1, segments: 18 }, scene);
+    plume.scaling.set(0.22 + tier * 0.009, 0.22 + tier * 0.009, 1.55 + tier * 0.1);
+    plume.position.set(x, -0.17, -spec.length * 0.37 - nozzleLength * 1.3);
     plume.material = exhaust;
     plume.parent = root;
     plume.isPickable = false;
     plumeNodes.push(plume);
+
+    const vector = new TransformNode(planeDef.id + '-vectoring-nozzle-pivot-' + i, scene);
+    vector.position.set(x, -0.17, -spec.length * 0.37 - nozzleLength * 0.75);
+    vector.parent = root;
+    nozzle.parent = vector;
+    inner.parent = vector;
+    vectorNozzles.push(vector);
   }
 
   if (spec.canard) {
     for (const sign of [-1, 1]) {
-      const canard = MeshBuilder.CreateBox(planeDef.id + '-forward-canard-' + sign, {
-        width: 1.7, height: 0.1, depth: 0.72,
+      const canard = MeshBuilder.CreateBox(planeDef.id + '-active-canard-' + sign, {
+        width: spec.span * 0.28, height: 0.1, depth: 0.9,
       }, scene);
-      canard.position.set(sign * 0.92, 0.16, spec.length * 0.22);
-      canard.rotation.y = sign * 0.18;
+      canard.position.set(sign * spec.span * 0.16, 0.15, spec.length * 0.22);
+      canard.rotation.y = sign * 0.13;
       canard.material = accent;
       canard.parent = root;
+      wingControls.push(canard);
     }
   }
 
   if (spec.tail === 'twin-boom') {
     for (const sign of [-1, 1]) {
-      const boom = MeshBuilder.CreateCylinder(planeDef.id + '-tail-boom-' + sign, {
-        height: spec.length * 0.54, diameter: 0.42, tessellation: 16,
+      const boom = MeshBuilder.CreateCylinder(planeDef.id + '-twin-tail-boom-' + sign, {
+        height: spec.length * 0.58, diameter: 0.34 + tier * 0.012, tessellation: 20,
       }, scene);
       boom.rotation.x = Math.PI / 2;
-      boom.position.set(sign * 1.35, -0.12, -spec.length * 0.28);
+      boom.position.set(sign * (spec.span * 0.25), -0.1, -spec.length * 0.28);
       boom.material = secondary;
       boom.parent = root;
     }
-    const tailplane = MeshBuilder.CreateBox(planeDef.id + '-connecting-tailplane', {
-      width: spec.span * 1.45, height: 0.18, depth: 0.86,
+    const tailplane = MeshBuilder.CreateBox(planeDef.id + '-twin-boom-tailplane', {
+      width: spec.span * 1.48, height: 0.18, depth: 0.9,
     }, scene);
     tailplane.position.set(0, 0.08, -spec.length * 0.43);
     tailplane.material = hull;
     tailplane.parent = root;
   } else {
-    const tailplane = MeshBuilder.CreateBox(planeDef.id + '-tailplane', {
-      width: spec.span * (spec.tail === 'single' ? 0.44 : 0.78),
-      height: 0.16, depth: 0.82,
+    const tailplane = MeshBuilder.CreateBox(planeDef.id + '-horizontal-stabilizer', {
+      width: spec.span * (spec.tail === 'single' ? 0.38 : 0.72),
+      height: 0.14, depth: 0.78,
     }, scene);
-    tailplane.position.set(0, 0.04, -spec.length * 0.4);
+    tailplane.position.set(0, 0.05, -spec.length * 0.42);
     tailplane.material = secondary;
     tailplane.parent = root;
   }
 
   for (const sign of [-1, 1]) {
-    const fin = MeshBuilder.CreateBox(planeDef.id + '-tail-fin-' + sign, {
-      width: 0.16, height: spec.tail === 'v' ? 1.05 : 1.34, depth: 1.25,
+    const fin = MeshBuilder.CreateBox(planeDef.id + '-canted-vertical-stabilizer-' + sign, {
+      width: 0.15 + tier * 0.008, height: spec.tail === 'v' ? 1.1 : 1.3, depth: 1.25,
     }, scene);
-    fin.position.set(sign * (spec.tail === 'v' ? 0.66 : 0.84), 0.54, -spec.length * 0.38);
-    fin.rotation.z = sign * (spec.tail === 'v' ? 0.44 : -0.13);
+    fin.position.set(sign * (spec.tail === 'v' ? 0.65 : 0.88), 0.58, -spec.length * 0.39);
+    fin.rotation.z = sign * (spec.tail === 'v' ? 0.52 : -0.14);
     fin.material = accent;
     fin.parent = root;
   }
 
-  const pylons = [];
+  // Increasingly sophisticated cooling / sensor / armor modules from aircraft #3 onward.
+  const detailCount = Math.max(1, tier - 1);
+  for (let i = 0; i < detailCount; i++) {
+    const fraction = (i + 1) / (detailCount + 1);
+    const z = spec.length * 0.23 - fraction * spec.length * 0.63;
+    const side = i % 2 === 0 ? 1 : -1;
+    const panel = MeshBuilder.CreateBox(planeDef.id + '-service-panel-' + i, {
+      width: spec.bodyWidth * 0.78, height: 0.055, depth: 0.42 + tier * 0.025,
+    }, scene);
+    panel.position.set(side * spec.bodyWidth * 0.41, 0.12, z);
+    panel.rotation.y = side * 0.12;
+    panel.material = i % 3 === 0 ? accent : secondary;
+    panel.parent = root;
+  }
+
+  if (tier >= 6) {
+    for (const sign of [-1, 1]) {
+      const armor = MeshBuilder.CreateBox(planeDef.id + '-shoulder-armor-' + sign, {
+        width: 1.3 + tier * 0.11, height: 0.16, depth: 2.8 + tier * 0.14,
+      }, scene);
+      armor.position.set(sign * (spec.bodyWidth * 0.72), -0.06, -0.72);
+      armor.rotation.y = sign * 0.14;
+      armor.material = secondary;
+      armor.parent = root;
+      const vent = MeshBuilder.CreateBox(planeDef.id + '-shoulder-vent-' + sign, {
+        width: 0.16, height: 0.1, depth: 1.2,
+      }, scene);
+      vent.position.copyFrom(armor.position.add(new Vector3(sign * 0.18, 0.14, 0)));
+      vent.material = accent;
+      vent.parent = root;
+    }
+  }
+
+  if (tier >= 8) {
+    const dorsalRadar = MeshBuilder.CreateBox(planeDef.id + '-advanced-sensor-keel', {
+      width: 0.34, height: 0.22, depth: spec.length * 0.38,
+    }, scene);
+    dorsalRadar.position.set(0, spec.thickness * 0.58, -spec.length * 0.23);
+    dorsalRadar.material = accent;
+    dorsalRadar.parent = root;
+
+    for (const sign of [-1, 1]) {
+      const plasmaRail = MeshBuilder.CreateTube(planeDef.id + '-wing-plasma-rail-' + sign, {
+        path: [
+          new Vector3(sign * spec.span * 0.12, 0.15, 1.4),
+          new Vector3(sign * spec.span * 0.43, 0.22, -0.1),
+          new Vector3(sign * spec.span * 0.88, 0.3, -1.6),
+        ],
+        radius: tier === 10 ? 0.11 : 0.075,
+        tessellation: 8,
+      }, scene);
+      plasmaRail.material = accent;
+      plasmaRail.parent = root;
+      plasmaRail.isPickable = false;
+    }
+  }
+
+  if (tier === 10) {
+    // SO-10 flagship: triple-faceted dorsal crown, gold ion rings and oversized vector thrust.
+    for (const sign of [-1, 1]) {
+      const canard = MeshBuilder.CreateBox(planeDef.id + '-omega-leading-edge-control-' + sign, {
+        width: 2.4, height: 0.13, depth: 1.2,
+      }, scene);
+      canard.position.set(sign * 1.0, 0.25, spec.length * 0.3);
+      canard.rotation.y = sign * 0.22;
+      canard.material = nozzleGlow;
+      canard.parent = root;
+    }
+    for (let i = 0; i < 3; i++) {
+      const crown = MeshBuilder.CreateBox(planeDef.id + '-omega-dorsal-fin-' + i, {
+        width: 0.16, height: 0.5 + i * 0.18, depth: 2.7 + i * 0.55,
+      }, scene);
+      crown.position.set((i - 1) * 0.32, 0.66 + i * 0.07, -2.0 - i * 0.7);
+      crown.rotation.z = (i - 1) * 0.18;
+      crown.material = nozzleGlow;
+      crown.parent = root;
+    }
+  }
+
   const missileCount = Math.min(planeDef.baseMissileCapacity || 0, 4);
   for (let i = 0; i < missileCount; i++) {
     const sign = i % 2 === 0 ? -1 : 1;
     const station = Math.floor(i / 2);
-    const missile = MeshBuilder.CreateCylinder(planeDef.id + '-missile-' + i, {
-      height: 1.45, diameterTop: 0.08, diameterBottom: 0.14, tessellation: 12,
+    const x = sign * (spec.span * (0.34 + station * 0.19));
+    const missile = MeshBuilder.CreateCylinder(planeDef.id + '-wing-mounted-missile-' + i, {
+      height: 1.6, diameterTop: 0.05, diameterBottom: 0.17, tessellation: 16,
     }, scene);
     missile.rotation.x = Math.PI / 2;
-    missile.position.set(sign * (spec.span * 0.48), -0.25, -0.2 - station * 1.2);
-    missile.material = secondary;
+    missile.position.set(x, -0.3, -0.15 - station * 1.1);
+    missile.material = tier >= 8 ? accent : secondary;
     missile.parent = root;
-    pylons.push(missile);
+
+    const fairing = MeshBuilder.CreateBox(planeDef.id + '-missile-pylon-fairing-' + i, {
+      width: 0.34, height: 0.17, depth: 1.15,
+    }, scene);
+    fairing.position.set(x, -0.2, -0.2 - station * 1.1);
+    fairing.material = darkTrim;
+    fairing.parent = root;
   }
 
-  root.metadata = { planeDef, spec, plumeNodes, missileCount };
+  const missileCountSafe = Math.min(planeDef.baseMissileCapacity || 0, 4);
+  root.metadata = {
+    planeDef,
+    spec,
+    plumeNodes,
+    wingControls,
+    vectorNozzles,
+    missileCount: missileCountSafe,
+    tier,
+  };
   return root;
 }
 
