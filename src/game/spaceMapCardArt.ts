@@ -21,6 +21,16 @@ const PREVIEWS: SpacePreview[] = [
   { id: 'storm_sea', sky: '#031b31', nebula: '#126b88', planet: '#79dce9', accent: '#a3f6ff', horizon: '#082d47', scene: 'ocean' },
   { id: 'volcano', sky: '#090f26', nebula: '#354d80', planet: '#9aaed1', accent: '#ffb76a', horizon: '#171d36', scene: 'asteroids' },
   { id: 'stratosphere', sky: '#060f2a', nebula: '#285e9a', planet: '#e8b96d', accent: '#ffe18a', horizon: '#111f3d', scene: 'orbital' },
+  { id: 'red_mesa_rally', sky: '#100e29', nebula: '#41336d', planet: '#b0a0d4', accent: '#a78bfa', horizon: '#201a39', scene: 'canyon' },
+  { id: 'iron_fortress', sky: '#071a37', nebula: '#164e86', planet: '#94c5ec', accent: '#4de4ff', horizon: '#0d2b4d', scene: 'storm' },
+  { id: 'pine_avalanche', sky: '#09182d', nebula: '#315b79', planet: '#9ab8d2', accent: '#6beaff', horizon: '#172c43', scene: 'citadel' },
+  { id: 'aurora_drift', sky: '#1b1040', nebula: '#7757a8', planet: '#e5c4ff', accent: '#8defff', horizon: '#34214e', scene: 'prism' },
+  { id: 'crimson_pagoda', sky: '#110e39', nebula: '#51468d', planet: '#c4b8ff', accent: '#7deaff', horizon: '#211d4d', scene: 'gravity' },
+  { id: 'mirage_dunes', sky: '#07162d', nebula: '#243c71', planet: '#c4b68a', accent: '#ffc876', horizon: '#182b4b', scene: 'ringworks' },
+  { id: 'cyber_grid', sky: '#071b2a', nebula: '#225b57', planet: '#a7edda', accent: '#a48bff', horizon: '#112c30', scene: 'mycelium' },
+  { id: 'maelstrom_dive', sky: '#06192f', nebula: '#204a82', planet: '#b7dff0', accent: '#6df0ff', horizon: '#0a2941', scene: 'nova' },
+  { id: 'magma_ridge', sky: '#170b24', nebula: '#71324f', planet: '#efa18c', accent: '#ffc56d', horizon: '#321528', scene: 'bazaar' },
+  { id: 'solar_ring', sky: '#020817', nebula: '#15254e', planet: '#a9b5d7', accent: '#78eaff', horizon: '#11172e', scene: 'singularity' },
 ];
 
 function sceneMarkup(scene: string, accent: string, horizon: string): string {
@@ -43,6 +53,24 @@ function sceneMarkup(scene: string, accent: string, horizon: string): string {
       return `<path d="M0 320Q180 260 345 330T680 320T960 305V540H0Z" fill="${horizon}"/><path d="M0 385Q210 325 420 390T840 375T960 390" fill="none" stroke="${accent}" stroke-width="10" opacity=".8"/><path d="M110 345Q180 220 255 345M690 345Q765 205 845 345" fill="none" stroke="#baf8ff" stroke-width="16" opacity=".7"/><g fill="${accent}" opacity=".62"><circle cx="220" cy="435" r="8"/><circle cx="285" cy="465" r="6"/><circle cx="720" cy="440" r="9"/><circle cx="790" cy="468" r="6"/></g>`;
     case 'asteroids':
       return `<g fill="${horizon}" stroke="${accent}" stroke-width="4"><path d="M30 265 68 200 142 184 188 238 160 300 80 315Z"/><path d="M310 330 354 245 445 225 510 275 492 365 390 385Z"/><path d="M675 210 730 125 810 140 856 220 820 290 725 275Z"/><path d="M820 390 850 340 915 345 945 405 920 455 850 448Z"/></g><path d="M0 468 960 420" stroke="${accent}" stroke-width="7" opacity=".7"/><path d="M455 380V250H540V380M440 280H555" stroke="#c6d9eb" stroke-width="10" fill="none"/>`;
+    case 'storm':
+      return `<path d="M0 250Q130 120 275 220T560 210T960 160" fill="none" stroke="${accent}" stroke-width="24" opacity=".28"/><path d="M0 320Q180 180 350 280T720 220T960 250" fill="none" stroke="#b8dfff" stroke-width="8" opacity=".5"/><path d="M420 150 390 260 455 242 420 340" fill="none" stroke="#fff0a8" stroke-width="12"/><path d="M0 440Q240 390 480 430T960 395V540H0Z" fill="${horizon}"/><path d="M90 390V280H160V390M790 395V235H870V395" fill="none" stroke="${accent}" stroke-width="12"/>`;
+    case 'citadel':
+      return `<path d="M0 430V300H120V220H260V300H360V180H520V300H650V230H800V305H960V540H0Z" fill="${horizon}"/><g stroke="${accent}" stroke-width="8" fill="none"><path d="M80 300V185H280V300M355 300V125H535V300M660 305V175H830V305"/><path d="M95 220H260M370 205H520M675 230H815"/></g><circle cx="455" cy="210" r="95" fill="none" stroke="${accent}" stroke-width="8" opacity=".6"/>`;
+    case 'prism':
+      return `<path d="M0 445 80 350 180 420 300 185 405 415 510 130 650 420 770 200 890 405 960 340V540H0Z" fill="${horizon}"/><g fill="${accent}" opacity=".28"><path d="M300 185 350 385 405 415Z"/><path d="M510 130 570 385 650 420Z"/><path d="M770 200 820 380 890 405Z"/></g><path d="M0 475Q250 425 480 470T960 440" stroke="#e9ddff" stroke-width="8" fill="none"/>`;
+    case 'gravity':
+      return `<ellipse cx="480" cy="300" rx="300" ry="115" fill="none" stroke="${accent}" stroke-width="22" opacity=".42"/><ellipse cx="480" cy="300" rx="220" ry="82" fill="none" stroke="#ffffff" stroke-width="5" opacity=".72"/><circle cx="480" cy="300" r="72" fill="${horizon}" stroke="${accent}" stroke-width="12"/><path d="M0 450Q240 365 480 450T960 420V540H0Z" fill="${horizon}"/><path d="M90 400Q250 230 430 405T820 385" fill="none" stroke="${accent}" stroke-width="11"/>`;
+    case 'ringworks':
+      return `<ellipse cx="490" cy="280" rx="390" ry="150" fill="none" stroke="${accent}" stroke-width="28" opacity=".75"/><ellipse cx="490" cy="280" rx="320" ry="115" fill="none" stroke="#9dbbd6" stroke-width="10" opacity=".5"/><g stroke="#c1d9f0" stroke-width="10"><path d="M490 130V430M120 280H850M230 175 740 390M230 390 740 175"/></g><path d="M0 470H960" stroke="${accent}" stroke-width="10"/>`;
+    case 'mycelium':
+      return `<path d="M0 430Q150 340 300 415T600 390T960 380V540H0Z" fill="${horizon}"/><g fill="${accent}" opacity=".62"><path d="M130 430V300Q55 270 70 220Q155 200 170 260Q240 210 260 270Q250 330 185 330V430Z"/><path d="M610 420V260Q540 220 565 175Q650 165 680 225Q760 185 780 250Q760 310 685 300V420Z"/></g><g fill="#e1d7ff" opacity=".82"><circle cx="80" cy="190" r="8"/><circle cx="285" cy="220" r="7"/><circle cx="555" cy="145" r="9"/><circle cx="810" cy="215" r="8"/><circle cx="870" cy="275" r="5"/></g><path d="M0 480Q240 450 480 480T960 460" stroke="#a48bff" stroke-width="8" fill="none"/>`;
+    case 'nova':
+      return `<circle cx="760" cy="155" r="115" fill="${accent}" opacity=".34"/><path d="M740 40 705 150 770 120 735 250 835 145" fill="none" stroke="#ffca93" stroke-width="13"/><path d="M0 390 105 310 220 390 350 285 500 390 650 275 800 390 960 295V540H0Z" fill="${horizon}"/><g fill="${accent}" opacity=".65"><circle cx="150" cy="195" r="12"/><circle cx="420" cy="235" r="8"/><circle cx="585" cy="145" r="10"/><circle cx="895" cy="280" r="13"/></g><path d="M0 470Q260 425 480 470T960 440" stroke="#ff906e" stroke-width="9" fill="none"/>`;
+    case 'bazaar':
+      return `<g fill="${horizon}" stroke="${accent}" stroke-width="5"><path d="M40 435V280H135V435ZM160 435V215H250V435ZM275 435V300H355V435ZM600 435V245H690V435ZM720 435V190H830V435ZM850 435V285H925V435Z"/></g><g fill="${accent}" opacity=".7"><path d="M150 215 205 160 260 215Z M710 190 775 128 840 190Z"/><circle cx="210" cy="278" r="8"/><circle cx="770" cy="260" r="8"/></g><path d="M0 485Q240 440 480 485T960 465" stroke="#ff9b67" stroke-width="12" fill="none"/>`;
+    case 'singularity':
+      return `<circle cx="500" cy="270" r="84" fill="#03040a" stroke="${accent}" stroke-width="8"/><ellipse cx="500" cy="270" rx="280" ry="105" fill="none" stroke="${accent}" stroke-width="22" opacity=".7" transform="rotate(-18 500 270)"/><ellipse cx="500" cy="270" rx="345" ry="128" fill="none" stroke="#9b7cfb" stroke-width="9" opacity=".55" transform="rotate(18 500 270)"/><path d="M0 430 120 370 245 430 355 350 490 440 620 355 760 430 890 350 960 395V540H0Z" fill="${horizon}"/><path d="M0 485 960 455" stroke="${accent}" stroke-width="7" fill="none"/>`;
     default:
       return `<circle cx="480" cy="330" r="125" fill="none" stroke="${accent}" stroke-width="18" opacity=".85"/><path d="M0 450 160 380 300 440 450 355 610 430 760 360 960 425V540H0Z" fill="${horizon}"/><path d="M0 470H960" stroke="${accent}" stroke-width="8"/><g fill="#b5cbe4"><rect x="150" y="350" width="100" height="72"/><rect x="710" y="345" width="150" height="77"/></g><g fill="${accent}"><rect x="160" y="325" width="14" height="112"/><rect x="190" y="325" width="14" height="112"/><rect x="220" y="325" width="14" height="112"/><rect x="730" y="320" width="14" height="120"/><rect x="760" y="320" width="14" height="120"/><rect x="790" y="320" width="14" height="120"/></g>`;
   }
@@ -78,6 +106,16 @@ export const spaceCardNacre = createPreview(PREVIEWS[6]);
 export const spaceCardEuropa = createPreview(PREVIEWS[7]);
 export const spaceCardShardbelt = createPreview(PREVIEWS[8]);
 export const spaceCardHelios = createPreview(PREVIEWS[9]);
+export const spaceCardObsidianRift = createPreview(PREVIEWS[10]);
+export const spaceCardTempestCrown = createPreview(PREVIEWS[11]);
+export const spaceCardTitaniumCitadel = createPreview(PREVIEWS[12]);
+export const spaceCardPrismExpanse = createPreview(PREVIEWS[13]);
+export const spaceCardGravitasWell = createPreview(PREVIEWS[14]);
+export const spaceCardVesperRingworks = createPreview(PREVIEWS[15]);
+export const spaceCardMyceliumDeep = createPreview(PREVIEWS[16]);
+export const spaceCardNovaScar = createPreview(PREVIEWS[17]);
+export const spaceCardEclipseBazaar = createPreview(PREVIEWS[18]);
+export const spaceCardEventHorizon = createPreview(PREVIEWS[19]);
 
 export const SPACE_MAP_CARD_ART: Partial<Record<MapId, string>> = {
   canyon: spaceCardLumen,
@@ -90,4 +128,14 @@ export const SPACE_MAP_CARD_ART: Partial<Record<MapId, string>> = {
   storm_sea: spaceCardEuropa,
   volcano: spaceCardShardbelt,
   stratosphere: spaceCardHelios,
+  red_mesa_rally: spaceCardObsidianRift,
+  iron_fortress: spaceCardTempestCrown,
+  pine_avalanche: spaceCardTitaniumCitadel,
+  aurora_drift: spaceCardPrismExpanse,
+  crimson_pagoda: spaceCardGravitasWell,
+  mirage_dunes: spaceCardVesperRingworks,
+  cyber_grid: spaceCardMyceliumDeep,
+  maelstrom_dive: spaceCardNovaScar,
+  magma_ridge: spaceCardEclipseBazaar,
+  solar_ring: spaceCardEventHorizon,
 };
