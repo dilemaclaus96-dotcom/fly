@@ -549,6 +549,41 @@ export function canEnemyFireForward(
  * Pure deterministic collision & fly-through evaluation for sky portals, floating drones/turbines, twin slits, and skybridges.
  * Decoupled from Three.js so unit tests verify safe clearance, dynamic oscillation, hit detection, and fly-through rewards.
  */
+/**
+ * Returns the lower edge of the bridge deck's arched opening at a lateral offset.
+ * This follows the same quadratic curves used by the ExtrudeGeometry in worldBuilder.ts.
+ * null means the point is outside the opening and therefore inside a solid pier/abutment.
+ */
+function getBridgeArchOpeningCeilingY(
+  absX: number,
+  deckHalfW: number,
+  deckH: number
+): number | null {
+  const startX = deckHalfW - 1.5;
+  if (absX > startX) return null;
+
+  // Match Shape.quadraticCurveTo(startX, -46, controlX, -deckH * 0.5, 0, -deckH * 0.48).
+  let low = 0;
+  let high = 1;
+  for (let i = 0; i < 20; i++) {
+    const t = (low + high) * 0.5;
+    const oneMinusT = 1 - t;
+    const curveX =
+      oneMinusT * oneMinusT * startX +
+      2 * oneMinusT * t * (deckHalfW - 2.0);
+    if (curveX > absX) low = t;
+    else high = t;
+  }
+
+  const t = (low + high) * 0.5;
+  const oneMinusT = 1 - t;
+  return (
+    oneMinusT * oneMinusT * -46 +
+    2 * oneMinusT * t * (-deckH * 0.5) +
+    t * t * (-deckH * 0.48)
+  );
+}
+
 export function evaluateObstacleInteraction(
   playerT: number,
   prevPlayerT: number,
@@ -915,9 +950,10 @@ export function evaluateObstacleInteraction(
     }
 
     // Flank barrier cliff guarding the tunnel entrance on the center/far side (fly high above pillarTopY or wide outer flank safely!)
+    // Mirror the visual ridge on the opposite flank; leave the center lane open.
     const blockerSign = dyn.offsetX >= 0 ? -1 : 1;
-    const blockerCenterX = blockerSign * 7.5;
-    const blockerHalfW = 14.5;
+    const blockerCenterX = blockerSign * 30;
+    const blockerHalfW = 17.5;
     if (
       Math.abs(playerOffX - blockerCenterX) <= blockerHalfW &&
       playerOffY <= obs.pillarTopY
@@ -1075,12 +1111,18 @@ export function evaluateObstacleInteraction(
     const absX = Math.abs(playerOffX - dyn.offsetX);
     const dy = playerOffY - dyn.offsetY;
     const deckHalfW = Math.max(14, obs.gapRadius);
-    const girderHalfH = Math.max(2.3, obs.pillarRadius);
-
-    // Hit bridge girder deck OR outer steel support piers
-    const hitDeck = absX <= deckHalfW + 1.5 && Math.abs(dy) <= girderHalfH;
-    const hitPier = Math.abs(absX - deckHalfW) <= 2.4 && dy <= girderHalfH;
-    if (hitDeck || hitPier) {
+    const deckH = Math.max(2.3, obs.pillarRadius) * 2;
+    const deckTopY = deckH * 0.85;
+    const archOpeningCeilingY = getBridgeArchOpeningCeilingY(absX, deckHalfW, deckH);
+    const insideBridgeSilhouette =
+      absX <= deckHalfW + 19.5 && dy >= -47.5 && dy <= deckTopY;
+    // The opening follows the same curved underside as the visible bridge mesh.
+    // A small clearance margin prevents a near-tangent flight from clipping the stone.
+    const insideArchOpening =
+      archOpeningCeilingY !== null && dy < archOpeningCeilingY - 0.65;
+    const hitBridge = insideBridgeSilhouette && !insideArchOpening;
+    const hitPier = absX > deckHalfW - 1.5;
+    if (hitBridge) {
       return {
         outcome: 'hit',
         pushX: hitPier ? (playerOffX >= dyn.offsetX ? -14 : 14) : 0,
@@ -1089,8 +1131,8 @@ export function evaluateObstacleInteraction(
       };
     }
 
-    // Swooping UNDER the bridge deck earns +25 Flys + adrenaline boost!
-    if (absX < deckHalfW - 1.5 && dy < -girderHalfH && dy >= -22) {
+    // Swooping through the actual arched opening earns +25 Flys + adrenaline boost!
+    if (insideArchOpening && dy >= -22) {
       return {
         outcome: 'clean_pass',
         pushX: 0,
@@ -1104,7 +1146,7 @@ export function evaluateObstacleInteraction(
     }
 
     // Close skim right above the bridge deck
-    if (absX <= deckHalfW && dy > girderHalfH && dy <= girderHalfH + 4.8) {
+    if (absX <= deckHalfW && dy > deckTopY && dy <= deckTopY + 4.8) {
       return {
         outcome: 'near_miss',
         pushX: 0,

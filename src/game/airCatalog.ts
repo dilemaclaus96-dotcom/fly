@@ -953,7 +953,7 @@ export const MAPS: MapDef[] = [
     isFree: false,
     priceFlys: 0,
     chapter: 1,
-    difficultyTier: 6,
+    difficultyTier: 7,
     mission: {
       type: 'finish_top',
       target: 2,
@@ -1400,7 +1400,7 @@ export const MAPS: MapDef[] = [
     name: 'Солнечное Кольцо',
     difficultyLabel: 'Элитная+',
     regionTag: 'Орбита · Финал Главы II',
-    description: 'Гонка вокруг сияющей солнечной станции среди золотых спутников и скоростных шлюзов',
+    description: 'Финальный орбитальный рывок: узкие солнечные прорези, скоростные стены и закрывающиеся створки станции',
     theme: 'stratosphere',
     isFree: false,
     priceFlys: 0,

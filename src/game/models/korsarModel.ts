@@ -3,6 +3,7 @@ import type { AircraftRig } from '../aircraftBuilder';
 import { PLANE_CARD_ART } from '../airAssets';
 import {
   blendReferencePhotoDetail,
+  createAileronPivot,
   createCanopyGlassMaterial,
   createSculptedPilot,
   createSculptedPropBladeGeometry,
@@ -438,6 +439,13 @@ export function buildKorsarRig(isSoftwareGl: boolean): AircraftRig {
   leftWing.position.set(0, 0.04, 0);
   root.add(rightWing, leftWing);
 
+  const ailerons = [-1, 1].map((side) => {
+    const pivot = createAileronPivot(1.02, 0.42, wingMat);
+    pivot.position.set(side * 4.12, 0.27, -0.28);
+    root.add(pivot);
+    return pivot;
+  });
+
   // Fowler flap track fairings beneath P-38 main wing
   for (const fx of [-3.2, -1.1, 1.1, 3.2]) {
     const fTrack = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.48, 4, 8), oliveSolidMat);
@@ -494,5 +502,6 @@ export function buildKorsarRig(isSoftwareGl: boolean): AircraftRig {
     wingtipRight,
     strobeLightLeft,
     strobeLightRight,
+    ailerons,
   };
 }

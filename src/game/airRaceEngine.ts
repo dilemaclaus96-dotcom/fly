@@ -1983,8 +1983,20 @@ export class AirRaceEngine {
     this.playerRig.root.rotateX(this.pitchAngle);
   }
 
-  private animateAircraftParts(rig: AircraftRig | null, dt: number, speedNorm: number, boosting: boolean): void {
+  private animateAircraftParts(
+    rig: AircraftRig | null,
+    dt: number,
+    speedNorm: number,
+    boosting: boolean,
+    bankInput = 0
+  ): void {
     if (!rig) return;
+    const roll = THREE.MathUtils.clamp(bankInput, -0.8, 0.8);
+    rig.ailerons?.forEach((surface, index) => {
+      const side = index === 0 ? -1 : 1;
+      const target = side * roll * 0.34;
+      surface.rotation.x = THREE.MathUtils.damp(surface.rotation.x, target, 9, dt);
+    });
     const propSpin = this.mode === 'hangar' ? 2.4 : 28 + speedNorm * 24;
     for (const prop of rig.propellers) {
       prop.rotation.z += dt * propSpin;
@@ -1993,6 +2005,10 @@ export class AirRaceEngine {
     const lenScale = (boosting ? 1.75 : 0.72 + speedNorm * 0.42) * flicker;
     for (const flame of rig.afterburners) {
       flame.scale.set(boosting ? 1.2 : 0.9, lenScale, boosting ? 1.2 : 0.9);
+      const flameMaterial = flame.material as THREE.MeshBasicMaterial;
+      flameMaterial.opacity = boosting
+        ? 0.98
+        : THREE.MathUtils.clamp(0.42 + Math.max(0, speedNorm) * 0.22, 0.38, 0.74);
     }
   }
 
@@ -2233,6 +2249,9 @@ export class AirRaceEngine {
           .set(lx + (Math.random() - 0.5) * 0.35, ly, lz)
           .applyQuaternion(q)
           .add(pPos);
+        // Burning hardpoints shed their own soot plume as well as flame, rather than
+        // concentrating every damage trail at the center of the tail.
+        this.spawnSmokePuff(_v1, true, 0.72 + plan.fireIntensity * 0.42, backWash);
         this.spawnFireBurstPuff(_v1, plan.fireIntensity, backWash);
       }
     }
@@ -2485,7 +2504,7 @@ export class AirRaceEngine {
         this.emitHud();
       }
       this.placeAircraftOnSpline(this.playerT, this.offsetX, this.offsetY);
-      this.animateAircraftParts(this.playerRig, rawDt, 0.85, false);
+      this.animateAircraftParts(this.playerRig, rawDt, 0.85, false, this.bankRoll);
       this.updateRivals(0.0001, true);
       this.updateChaseCamera(rawDt, 58);
 
@@ -2639,7 +2658,7 @@ export class AirRaceEngine {
     }
 
     this.placeAircraftOnSpline(this.playerT, this.offsetX, this.offsetY);
-    this.animateAircraftParts(this.playerRig, dt, this.speedKmh / 450, this.boosting);
+    this.animateAircraftParts(this.playerRig, dt, this.speedKmh / 450, this.boosting, this.bankRoll);
 
     // Keep sky dome & ambient weather centered around player
     if (this.playerRig) {
@@ -3181,7 +3200,7 @@ export class AirRaceEngine {
       if (!freezeAtStart) {
         r.rig.root.rotateZ(-Math.cos(r.wobblePhase) * 0.32);
       }
-      this.animateAircraftParts(r.rig, dt, targetKmh / 440, r.boosting);
+      this.animateAircraftParts(r.rig, dt, targetKmh / 440, r.boosting, r.rig.root.rotation.z);
     }
 
     // Telegraphed Enemy Homing Missile Attacks (Maps 1..10): chasing rivals OR forward AA defense turrets lock on!
@@ -3337,6 +3356,12 @@ export class AirRaceEngine {
     this.cameraTrauma = Math.min(1, this.cameraTrauma + (heavy ? 0.6 : 0.36));
     this.audio.playArmorHit(res.nextArmor > 0, pan, heavy);
     if (heavy) {
+      // Enemy homing missile strike: brief impact time-dilation and a dedicated
+      // close, directional pressure/metal tearing sound. This is not a kill-cam.
+      this.audio.playIncomingMissileImpact(pan);
+      this.slowMoTimer = Math.max(this.slowMoTimer, 0.52);
+      this.slowMoTargetRival = null;
+      this.slowMoFocus.copy(pPos);
       this.spawnExplosion(pPos, false);
     }
 
