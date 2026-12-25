@@ -1168,7 +1168,7 @@ function buildBiomeObstacle(
     const blockerSign = tunnelX >= 0 ? -1 : 1;
     // Keep the opposite-flank ridge outside the central flight lane.
     // Its world-space center matches the collision volume in obstaclePhysics.ts.
-    const blockerCenterX = blockerSign * 24 - tunnelX;
+    const blockerCenterX = blockerSign * 30 - tunnelX;
     const blockerTopY = 13.5;
 
     const wallMat =
