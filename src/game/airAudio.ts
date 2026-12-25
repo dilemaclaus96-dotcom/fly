@@ -1010,6 +1010,62 @@ export class AirAudioEngine {
   }
 
   /**
+   * Heavy close-range missile strike on the player's airframe: a sharp pressure
+   * impulse, a tearing metallic transient, and a short turbulent debris tail.
+   */
+  public playIncomingMissileImpact(pan = 0): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || this.muted || !this.pinkLoopBuf || !this.brownLoopBuf) return;
+    const now = ctx.currentTime;
+    const out = createStereoPanner(ctx, pan);
+    out.connect(this.masterGain);
+
+    const pressure = ctx.createOscillator();
+    const pressureGain = ctx.createGain();
+    pressure.type = 'sine';
+    pressure.frequency.setValueAtTime(92, now);
+    pressure.frequency.exponentialRampToValueAtTime(27, now + 0.42);
+    pressureGain.gain.setValueAtTime(0.001, now);
+    pressureGain.gain.linearRampToValueAtTime(0.62, now + 0.006);
+    pressureGain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    pressure.connect(pressureGain);
+    pressureGain.connect(out);
+    pressure.start(now);
+    pressure.stop(now + 0.5);
+
+    const tearing = ctx.createBufferSource();
+    tearing.buffer = this.pinkLoopBuf;
+    const tearFilter = ctx.createBiquadFilter();
+    tearFilter.type = 'bandpass';
+    tearFilter.frequency.setValueAtTime(2350, now);
+    tearFilter.frequency.exponentialRampToValueAtTime(310, now + 0.24);
+    tearFilter.Q.value = 1.05;
+    const tearGain = ctx.createGain();
+    tearGain.gain.setValueAtTime(0.001, now);
+    tearGain.linearRampToValueAtTime(0.48, now + 0.003);
+    tearGain.exponentialRampToValueAtTime(0.001, now + 0.29);
+    tearing.connect(tearFilter);
+    tearFilter.connect(tearGain);
+    tearGain.connect(out);
+    tearing.start(now, Math.random() * 1.3, 0.32);
+
+    const debris = ctx.createBufferSource();
+    debris.buffer = this.brownLoopBuf;
+    const debrisFilter = ctx.createBiquadFilter();
+    debrisFilter.type = 'lowpass';
+    debrisFilter.frequency.setValueAtTime(720, now + 0.025);
+    debrisFilter.frequency.exponentialRampToValueAtTime(105, now + 0.68);
+    const debrisGain = ctx.createGain();
+    debrisGain.gain.setValueAtTime(0.001, now);
+    debrisGain.linearRampToValueAtTime(0.34, now + 0.035);
+    debrisGain.exponentialRampToValueAtTime(0.001, now + 0.72);
+    debris.connect(debrisFilter);
+    debrisFilter.connect(debrisGain);
+    debrisGain.connect(out);
+    debris.start(now, Math.random() * 0.9, 0.74);
+  }
+
+  /**
    * 3D stereo-panned kinetic penetration feedback when the player strikes or destroys a rival aircraft.
    */
   public playRivalHitImpact(pan = 0, distNorm = 0.4, isKill = false): void {
