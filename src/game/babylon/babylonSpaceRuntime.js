@@ -780,7 +780,7 @@ export class BabylonSpaceRuntime {
         .setCanSleep(false)
     );
     this.world.createCollider(
-      this.rapier.ColliderDesc.cuboid(0.92, 0.42, 3.35)
+      this.rapier.ColliderDesc.cuboid(Math.max(2.2, this.shipRoot.metadata.spec.span * 0.68), 0.42, 3.35)
         .setMass(this.planeMass)
         .setFriction(0.22)
         .setRestitution(0.06),
