@@ -1797,6 +1797,18 @@ test('all 8 interactive set-piece obstacle mechanics compute climb crests, tunne
   assert.equal(underWin.outcome, 'clean_pass');
   assert.equal(underWin.rewardKind, 'underpass_skim');
   assert.equal(underWin.flysBonus, 25);
+
+  // The actual arch underside is curved: a centerline at dy=-2 clips the deck,
+  // while a wider position at the same height is blocked by the rising arch shoulder.
+  const centerArchClip = evaluateObstacleInteraction(0.651, 0.647, 0, 2, bridge);
+  assert.equal(centerArchClip.outcome, 'hit');
+  const archShoulderClip = evaluateObstacleInteraction(0.651, 0.647, 14, -4, bridge);
+  assert.equal(archShoulderClip.outcome, 'hit');
+
+  // A low centerline flight remains clear beneath the curved arch.
+  const lowCenterPass = evaluateObstacleInteraction(0.651, 0.647, 0, -4, bridge);
+  assert.equal(lowCenterPass.outcome, 'clean_pass');
+
   const deckHit = evaluateObstacleInteraction(0.651, 0.647, 0, 4.2, bridge);
   assert.equal(deckHit.outcome, 'hit');
 
