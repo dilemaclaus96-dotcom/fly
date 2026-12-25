@@ -16,6 +16,8 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { GlowLayer } from '@babylonjs/core/Layers/glowLayer';
 import { MAPS, PLANES } from '../airCatalog';
 import { calculateFlightForces } from './babylonFlightModel';
+import { buildMapIdentity, animateMapIdentity } from './babylonMapIdentity';
+import { AirAudioEngine } from '../airAudio';
 
 const FIXED_STEP = 1 / 60;
 const MAP_SCALE = 20;
@@ -950,6 +952,10 @@ export class BabylonSpaceRuntime {
     this.onTelemetry = onTelemetry;
     this.mapDef = MAPS.find((map) => map.id === mapId) || MAPS[0];
     this.planeDef = PLANES.find((plane) => plane.id === planeId) || PLANES[0];
+    this.audio = new AirAudioEngine();
+    this.audio.setAircraftProfile(this.planeDef.id, this.planeDef.silhouette, this.planeDef.index);
+    this.engineAudioStarted = false;
+    this.wasBoosting = false;
     this.keys = new Set();
     this.pointerSteer = { x: 0, y: 0, active: false };
     this.disposed = false;
@@ -965,6 +971,7 @@ export class BabylonSpaceRuntime {
       const key = event.key.toLowerCase();
       if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'shift'].includes(key)) event.preventDefault();
       this.keys.add(key);
+      this.unlockEngineAudio();
     };
     this.onKeyUp = (event) => this.keys.delete(event.key.toLowerCase());
     this.onBlur = () => {
@@ -975,6 +982,7 @@ export class BabylonSpaceRuntime {
     };
     this.onPointerDown = (event) => {
       this.pointerSteer.active = true;
+      this.unlockEngineAudio();
       this.canvas.setPointerCapture?.(event.pointerId);
       this.updatePointer(event);
     };
@@ -986,6 +994,12 @@ export class BabylonSpaceRuntime {
       this.pointerSteer.x = 0;
       this.pointerSteer.y = 0;
     };
+  }
+
+  unlockEngineAudio() {
+    if (this.engineAudioStarted || !this.audio) return;
+    this.audio.startEngine();
+    this.engineAudioStarted = true;
   }
 
   async start() {
@@ -1048,9 +1062,10 @@ export class BabylonSpaceRuntime {
 
     createStarfield(this.scene, this.mapDef.index);
     createPlanet(this.scene, this.mapDef);
-    createStation(this.scene, this.mapDef);
+    if ([3, 10, 13, 16, 22, 27].includes(this.mapDef.index)) createStation(this.scene, this.mapDef);
     this.buildTrack(samples);
-    buildThemeLandmarks(this.scene, this.mapDef, samples).parent = this.environmentRoot;
+    this.mapIdentity = buildMapIdentity(this.scene, this.mapDef, samples);
+    this.mapIdentity.parent = this.environmentRoot;
     const rapierModule = await import('@dimforge/rapier3d-compat');
     this.rapier = rapierModule.default ?? rapierModule;
     await this.rapier.init();
@@ -1083,7 +1098,8 @@ export class BabylonSpaceRuntime {
       this.rapier.ColliderDesc.cuboid(Math.max(2.2, this.shipRoot.metadata.spec.span * 0.68), 0.42, 3.35)
         .setMass(this.planeMass)
         .setFriction(0.22)
-        .setRestitution(0.06),
+        .setRestitution(0.06)
+        .setCcdEnabled(true),
       this.planeBody
     );
     const startingSpeed = this.planeDef.baseSpeedKmh / 3.6;
@@ -1273,6 +1289,8 @@ export class BabylonSpaceRuntime {
     this.shipRoot.rotationQuaternion = new Quaternion(rotation.x, rotation.y, rotation.z, rotation.w);
 
     const boost = this.keys.has(' ') || this.keys.has('space');
+    if (boost && !this.wasBoosting && this.engineAudioStarted) this.audio.playAfterburnerIgnite();
+    this.wasBoosting = boost;
     const plumes = this.shipRoot.metadata?.plumeNodes || [];
     const pulse = 0.96 + Math.sin(now * 0.018) * 0.07;
     for (const plume of plumes) {
@@ -1281,10 +1299,36 @@ export class BabylonSpaceRuntime {
       plume.scaling.y = boost ? 0.31 : 0.23;
     }
 
+    const velocity = this.planeBody.linvel();
+    const speedMps = Math.hypot(velocity.x, velocity.y, velocity.z);
+    const angular = this.planeBody.angvel();
+    if (this.engineAudioStarted) {
+      this.audio.updateEngine(
+        speedMps / Math.max(1, this.planeDef.baseSpeedKmh / 3.6),
+        boost,
+        false,
+        clamp(angular.z * 0.12, -0.6, 0.6)
+      );
+    }
+
+    const controls = this.shipRoot.metadata?.wingControls || [];
+    const pitchInput = (this.keys.has('s') ? 1 : 0) - (this.keys.has('w') ? 1 : 0);
+    const rollInput = (this.keys.has('d') ? 1 : 0) - (this.keys.has('a') ? 1 : 0);
+    controls.forEach((surface, index) => {
+      const side = index % 2 === 0 ? 1 : -1;
+      surface.rotation.z = clamp(-rollInput * side * 0.16 + pitchInput * 0.07, -0.24, 0.24);
+    });
+    const vectorNozzles = this.shipRoot.metadata?.vectorNozzles || [];
+    vectorNozzles.forEach((nozzle, index) => {
+      const side = index % 2 === 0 ? 1 : -1;
+      nozzle.rotation.x = clamp(-pitchInput * 0.055, -0.08, 0.08);
+      nozzle.rotation.y = clamp(rollInput * side * 0.04, -0.06, 0.06);
+    });
+    animateMapIdentity(this.mapIdentity, now / 1000);
+
     const desiredCamera = this.shipRoot.position.add(new Vector3(0, 7.5, -21));
     this.camera.position = Vector3.Lerp(this.camera.position, desiredCamera, 0.09);
     this.camera.setTarget(this.shipRoot.position.add(new Vector3(0, 1.2, 12)));
-    const speed = this.planeBody.linvel();
     const targetFov = 0.78 + clamp(Math.hypot(speed.x, speed.y, speed.z) / 300, 0, 0.11);
     this.camera.fov += (targetFov - this.camera.fov) * 0.035;
   }
@@ -1316,6 +1360,8 @@ export class BabylonSpaceRuntime {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    this.audio?.stopEngine();
+    this.audio?.dispose();
     this.world?.free();
     this.scene?.dispose();
     this.engine?.dispose();
