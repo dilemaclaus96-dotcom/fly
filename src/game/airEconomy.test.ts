@@ -1604,9 +1604,11 @@ test('all 30 maps deploy max 3 non-circular set-piece mechanics from the 10-item
   assert.equal(getMapSurfaceDangerKind(MAPS.find((m) => m.id === 'inferno_core')!), 'lava');
   assert.equal(getMapSurfaceDangerKind(MAPS.find((m) => m.id === 'canyon')!), 'none');
 
-  // Verify chapter count scaling: Ch1 (12..18) < Ch2 (19..23) < Ch3 (24..28)
+  // Chapter 1 starts with a deliberately lighter 9-piece onboarding map; later Ch1 maps scale to 12..18.
+  // Ch2 and Ch3 continue the intended escalation without weakening the first-map learning curve.
   const avg = (arr: number[]) => arr.reduce((a, b) => a + b, 0) / arr.length;
-  assert.ok(Math.min(...chCounts[1]) >= 12 && Math.max(...chCounts[1]) <= 18);
+  assert.equal(chCounts[1][0], 9, 'Solar Canyon stays a readable 9-piece first map');
+  assert.ok(Math.min(...chCounts[1].slice(1)) >= 12 && Math.max(...chCounts[1]) <= 18);
   assert.ok(Math.min(...chCounts[2]) >= 19 && Math.max(...chCounts[2]) <= 23);
   assert.ok(Math.min(...chCounts[3]) >= 24 && Math.max(...chCounts[3]) <= 28);
   assert.ok(avg(chCounts[1]) < avg(chCounts[2]) && avg(chCounts[2]) < avg(chCounts[3]));
