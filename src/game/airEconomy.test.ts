@@ -714,13 +714,19 @@ test('evaluateMissionProgress checks all 10 mission objective types accurately',
   assert.equal(evaluateMissionProgress('sahara', { ...baseRun, missilesCollected: 1 }).completed, false);
 });
 
-test('Map 8 storm_sea waypoints dive underwater below y=52 and climb back out to stormy sea', () => {
-  const storm = MAPS.find((m) => m.id === 'storm_sea')!;
-  const minY = Math.min(...storm.waypoints.map((w) => w[1]));
-  const startY = storm.waypoints[0][1];
-  const endY = storm.waypoints[storm.waypoints.length - 1][1];
-  assert.ok(startY > 70 && endY > 70, 'Storm sea starts and finishes high above ocean surface');
-  assert.ok(minY < 25, `Expected underwater tunnel dive y < 25, got ${minY}`);
+test('Maps 8 and 18 storm routes dive underwater and climb back out with a clear escape lane', () => {
+  for (const id of ['storm_sea', 'maelstrom_dive'] as const) {
+    const storm = MAPS.find((m) => m.id === id)!;
+    const minY = Math.min(...storm.waypoints.map((w) => w[1]));
+    const startY = storm.waypoints[0][1];
+    const endY = storm.waypoints[storm.waypoints.length - 1][1];
+    assert.ok(startY > 70 && endY > 70, `${id} starts and finishes high above ocean surface`);
+    assert.ok(minY < 25, `${id} must dive below y=25, got ${minY}`);
+    const flak = buildMapEncounterSpecs(storm, 15.0, 1.0).filter((spec) => spec.kind === 'aa_flak_curtain');
+    assert.ok(flak.length >= 6, `${id} keeps its naval flak challenge`);
+    assert.ok(flak.every((spec) => (spec.motionAmp ?? 0) <= 7.0 && (spec.motionSpeed ?? 0) <= 1.2),
+      `${id} flak drift must stay readable near the underwater route`);
+  }
 });
 
 test('falling rock motion plunges dynamically and lethal Map 9 lava kills immediately on touch', () => {
@@ -1694,7 +1700,31 @@ test('all 30 maps deploy max 3 non-circular set-piece mechanics from the 10-item
   );
   assert.equal(chCounts[1][0], 9, 'Solar Canyon stays a readable 9-piece first map');
   assert.ok(Math.min(...chCounts[1].slice(1)) >= 12 && Math.max(...chCounts[1]) <= 18);
-  assert.ok(Math.min(...chCounts[2]) >= 19 && Math.max(...chCounts[2]) <= 23);
+  assert.deepEqual(
+    chCounts[2],
+    [19, 20, 20, 21, 21, 22, 22, 22, 23, 23],
+    'Chapter II encounter density should build into the Solar Ring finale'
+  );
+  // Chapter II has a deliberately higher but still capped temporary missile budget.
+  const chapterTwoPickupCounts = [4, 4, 4, 4, 5, 5, 5, 5, 5, 5];
+  MAPS.filter((map) => map.chapter === 2).forEach((map, index) => {
+    const count = computeMapMissilePickupCount(map.courseLengthMeters, map.difficultyTier);
+    assert.equal(count, chapterTwoPickupCounts[index], `Map ${map.index} missile pickup pacing changed unexpectedly`);
+    assert.ok(count <= MAX_MAP_MISSILE_PICKUPS, `Map ${map.index} exceeds the track pickup cap`);
+  });
+  const map11 = MAPS.find((map) => map.id === 'red_mesa_rally')!;
+  assert.ok(map11.mission.type === 'collect_coins' && map11.mission.target <= map11.ringCount);
+  const map12 = MAPS.find((map) => map.id === 'iron_fortress')!;
+  assert.ok(map12.mission.type === 'destroy_rivals' && map12.mission.target <= 5);
+  const map18 = MAPS.find((map) => map.id === 'maelstrom_dive')!;
+  assert.ok(map18.mission.type === 'collect_missiles' && map18.mission.target <= chapterTwoPickupCounts[7]);
+  const map20 = MAPS.find((map) => map.id === 'solar_ring')!;
+  assert.deepEqual(
+    Object.keys(getMapEncounterMix(map20).counts).sort(),
+    ['closing_blast_doors', 'razor_canyon_slot', 'wall_boost_bank'].sort(),
+    'Solar Ring finale must include contracting orbital shutters'
+  );
+
   assert.ok(Math.min(...chCounts[3]) >= 24 && Math.max(...chCounts[3]) <= 28);
   assert.ok(avg(chCounts[1]) < avg(chCounts[2]) && avg(chCounts[2]) < avg(chCounts[3]));
 
