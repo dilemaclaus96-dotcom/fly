@@ -322,7 +322,7 @@ export const PLANES: PlaneDef[] = [
   {
     id: 'buran_9',
     index: 6,
-    name: 'Буран-9',
+    name: 'Буран',
     modelCode: 'BR-06',
     tierLabel: 'Тяжёлый ударный звездолёт',
     silhouette: 'quad_heavy',
