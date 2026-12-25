@@ -378,8 +378,7 @@ test('all 27 later tracks receive a distinct elevated 3D signature landmark', ()
     const signature = group.children.find((child) => child.name === `signature-${map.id}`);
     assert.ok(signature, `Map #${map.index} (${map.id}) must have a signature landmark`);
     assert.ok(signature.children.length >= 3, `Map ${map.id} landmark needs a readable multi-part silhouette`);
-    const center = spline.getPointAt((signature.position as THREE.Vector3).distanceTo(new THREE.Vector3()) * 0 + 0.5);
-    assert.ok(signature.position.y > center.y + 120, `Map ${map.id} landmark must sit above the flight envelope`);
+    assert.ok(signature.position.y > 220, `Map ${map.id} landmark must sit well above the flight envelope`);
   }
 });
 
