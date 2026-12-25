@@ -1657,8 +1657,10 @@ test('all 30 maps deploy max 3 non-circular set-piece mechanics from the 10-item
   }
 
   // Water & lava surface danger rocket tagging across biomes
-  assert.equal(getMapSurfaceDangerKind(MAPS.find((m) => m.id === 'emerald_bay')!), 'water');
+  assert.equal(getMapSurfaceDangerKind(MAPS.find((m) => m.id === 'emerald_bay')!), 'none');
   assert.equal(getMapSurfaceDangerKind(MAPS.find((m) => m.id === 'storm_sea')!), 'water');
+  assert.equal(getMapSurfaceDangerKind(MAPS.find((m) => m.id === 'alpine')!), 'water');
+  assert.equal(getMapSurfaceDangerKind(MAPS.find((m) => m.id === 'canyon')!), 'none');
   assert.equal(getMapSurfaceDangerKind(MAPS.find((m) => m.id === 'volcano')!), 'lava');
   assert.equal(getMapSurfaceDangerKind(MAPS.find((m) => m.id === 'inferno_core')!), 'lava');
   assert.equal(getMapSurfaceDangerKind(MAPS.find((m) => m.id === 'canyon')!), 'none');
