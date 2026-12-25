@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MapDef } from './airCatalog';
+import { buildSpaceEnvironment } from './spaceEnvironment';
 import { computeMapMissilePickupCount } from './airEconomy';
 import {
   buildMapEncounterSpecs,
@@ -2313,123 +2314,13 @@ export function buildRaceWorld(
   const spline = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.45);
   const splineLength = spline.getLength();
 
-  // 1. Distinct Biome Sky Dome
-  let chosenSky: THREE.Texture | null = textures.skyCanyon;
-  if (map.skyVariant === 'aurora') chosenSky = textures.skyAurora || textures.skyDramatic;
-  else if (map.skyVariant === 'volcano') chosenSky = textures.skyVolcano || textures.skySunset;
-  else if (map.skyVariant === 'orbital') chosenSky = textures.skyOrbital || textures.skyDramatic;
-  else if (map.skyVariant === 'sunset') chosenSky = textures.skySunset || textures.skyCanyon;
-  else if (map.skyVariant === 'dramatic') chosenSky = textures.skyDramatic || textures.skyCanyon;
-
-  let skyMap: THREE.Texture | null = chosenSky;
-  if (map.skyVariant === 'volcano' && chosenSky) {
-    const vSky = chosenSky.clone();
-    vSky.colorSpace = THREE.SRGBColorSpace;
-    vSky.wrapS = THREE.RepeatWrapping;
-    vSky.wrapT = THREE.ClampToEdgeWrapping;
-    vSky.offset.set(0, -0.15);
-    vSky.needsUpdate = true;
-    skyMap = vSky;
-  }
-
-  const skyMat = new THREE.MeshBasicMaterial({
-    color: skyMap ? p.skyTint : p.fogColor,
-    map: skyMap,
-    side: THREE.BackSide,
-    fog: false,
-    depthWrite: false,
-  });
-  const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(4800, 32, 18), skyMat);
-  if (map.skyVariant === 'volcano') {
-    skyMesh.rotation.y = -Math.PI / 2;
-  }
-  worldGroup.add(skyMesh);
-
-  // Chapter I is now a space frontier: give every planetary course its own distant world.
-  addSpacePlanetBackdrop(map, splineLength, worldGroup);
-
-  // 2. Ground / Sea / Runway Surface (ONLY assign waterTex when floor actually animates like water/lava!)
-  let waterTex: THREE.Texture | null = null;
-  let floorY = -145;
+  // Production maps now render as true deep-space locations; no skybox from the old terrestrial biomes.
+  const spaceEnvironment = buildSpaceEnvironment(map, spline, splineLength, worldGroup);
+  const skyMesh = spaceEnvironment.skyMesh;
+  const ambientParticles = spaceEnvironment.ambientParticles;
+  const waterTex: THREE.Texture | null = null;
+  const floorY = -900;
   let seaSurfaceMesh: THREE.Mesh | undefined;
-
-  if (map.theme === 'canyon' || map.theme === 'desert') {
-    floorY = 10;
-  } else if (map.theme === 'abandoned_base') {
-    floorY = 4;
-  } else if (map.theme === 'volcano') {
-    // Magma river floor beneath the basalt caldera canyon floor
-    waterTex = makeTiledTexture(textures.obsMagma || textures.volcanoBasalt, 18, 80);
-    floorY = 14;
-  } else if (map.theme === 'forest') {
-    // Alpine emerald lake nestled inside deep valley basins (terrain rises cleanly around it!)
-    waterTex = makeTiledTexture(textures.oceanWaves, 48, 96);
-    floorY = 11;
-  } else if (map.theme === 'glacier') {
-    floorY = 10;
-  } else if (map.theme === 'storm') {
-    waterTex = makeTiledTexture(textures.oceanWaves, 65, 130);
-    floorY = -36;
-  } else if (map.theme === 'city_sunset' || map.theme === 'city_night') {
-    floorY = 6;
-  } else if (map.theme === 'stratosphere') {
-    waterTex = null;
-    floorY = -900;
-  } else {
-    waterTex = makeTiledTexture(textures.oceanWaves, 60, 120);
-    floorY = -145;
-  }
-
-  let baseGroundTex: THREE.Texture | null = waterTex;
-  if (map.theme === 'abandoned_base') {
-    baseGroundTex = makeTiledTexture(textures.metalAirbase, 40, 80);
-  } else if (map.theme === 'glacier') {
-    baseGroundTex = makeTiledTexture(textures.glacierIce, 45, 90);
-  } else if (map.theme === 'city_sunset' || map.theme === 'city_night') {
-    baseGroundTex = makeTiledTexture(textures.metalAirbase, 50, 90);
-  } else if (map.theme === 'canyon' || map.theme === 'desert') {
-    baseGroundTex = makeTiledTexture(textures.desertSandstone || textures.canyonRock, 55, 110);
-  }
-
-  const floorMat = new THREE.MeshStandardMaterial({
-    color:
-      map.theme === 'abandoned_base'
-        ? 0x4b535c
-        : map.theme === 'city_sunset'
-        ? 0x2c222e
-        : map.theme === 'city_night'
-        ? 0x0b1224
-        : p.waterTint,
-    map: baseGroundTex,
-    roughness:
-      map.theme === 'forest' || map.theme === 'storm' ? 0.25 : 0.88,
-    metalness: map.theme === 'forest' || map.theme === 'storm' ? 0.28 : 0.08,
-    emissive: map.theme === 'volcano' ? 0xd9480f : 0x000000,
-    emissiveIntensity: map.theme === 'volcano' ? 0.58 : 0,
-  });
-  if (map.theme !== 'stratosphere') {
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(22000, 32000), floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, floorY, -splineLength * 0.45);
-    worldGroup.add(floor);
-  }
-
-  if (map.theme === 'storm') {
-    const seaSurfTex = makeTiledTexture(textures.oceanWaves, 70, 140);
-    const seaSurfMat = new THREE.MeshStandardMaterial({
-      color: 0x185c82,
-      map: seaSurfTex,
-      roughness: 0.22,
-      metalness: 0.26,
-      transparent: true,
-      opacity: 0.76,
-      side: THREE.DoubleSide,
-    });
-    seaSurfaceMesh = new THREE.Mesh(new THREE.PlaneGeometry(18000, 26000), seaSurfMat);
-    seaSurfaceMesh.rotation.x = -Math.PI / 2;
-    seaSurfaceMesh.position.set(0, 52, -splineLength * 0.48);
-    worldGroup.add(seaSurfaceMesh);
-  }
 
   // 3. Biome PBR Materials
   // NOTE: Storm Sea uses dark wet coastal rock (canyonRock tinted slate-charcoal), NEVER white snow or glowing lava!
@@ -2684,6 +2575,10 @@ export function buildRaceWorld(
     emissiveIntensity: 0.22,
   });
 
+  // Old planetary terrain, runway/city floors, biome set-dressing, and legacy landmarks
+  // are intentionally excluded from the production space-world path.
+  const militaryBlastEvents: MilitaryBlastEvent[] = [];
+  if (false) {
   // 3b. Continuous Sculpted Terrain Heightfields + Planet Earth Horizon for Stratosphere
   if (map.theme === 'stratosphere') {
     const alienPlanetMat = new THREE.MeshStandardMaterial({
@@ -3885,6 +3780,8 @@ export function buildRaceWorld(
   }
 
   // 5. HIGH-STAKES AERIAL SET-PIECES (Max 3 mechanics per track + smooth translucent directional arrows!)
+  }
+
   const obstacles: ObstacleNode[] = [];
   const animatedArrows: AnimatedArrowNode[] = [];
   const biomeMats: BiomeMats = {
@@ -4419,50 +4316,7 @@ export function buildRaceWorld(
   // ZERO artificial 3D cloud blobs anywhere!
   void cloudGroup;
 
-  // Biome Atmospheric Weather Particles (snow, rain, volcano embers, desert motes, alpine mist, orbital stars)
-  let ambientParticles: THREE.Points | null = null;
-  if (
-    map.theme === 'glacier' ||
-    map.theme === 'storm' ||
-    map.theme === 'volcano' ||
-    map.theme === 'forest' ||
-    map.theme === 'desert' ||
-    map.theme === 'stratosphere'
-  ) {
-    const pCount = 240;
-    const pPos = new Float32Array(pCount * 3);
-    for (let i = 0; i < pCount; i++) {
-      pPos[i * 3] = (rand() - 0.5) * 320;
-      pPos[i * 3 + 1] = (rand() - 0.45) * 180;
-      pPos[i * 3 + 2] = (rand() - 0.5) * 320;
-    }
-    const pGeo = new THREE.BufferGeometry();
-    pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
-    const pColor =
-      map.theme === 'volcano'
-        ? 0xff7a2f
-        : map.theme === 'desert'
-        ? 0xfcd34d
-        : map.theme === 'glacier'
-        ? 0xe0f2fe
-        : map.theme === 'storm'
-        ? 0xbae6fd
-        : map.theme === 'stratosphere'
-        ? 0xfef08a
-        : 0xd9f99d;
-    const pMat = new THREE.PointsMaterial({
-      color: pColor,
-      map: createSoftParticleTexture(),
-      size: map.theme === 'storm' ? 2.6 : map.theme === 'glacier' ? 3.2 : 2.8,
-      transparent: true,
-      opacity: map.theme === 'desert' ? 0.42 : 0.62,
-      depthWrite: false,
-      blending: map.theme === 'volcano' || map.theme === 'stratosphere' ? THREE.AdditiveBlending : THREE.NormalBlending,
-    });
-    ambientParticles = new THREE.Points(pGeo, pMat);
-    worldGroup.add(ambientParticles);
-  }
-
+  // ambientParticles is the production starfield returned by buildSpaceEnvironment().
   return {
     spline,
     splineLength,
