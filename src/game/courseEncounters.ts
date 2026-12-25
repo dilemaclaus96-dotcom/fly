@@ -30,7 +30,7 @@ export type SurfaceDangerKind = 'none' | 'water' | 'lava';
 
 export function getMapSurfaceDangerKind(map: Pick<MapDef, 'id' | 'theme'>): SurfaceDangerKind {
   if (map.theme === 'volcano') return 'lava';
-  if (map.theme === 'storm' || map.id === 'emerald_bay' || map.id === 'alpine') return 'water';
+  if (map.theme === 'storm' || map.id === 'alpine') return 'water';
   return 'none';
 }
 
@@ -47,17 +47,18 @@ export interface MapEncounterMix {
 
 type BlueprintDef = Omit<MapEncounterMix, 'mapId' | 'mapIndex' | 'chapter' | 'theme' | 'difficultyTier'>;
 
-// Strictly <= 3 distinct obstacle mechanics per map (balanced 2-3 per track across the 10-set-piece pool!)
+// At most 3 active encounter mechanics per map; two additional catalog entries describe missile pickup challenge variants.
 const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
-  // ==================== CHAPTER 1: THRILLING VARIETY (12..18) ====================
+  // ==================== CHAPTER 1: THRILLING VARIETY (9 onboarding, then 12..18) ====================
   canyon: {
-    // Iconic canyon: pull UP over cliff bulkheads + swoop UNDER frontier steel bridges! (2 mechanics)
-    counts: { blocked_climb_ridge: 6, bridge_underpass_skim: 6 },
+    // Beginner canyon rhythm: three readable ridge climbs, three bridge underpasses,
+    // and three optional side-cave shortcuts. The tunnel is a reward route, never a finish gate.
+    counts: { blocked_climb_ridge: 3, bridge_underpass_skim: 3, tunnel_shortcut_missile: 3 },
     motionProbability: 0,
     gapScale: 1.12,
   },
   emerald_bay: {
-    // Coastal bay: secret canyon sea-tunnels with rockets + under-bridge swoops + AA mines (3 mechanics)
+    // Abandoned military airbase: hangar-side shortcut tunnels + runway overpasses + AA flak patrols (3 mechanics)
     counts: { tunnel_shortcut_missile: 4, bridge_underpass_skim: 5, aa_flak_curtain: 4 },
     motionProbability: 0.15,
     gapScale: 1.08,
@@ -107,8 +108,9 @@ const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
   stratosphere: {
     // High Orbit Finale Ch1: closing iris blast doors + razor solar monoliths + ion jetstreams (3 mechanics)
     counts: { closing_blast_doors: 7, razor_canyon_slot: 6, jetstream_slingshot: 5 },
-    motionProbability: 0.46,
-    gapScale: 0.98,
+    // Chapter finale: more active solar slots and a slightly tighter energy-door rhythm.
+    motionProbability: 0.56,
+    gapScale: 0.95,
   },
 
   // ==================== CHAPTER 2: HIGH-STAKES ESCALATION (19..23) ====================
@@ -158,9 +160,10 @@ const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
     gapScale: 0.91,
   },
   solar_ring: {
-    counts: { razor_canyon_slot: 8, wall_boost_bank: 8, jetstream_slingshot: 7 },
-    motionProbability: 0.68,
-    gapScale: 0.91,
+    // Orbital finale: precision razor slots, banked solar walls, and contracting station shutters.
+    counts: { razor_canyon_slot: 8, wall_boost_bank: 8, closing_blast_doors: 7 },
+    motionProbability: 0.62,
+    gapScale: 0.93,
   },
 
   // ==================== CHAPTER 3: APEX GAMBLE (24..28) ====================
@@ -275,7 +278,7 @@ export function buildInterleavedEncounterSequence(
 
 /**
  * Generates balanced, readable, high-stakes set-piece specs across all 30 maps.
- * - Max 3 distinct obstacle mechanics per map (out of the 10-piece catalog)
+ * - Max 3 distinct obstacle mechanics per map (9 core mechanics; two catalog entries are pickup challenge variants)
  * - Zero circular stone rings
  * - Preserves storm hydro-tunnel & steep escape pull-up clearance
  */
@@ -423,8 +426,15 @@ export function buildMapEncounterSpecs(
         resolved: false,
       });
     } else if (kind === 'bridge_underpass_skim') {
-      // Elevated steel/pagoda/carrier bridge deck across track: dive UNDER for +25 Flys + adrenaline boost!
-      const deckY = map.theme === 'storm' ? 8.0 : 7.5;
+      // The beginner canyon bridges sit close to the flight line and deepen progressively.
+      // Other maps retain their established elevated bridge heights.
+      const bridgeOrdinal = specs.filter((existing) => existing.kind === 'bridge_underpass_skim').length;
+      const deckY =
+        map.id === 'canyon'
+          ? Number((1.9 - bridgeOrdinal * 0.3).toFixed(2))
+          : map.theme === 'storm'
+          ? 8.0
+          : 7.5;
       specs.push({
         id: i + 1,
         kind: 'bridge_underpass_skim',
@@ -444,6 +454,7 @@ export function buildMapEncounterSpecs(
       // Armored tethered AA flak mines / patrol drones with wide shave zone
       const coreR = Number((4.2 + Math.min(1.0, tier * 0.09)).toFixed(2));
       const motionType: ObstacleMotionType = i % 3 === 0 ? 'oscillate_y' : 'oscillate_x';
+      const isStormRoute = map.theme === 'storm';
       specs.push({
         id: i + 1,
         kind: 'aa_flak_curtain',
@@ -455,8 +466,12 @@ export function buildMapEncounterSpecs(
         pillarRadius: coreR,
         pillarTopY: 0,
         motionType,
-        motionAmp: motionType === 'oscillate_x' ? 7.0 + tier * 0.44 : 4.8 + tier * 0.28,
-        motionSpeed: 1.05 + tier * 0.06,
+        // Storm mines stay visibly in motion but drift more slowly so the underwater
+        // corridor and steep escape climb remain readable at high race speed.
+        motionAmp: isStormRoute
+          ? motionType === 'oscillate_x' ? 4.6 + tier * 0.24 : 3.4 + tier * 0.18
+          : motionType === 'oscillate_x' ? 7.0 + tier * 0.44 : 4.8 + tier * 0.28,
+        motionSpeed: isStormRoute ? 0.78 + tier * 0.035 : 1.05 + tier * 0.06,
         motionPhase: seedPhase,
         surpriseShift: tier >= 8,
         damageMultiplier: damageScale * 0.94,
