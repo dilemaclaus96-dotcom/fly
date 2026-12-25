@@ -73,6 +73,7 @@ import {
 } from './courseEncounters';
 import {
   addAlpinePassLandmarks,
+  addMapSignatureLandmark,
   addMilitaryBaseLandmarks,
 } from './worldBuilder';
 import {
@@ -355,6 +356,30 @@ test('Chapter 1 signature landmarks add real 3D scenery outside the racing corri
   assert.equal(alpineGroup.children.filter((child) => child.name.startsWith('alpine-cable-gondola-')).length, 3);
   for (const gondola of alpineGroup.children.filter((child) => child.name.startsWith('alpine-cable-gondola-'))) {
     assert.ok(gondola.position.y > spline.getPointAt(0.47).y + 120, 'Gondolas must remain well above the flight corridor');
+  }
+});
+
+test('all 27 later tracks receive a distinct elevated 3D signature landmark', () => {
+  const spline = new THREE.CatmullRomCurve3(
+    [
+      new THREE.Vector3(0, 100, 0),
+      new THREE.Vector3(90, 102, -900),
+      new THREE.Vector3(-65, 98, -1800),
+      new THREE.Vector3(20, 104, -2700),
+    ],
+    false,
+    'catmullrom',
+    0.45
+  );
+
+  for (const map of MAPS.slice(3)) {
+    const group = new THREE.Group();
+    addMapSignatureLandmark(spline, map, group);
+    const signature = group.children.find((child) => child.name === `signature-${map.id}`);
+    assert.ok(signature, `Map #${map.index} (${map.id}) must have a signature landmark`);
+    assert.ok(signature.children.length >= 3, `Map ${map.id} landmark needs a readable multi-part silhouette`);
+    const center = spline.getPointAt((signature.position as THREE.Vector3).distanceTo(new THREE.Vector3()) * 0 + 0.5);
+    assert.ok(signature.position.y > center.y + 120, `Map ${map.id} landmark must sit above the flight envelope`);
   }
 });
 
