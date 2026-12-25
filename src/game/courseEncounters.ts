@@ -30,7 +30,7 @@ export type SurfaceDangerKind = 'none' | 'water' | 'lava';
 
 export function getMapSurfaceDangerKind(map: Pick<MapDef, 'id' | 'theme'>): SurfaceDangerKind {
   if (map.theme === 'volcano') return 'lava';
-  if (map.theme === 'storm' || map.id === 'emerald_bay' || map.id === 'alpine') return 'water';
+  if (map.theme === 'storm' || map.id === 'alpine') return 'water';
   return 'none';
 }
 
@@ -49,7 +49,7 @@ type BlueprintDef = Omit<MapEncounterMix, 'mapId' | 'mapIndex' | 'chapter' | 'th
 
 // Strictly <= 3 distinct obstacle mechanics per map (balanced 2-3 per track across the 10-set-piece pool!)
 const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
-  // ==================== CHAPTER 1: THRILLING VARIETY (12..18) ====================
+  // ==================== CHAPTER 1: THRILLING VARIETY (9 onboarding, then 12..18) ====================
   canyon: {
     // Beginner canyon rhythm: three readable ridge climbs, three bridge underpasses,
     // and three optional side-cave shortcuts. The tunnel is a reward route, never a finish gate.
@@ -58,7 +58,7 @@ const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
     gapScale: 1.12,
   },
   emerald_bay: {
-    // Coastal bay: secret canyon sea-tunnels with rockets + under-bridge swoops + AA mines (3 mechanics)
+    // Abandoned military airbase: hangar-side shortcut tunnels + runway overpasses + AA flak patrols (3 mechanics)
     counts: { tunnel_shortcut_missile: 4, bridge_underpass_skim: 5, aa_flak_curtain: 4 },
     motionProbability: 0.15,
     gapScale: 1.08,
