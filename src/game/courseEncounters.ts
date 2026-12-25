@@ -166,7 +166,7 @@ const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
     gapScale: 0.93,
   },
 
-  // ==================== CHAPTER 3: APEX GAMBLE (24..28) ====================
+  // ==================== CHAPTER 3: APEX GAMBLE (21..30) ====================
   obsidian_canyon: {
     counts: { razor_canyon_slot: 9, blocked_climb_ridge: 8, tunnel_shortcut_missile: 7 },
     motionProbability: 0.72,
