@@ -424,11 +424,12 @@ export function buildMapEncounterSpecs(
         resolved: false,
       });
     } else if (kind === 'bridge_underpass_skim') {
-      // The beginner canyon bridge sits close to the flight line, so a real controlled dive is required.
+      // The beginner canyon bridges sit close to the flight line and deepen progressively.
       // Other maps retain their established elevated bridge heights.
+      const bridgeOrdinal = specs.filter((existing) => existing.kind === 'bridge_underpass_skim').length;
       const deckY =
         map.id === 'canyon'
-          ? Number((1.4 + waveFrac * 0.5).toFixed(2))
+          ? Number((1.9 - bridgeOrdinal * 0.3).toFixed(2))
           : map.theme === 'storm'
           ? 8.0
           : 7.5;
