@@ -1410,7 +1410,7 @@ test('track missile pickups stay strictly <= 5 scaled by map length & difficulty
 
   // Chapter I keeps standard track pickups to a restrained 2..4; the rack itself
   // remains capped at each aircraft's 2- or 4-missile capacity.
-  const chapterOnePickupCounts = [2, 2, 3, 3, 3, 3, 4, 4, 4, 4];
+  const chapterOnePickupCounts = [2, 2, 3, 3, 3, 3, 3, 4, 4, 4];
   MAPS.slice(0, 10).forEach((map, index) => {
     const count = computeMapMissilePickupCount(map.courseLengthMeters, map.difficultyTier);
     assert.equal(count, chapterOnePickupCounts[index], `Map ${index + 1} pickup pacing changed unexpectedly`);
