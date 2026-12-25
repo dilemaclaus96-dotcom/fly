@@ -917,7 +917,7 @@ export function evaluateObstacleInteraction(
     // Flank barrier cliff guarding the tunnel entrance on the center/far side (fly high above pillarTopY or wide outer flank safely!)
     // Mirror the visual ridge on the opposite flank; leave the center lane open.
     const blockerSign = dyn.offsetX >= 0 ? -1 : 1;
-    const blockerCenterX = blockerSign * 24;
+    const blockerCenterX = blockerSign * 30;
     const blockerHalfW = 17.5;
     if (
       Math.abs(playerOffX - blockerCenterX) <= blockerHalfW &&
