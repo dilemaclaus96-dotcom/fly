@@ -66,6 +66,7 @@ The generated concept image for this map is maintained as a separate visual refe
 - Reworked the first map encounter mix to exactly **9 set pieces**, matching the tier-1 difficulty profile: 3 ridge climbs, 3 bridge underpasses and 3 optional side-cave shortcuts.
 - All three encounter types are static on this beginner map. The player gets readable, repeatable approach patterns rather than moving hazards.
 - Side-cave shortcuts contain a missile reward visual; the main course remains finishable without entering a cave or firing a missile.
+- The side-cave ridge now sits on the outer flank, leaving the center flight lane open; its visual crest is aligned to the collision height so the high-clearance route matches what the player sees.
 - Existing course length (6,800 m), 20 coin gates, 8-coin mission, 2 track missile pickups and podium rewards are unchanged.
 
 ### Balance intent
