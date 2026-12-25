@@ -106,11 +106,11 @@ test('Rapier WASM flight body accelerates without unstable velocity or transform
     body.addTorque(force.torque, true);
     world.step();
 
-    const maxSpeed = (556 / 3.6) * 1.06;
+    const maxAllowedSpeed = (556 / 3.6) * 1.06;
     const afterStep = body.linvel();
     const afterStepSpeed = Math.hypot(afterStep.x, afterStep.y, afterStep.z);
-    if (afterStepSpeed > maxSpeed) {
-      const scale = maxSpeed / afterStepSpeed;
+    if (afterStepSpeed > maxAllowedSpeed) {
+      const scale = maxAllowedSpeed / afterStepSpeed;
       body.setLinvel({
         x: afterStep.x * scale,
         y: afterStep.y * scale,
@@ -124,7 +124,7 @@ test('Rapier WASM flight body accelerates without unstable velocity or transform
     maxSpeed = Math.max(maxSpeed, speed);
     assert.ok(Number.isFinite(position.x) && Number.isFinite(position.y) && Number.isFinite(position.z));
     assert.ok(Number.isFinite(speed));
-    assert.ok(speed <= (556 / 3.6) * 1.06 + 0.01, `Aircraft exceeded its boost speed limiter: ${speed.toFixed(2)} m/s`);
+    assert.ok(speed <= maxAllowedSpeed + 0.01, `Aircraft exceeded its boost speed limiter: ${speed.toFixed(2)} m/s`);
   }
   const finalPosition = body.translation();
   const finalVelocity = body.linvel();
