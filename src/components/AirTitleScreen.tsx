@@ -82,7 +82,7 @@ interface PlaneCardRarityTheme {
 
 function getPlaneCardRarityTheme(index: number, active: boolean): PlaneCardRarityTheme {
   const activeRing = active
-    ? ' relative z-10 scale-[1.03] -translate-y-1 !border-2 !border-white shadow-[inset_0_0_8px_rgba(255,255,255,0.28)]'
+    ? ' relative z-20 scale-[1.09] -translate-y-1.5 !border-2 !border-sky-300 shadow-[inset_0_0_10px_rgba(56,189,248,0.28),0_0_16px_rgba(56,189,248,0.22)]'
     : ' opacity-[0.88] hover:opacity-100 hover:-translate-y-0.5';
 
   if (index <= 2) {
@@ -90,7 +90,7 @@ function getPlaneCardRarityTheme(index: number, active: boolean): PlaneCardRarit
       cardClass: active
         ? 'border-white bg-[#232632]' + activeRing
         : 'border-[#f5ede0]/16 bg-[#1f1d27] hover:border-[#f5ede0]/40' + activeRing,
-      topBarClass: active ? 'bg-white/95' : 'bg-transparent',
+      topBarClass: active ? 'bg-sky-300' : 'bg-transparent',
       nameClass: active ? 'text-white' : 'text-[#f6f3ee]',
       rocketClass: 'text-white/25',
     };
@@ -100,7 +100,7 @@ function getPlaneCardRarityTheme(index: number, active: boolean): PlaneCardRarit
       cardClass:
         'border-sky-400/45 bg-gradient-to-b from-[#1e2734] to-[#1a1922] hover:border-sky-300/80' +
         activeRing,
-      topBarClass: active ? 'bg-white/95' : 'bg-sky-400/85',
+      topBarClass: active ? 'bg-sky-300' : 'bg-sky-400/85',
       nameClass: active ? 'text-white' : 'text-[#f6f3ee]',
       rocketClass: 'text-sky-400',
     };
@@ -110,7 +110,7 @@ function getPlaneCardRarityTheme(index: number, active: boolean): PlaneCardRarit
       cardClass:
         'border-cyan-400/55 bg-gradient-to-b from-[#1b2b36] to-[#1a1a23] hover:border-cyan-300/90' +
         activeRing,
-      topBarClass: active ? 'bg-white/95' : 'bg-cyan-400/90',
+      topBarClass: active ? 'bg-sky-300' : 'bg-cyan-400/90',
       nameClass: active ? 'text-white' : 'text-cyan-50',
       rocketClass: 'text-cyan-300',
     };
@@ -120,7 +120,7 @@ function getPlaneCardRarityTheme(index: number, active: boolean): PlaneCardRarit
       cardClass:
         'border-blue-400/60 bg-gradient-to-b from-[#202a42] to-[#1a1a24] hover:border-blue-300' +
         activeRing,
-      topBarClass: active ? 'bg-white/95' : 'bg-blue-400',
+      topBarClass: active ? 'bg-sky-300' : 'bg-blue-400',
       nameClass: active ? 'text-white' : 'text-blue-50',
       rocketClass: 'text-sky-300',
     };
@@ -130,7 +130,7 @@ function getPlaneCardRarityTheme(index: number, active: boolean): PlaneCardRarit
       cardClass:
         'border-orange-500/70 bg-gradient-to-b from-[#2f201c] to-[#1c1a22] hover:border-orange-400' +
         activeRing,
-      topBarClass: active ? 'bg-white/95' : 'bg-gradient-to-r from-rose-500 via-orange-400 to-rose-500',
+      topBarClass: active ? 'bg-sky-300' : 'bg-gradient-to-r from-rose-500 via-orange-400 to-rose-500',
       nameClass: active ? 'text-white' : 'text-orange-50',
       rocketClass: 'text-orange-400',
     };
@@ -140,7 +140,7 @@ function getPlaneCardRarityTheme(index: number, active: boolean): PlaneCardRarit
       cardClass:
         'border-sky-300/60 bg-gradient-to-b from-[#252c39] to-[#1a1c24] hover:border-sky-200' +
         activeRing,
-      topBarClass: active ? 'bg-white/95' : 'bg-gradient-to-r from-slate-400 via-sky-300 to-slate-400',
+      topBarClass: active ? 'bg-sky-300' : 'bg-gradient-to-r from-slate-400 via-sky-300 to-slate-400',
       nameClass: active ? 'text-white' : 'text-sky-50',
       rocketClass: 'text-sky-300',
     };
@@ -151,7 +151,7 @@ function getPlaneCardRarityTheme(index: number, active: boolean): PlaneCardRarit
         'border-[#eab308]/85 bg-gradient-to-b from-[#221f1c] to-[#18181e] hover:border-[#facc15]' +
         activeRing,
       topBarClass: active
-        ? 'bg-white/95'
+        ? 'bg-sky-300'
         : 'bg-gradient-to-r from-[#ca8a04] via-[#facc15] to-[#ca8a04]',
       nameClass: active ? 'text-white' : 'text-[#fde68a]',
       rocketClass: 'text-[#facc15]',
@@ -163,7 +163,7 @@ function getPlaneCardRarityTheme(index: number, active: boolean): PlaneCardRarit
         'border-[#facc15] bg-gradient-to-b from-[#262118] to-[#19181d] hover:border-[#fef08a]' +
         activeRing,
       topBarClass: active
-        ? 'bg-white/95'
+        ? 'bg-sky-300'
         : 'bg-gradient-to-r from-[#f59e0b] via-[#fde047] to-[#f59e0b]',
       nameClass: active ? 'text-white' : 'text-[#fef08a]',
       rocketClass: 'text-[#fde047]',
@@ -174,7 +174,7 @@ function getPlaneCardRarityTheme(index: number, active: boolean): PlaneCardRarit
       'border-2 border-[#fef08a] bg-gradient-to-b from-[#2d2414] to-[#1a1714] hover:border-[#ffffff]' +
       activeRing,
     topBarClass: active
-      ? 'bg-white/95'
+      ? 'bg-sky-300'
       : 'bg-gradient-to-r from-[#f59e0b] via-[#fef9c3] to-[#f59e0b]',
     nameClass: active ? 'text-white' : 'text-[#fefce8]',
     rocketClass: 'text-[#fef9c3]',
@@ -830,7 +830,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                     const reqMissions = plane.unlockMissionsRequired ?? 0;
 
                     const glowWrapClass = [
-                      active ? 'plane-active-white' : '',
+                      active ? 'plane-active-blue' : '',
                       plane.index === 10
                         ? 'plane-glow-falcon'
                         : plane.index === 9
