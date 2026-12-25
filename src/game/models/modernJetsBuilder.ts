@@ -21,7 +21,7 @@ import {
   pseudoRand,
 } from './aircraftGeoUtils';
 
-type JetPlaneId = Exclude<PlaneId, 'strizh_1' | 'korsar_2'>;
+type JetPlaneId = PlaneId;
 
 interface JetSkinPack {
   hull: THREE.CanvasTexture;
