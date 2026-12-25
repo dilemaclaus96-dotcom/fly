@@ -414,7 +414,7 @@ export const PLANES: PlaneDef[] = [
   {
     id: 'thunder_s',
     index: 9,
-    name: 'Громовой Страйкер',
+    name: 'Страйкер',
     modelCode: 'GS-09',
     tierLabel: 'Тяжёлый стелс-бомбардировщик',
     silhouette: 'quad_heavy',
@@ -589,7 +589,7 @@ export const MAPS: MapDef[] = [
     difficultyLabel: 'Лёгкая',
     regionTag: 'Пепельная луна · Магматические разломы',
     description: 'Небольшая вулканическая луна с чёрным стеклянным базальтом, раскалёнными трещинами и выбросами плазмы из кратеров.',
-    theme: 'abandoned_base',
+    theme: 'city_night',
     isFree: true,
     priceFlys: 0,
     chapter: 1,
