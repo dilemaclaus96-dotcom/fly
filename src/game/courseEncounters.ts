@@ -51,8 +51,8 @@ type BlueprintDef = Omit<MapEncounterMix, 'mapId' | 'mapIndex' | 'chapter' | 'th
 const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
   // ==================== CHAPTER 1: THRILLING VARIETY (12..18) ====================
   canyon: {
-    // Beginner canyon rhythm: four readable ridge climbs, four bridge underpasses,
-    // and four optional side-cave shortcuts. The tunnel is a reward route, never a finish gate.
+    // Beginner canyon rhythm: three readable ridge climbs, three bridge underpasses,
+    // and three optional side-cave shortcuts. The tunnel is a reward route, never a finish gate.
     counts: { blocked_climb_ridge: 3, bridge_underpass_skim: 3, tunnel_shortcut_missile: 3 },
     motionProbability: 0,
     gapScale: 1.12,
