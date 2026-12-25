@@ -108,8 +108,9 @@ const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
   stratosphere: {
     // High Orbit Finale Ch1: closing iris blast doors + razor solar monoliths + ion jetstreams (3 mechanics)
     counts: { closing_blast_doors: 7, razor_canyon_slot: 6, jetstream_slingshot: 5 },
-    motionProbability: 0.46,
-    gapScale: 0.98,
+    // Chapter finale: more active solar slots and a slightly tighter energy-door rhythm.
+    motionProbability: 0.56,
+    gapScale: 0.95,
   },
 
   // ==================== CHAPTER 2: HIGH-STAKES ESCALATION (19..23) ====================
