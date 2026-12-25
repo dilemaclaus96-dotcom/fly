@@ -537,9 +537,9 @@ test('twin-pillar slit and horizontal skybridge beam evaluate clean pass and sca
   assert.equal(beamClear.outcome, 'clean_pass');
 });
 
-test('aircraft agility scales monotonically from Tier 1 to Tier 10 with sharp agility boost on paid Tiers 3..10', () => {
+test('aircraft agility stays progressive while retaining more flight inertia', () => {
   let prev = computeFlightAgility(PLANES[0].index, PLANES[0].handling);
-  assert.ok(prev.lateralSpeed >= 64, 'Even Tier 1 should feel snappy and responsive');
+  assert.ok(prev.lateralSpeed >= 60, 'Tier 1 must stay controllable while retaining deliberate movement');
   for (let i = 1; i < PLANES.length; i++) {
     const cur = computeFlightAgility(PLANES[i].index, PLANES[i].handling);
     assert.ok(
@@ -559,7 +559,7 @@ test('aircraft agility scales monotonically from Tier 1 to Tier 10 with sharp ag
     paidTier3.lateralSpeed - freeTier2.lateralSpeed >= 18,
     'Paid/ad-unlocked jets from Tier 3 onward should have noticeably superior agility over free starter planes'
   );
-  assert.ok(prev.lateralSpeed >= 130, 'Top-tier jet should have hyper-responsive agility');
+  assert.ok(prev.lateralSpeed >= 130 && prev.lateralSpeed < 135, 'Top-tier jet should stay fast without arcade-like lateral snap');
 });
 
 test('floating sky obstacles allow flying cleanly underneath, around, and animate dynamically', () => {
@@ -1439,11 +1439,11 @@ test('airshow festival podium stages #1 in foreground hero close-up, pulls back 
   }
 });
 
-test('track missile pickups stay strictly <= 5 scaled by map length & difficulty, and never accumulate into persistent stock', () => {
-  assert.equal(MAX_MAP_MISSILE_PICKUPS, 5);
+test('track missile pickups stay strictly <= 4 across all maps and never accumulate into persistent stock', () => {
+  assert.equal(MAX_MAP_MISSILE_PICKUPS, 4);
   for (const map of MAPS) {
     const count = computeMapMissilePickupCount(map.courseLengthMeters, map.difficultyTier);
-    assert.ok(count >= 2 && count <= 5, `Map ${map.id} missile pickups=${count} must be 2..5`);
+    assert.ok(count >= 2 && count <= 4, `Map ${map.id} missile pickups=${count} must be 2..4`);
     if (map.mission.type === 'collect_missiles') {
       assert.ok(
         count >= map.mission.target,
@@ -1508,19 +1508,45 @@ test('track missile pickups stay strictly <= 5 scaled by map length & difficulty
   assert.equal(spentTwoHangar.save.missileStock, 2);
 });
 
-test('hull damage FX trails smoke when armor breaks and triggers intermittent multi-zone variable fire strictly below 50% HP', () => {
+test('all 30 maps keep three distinct challenge mechanics and Chapter III tightens the route progressively', () => {
+  assert.equal(MAPS.length, 30, 'The career must contain exactly thirty maps');
+
+  for (const map of MAPS) {
+    const mix = getMapEncounterMix(map);
+    const activeMechanics = Object.entries(mix.counts).filter(([, count]) => (count ?? 0) > 0);
+    assert.equal(activeMechanics.length, 3, `Map ${map.index} (${map.id}) must combine exactly three challenge mechanics`);
+    assert.ok(activeMechanics.every(([, count]) => Number(count) >= 1));
+  }
+
+  const apexMaps = MAPS.filter((map) => map.chapter === 3);
+  assert.equal(apexMaps.length, 10, 'Chapter III must cover Maps 21–30');
+  let previousMotion = 0;
+  let previousGapScale = Number.POSITIVE_INFINITY;
+  for (const map of apexMaps) {
+    const mix = getMapEncounterMix(map);
+    assert.ok(mix.motionProbability >= previousMotion, `Map ${map.index} should not reduce late-game hazard motion`);
+    assert.ok(mix.gapScale <= previousGapScale, `Map ${map.index} should not widen late-game obstacle gaps`);
+    previousMotion = mix.motionProbability;
+    previousGapScale = mix.gapScale;
+  }
+});
+
+test('hull damage FX trails smoke when armor breaks and triggers fire strictly below 20% HP', () => {
   const intact = computeHullDamageFxPlan(40, 100, 100, 12.0, 17);
   assert.equal(intact.armorBroken, false);
   assert.equal(intact.emitSmoke, false);
   assert.equal(intact.fireEligible, false);
   assert.equal(intact.fireActive, false);
 
-  const exactHalfHealth = computeHullDamageFxPlan(0, 50, 100, 12.0, 17);
-  assert.equal(exactHalfHealth.emitSmoke, true, 'Broken armor should trail smoke at exactly 50% HP');
-  assert.equal(exactHalfHealth.fireEligible, false, 'Fire begins strictly below half health');
+  const damagedButAboveFireThreshold = computeHullDamageFxPlan(0, 50, 100, 12.0, 17);
+  assert.equal(damagedButAboveFireThreshold.emitSmoke, true, 'Broken armor should trail smoke while the aircraft is alive');
+  assert.equal(damagedButAboveFireThreshold.fireEligible, false, 'Fire must not begin at 50% HP');
 
-  const justBelowHalf = computeHullDamageFxPlan(0, 49, 100, 12.0, 17);
-  assert.equal(justBelowHalf.fireEligible, true, 'Fire should become eligible below 50% HP');
+  const exactFireThreshold = computeHullDamageFxPlan(0, 20, 100, 12.0, 17);
+  assert.equal(exactFireThreshold.fireEligible, false, 'Fire must not begin at exactly 20% HP');
+
+  const justBelowFireThreshold = computeHullDamageFxPlan(0, 19, 100, 12.0, 17);
+  assert.equal(justBelowFireThreshold.fireEligible, true, 'Fire should become eligible strictly below 20% HP');
 
   const armorBrokenOnly = computeHullDamageFxPlan(0, 72, 100, 12.0, 17);
   assert.equal(armorBrokenOnly.armorBroken, true);
@@ -1534,7 +1560,7 @@ test('hull damage FX trails smoke when armor breaks and triggers intermittent mu
   let offCount = 0;
   for (let i = 0; i < 60; i++) {
     const t = i * 0.14;
-    const fx = computeHullDamageFxPlan(0, 32, 100, t, 42);
+    const fx = computeHullDamageFxPlan(0, 12, 100, t, 42);
     assert.equal(fx.emitSmoke, true);
     assert.equal(fx.fireEligible, true);
     if (fx.fireActive) {
@@ -1545,7 +1571,7 @@ test('hull damage FX trails smoke when armor breaks and triggers intermittent mu
       offCount++;
     }
   }
-  assert.ok(onCount > 8 && offCount > 4, `Fire below 50% HP should burn in variable bursts (on=${onCount}, off=${offCount})`);
+  assert.ok(onCount > 8 && offCount > 4, `Fire below 20% HP should burn in variable bursts (on=${onCount}, off=${offCount})`);
   assert.ok(onSamples.size >= 3, `Expected fire to shift across >= 3 aircraft zones, got ${Array.from(onSamples).join(',')}`);
 
   const dead = computeHullDamageFxPlan(0, 0, 100, 15.0, 42);
