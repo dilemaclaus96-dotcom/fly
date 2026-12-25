@@ -1664,9 +1664,47 @@ test('all 8 interactive set-piece obstacle mechanics compute climb crests, tunne
   assert.equal(tunnelWin.rewardKind, 'tunnel_missile');
   assert.equal(tunnelWin.missileBonus, 1);
   assert.equal(tunnelWin.flysBonus, 25);
-  const tunnelFlankHit = evaluateObstacleInteraction(0.301, 0.297, -7, 1, tunnel);
+
+  // The opposite-flank cliff is centered at +/-30 in track-local coordinates.
+  const tunnelFlankHit = evaluateObstacleInteraction(0.301, 0.297, -30, 1, tunnel);
   assert.equal(tunnelFlankHit.outcome, 'hit');
   assert.ok(tunnelFlankHit.damage > 0);
+
+  // The center lane stays open; neither the tunnel lip nor the outer cliff blocks it.
+  const centerLaneClear = evaluateObstacleInteraction(0.301, 0.297, 0, 0, tunnel);
+  assert.equal(centerLaneClear.outcome, 'none');
+
+  // Verify the actual first-map encounter specs preserve the same optional-route geometry.
+  const canyonTunnel = buildMapEncounterSpecs(MAPS[0], 15.0, 1.0).find(
+    (spec) => spec.kind === 'tunnel_shortcut_missile'
+  );
+  assert.ok(canyonTunnel, 'Solar Canyon must contain a missile side-cave');
+  const canyonCave = evaluateObstacleInteraction(
+    canyonTunnel.t + 0.001,
+    canyonTunnel.t - 0.003,
+    canyonTunnel.offsetX,
+    canyonTunnel.offsetY,
+    canyonTunnel
+  );
+  assert.equal(canyonCave.outcome, 'clean_pass');
+  assert.equal(canyonCave.missileBonus, 1);
+  const canyonBlockerX = canyonTunnel.offsetX >= 0 ? -30 : 30;
+  const canyonBlocker = evaluateObstacleInteraction(
+    canyonTunnel.t + 0.001,
+    canyonTunnel.t - 0.003,
+    canyonBlockerX,
+    0,
+    canyonTunnel
+  );
+  assert.equal(canyonBlocker.outcome, 'hit', 'Outer-flank ridge must match its collision envelope');
+  const canyonCenterLane = evaluateObstacleInteraction(
+    canyonTunnel.t + 0.001,
+    canyonTunnel.t - 0.003,
+    0,
+    0,
+    canyonTunnel
+  );
+  assert.equal(canyonCenterLane.outcome, 'none', 'The main finish route must stay clear of the cave ridge');
 
   // 3. roller_crest_hills ("горки"): skimming wave crest awards rollercoaster speed & lift; clipping deck hurts
   const hills: ObstacleLogicSpec = {
