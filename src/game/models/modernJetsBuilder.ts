@@ -1582,15 +1582,31 @@ export function buildModernJetRig(
     root.add(noz.group);
     afterburners.push(noz.flame);
   } else {
-    const sep = isFlanker ? 0.6 : isKorsar ? 0.68 : 0.48;
+    const sep =
+      id === 'yastreb_m' ? 0.62 :
+      id === 'valkyrie_gt' ? 0.64 :
+      id === 'buran_9' ? 0.72 :
+      id === 'phantom_x' ? 0.54 :
+      id === 'thunder_s' ? 0.58 :
+      id === 'typhoon_s' ? 0.56 :
+      isKorsar ? 0.68 : isFlanker ? 0.6 : 0.48;
+    const nozzleRadius =
+      id === 'buran_9' ? 0.46 :
+      id === 'yastreb_m' ? 0.4 :
+      id === 'valkyrie_gt' ? 0.32 :
+      id === 'phantom_x' ? 0.38 :
+      id === 'thunder_s' ? 0.48 :
+      id === 'typhoon_s' ? 0.36 :
+      isKorsar ? 0.42 : 0.34;
+    const flatNozzle = ['typhoon_s', 'valkyrie_gt', 'phantom_x', 'thunder_s'].includes(id);
     for (const nx of [-sep, sep]) {
       const noz = createJetExhaustNozzle(
         nx,
         0.0,
         isKorsar ? 3.82 : 3.48,
-        isKorsar ? 0.42 : 0.34,
+        nozzleRadius,
         flameHex,
-        id === 'phantom_x' || id === 'thunder_s'
+        flatNozzle
       );
       root.add(noz.group);
       afterburners.push(noz.flame);
