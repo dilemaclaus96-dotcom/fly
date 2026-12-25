@@ -14,7 +14,7 @@ This pass adds readable, map-specific 3D landmarks to the first three onboarding
 - Add three large arched aircraft hangars at alternating sides of the runway.
 - Add a control tower with a glass observation band and radar dish.
 - All new structures are visual-only and placed approximately 218–270 world units from the spline centerline, well outside the playable corridor.
-- Keep runway strip, approach lights, obstacle placement and combat logic unchanged.
+- Keep runway strip and approach lights; the military-base biome is not a water-surface map, so low-dive drag, spray and water-warning styling are disabled.
 
 ## Map 3 — Alpine Pass
 
