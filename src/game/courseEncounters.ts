@@ -28,9 +28,8 @@ export const SET_PIECE_CATALOG_10 = [
 
 export type SurfaceDangerKind = 'none' | 'water' | 'lava';
 
-export function getMapSurfaceDangerKind(map: Pick<MapDef, 'id' | 'theme'>): SurfaceDangerKind {
-  if (map.theme === 'volcano') return 'lava';
-  if (map.theme === 'storm' || map.id === 'alpine') return 'water';
+export function getMapSurfaceDangerKind(_map: Pick<MapDef, 'id' | 'theme'>): SurfaceDangerKind {
+  // All production courses now take place in open space; legacy water/lava floor damage is obsolete.
   return 'none';
 }
 
