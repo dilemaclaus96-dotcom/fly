@@ -19,6 +19,8 @@ export interface AircraftRig {
   wingtipRight: THREE.Object3D;
   strobeLightLeft: THREE.Mesh;
   strobeLightRight: THREE.Mesh;
+  /** Hinged trailing-edge surfaces, animated with aircraft roll input. */
+  ailerons?: THREE.Object3D[];
 }
 
 export interface AircraftTextures {
