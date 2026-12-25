@@ -36,67 +36,67 @@ export function getAcousticSpec(
 ): AcousticSpec {
   switch (planeId) {
     case 'strizh_1':
-      // #1 Yak-3 (Single V12 Propeller): energetic punchy piston thrum + vivid prop blade cadence (zero buzz)
+      // SP-01 Iskra: light single-core ion turbine with a narrow, bright plasma whine.
       return {
-        isProp: true,
+        isProp: false,
         isTwin: false,
-        oscType: 'sine',
+        oscType: 'sawtooth',
         subType: 'sine',
-        baseHz: 46,
-        pitchSpanHz: 30,
-        boostPitchHz: 18,
+        baseHz: 76,
+        pitchSpanHz: 52,
+        boostPitchHz: 36,
         subRatio: 0.5,
-        whineBaseHz: 230,
-        whineSpanHz: 130,
-        whineGain: 0.006,
-        tonalGain: 0.25,
-        tonalBoostGain: 0.38,
-        filterBaseHz: 290,
-        filterBoostHz: 480,
-        jetNoiseGain: 0.14,
-        jetBoostNoiseGain: 0.26,
-        jetCutoffHz: 340,
-        jetBoostCutoffHz: 620,
-        rushBaseHz: 290,
-        rushBoostHz: 520,
-        rushBaseGain: 0.16,
-        rushBoostGain: 0.28,
-        propLfoHz: 13.5,
-        propLfoDepth: 0.088,
+        whineBaseHz: 700,
+        whineSpanHz: 450,
+        whineGain: 0.05,
+        tonalGain: 0.2,
+        tonalBoostGain: 0.34,
+        filterBaseHz: 380,
+        filterBoostHz: 750,
+        jetNoiseGain: 0.48,
+        jetBoostNoiseGain: 0.88,
+        jetCutoffHz: 850,
+        jetBoostCutoffHz: 2450,
+        rushBaseHz: 980,
+        rushBoostHz: 2600,
+        rushBaseGain: 0.22,
+        rushBoostGain: 0.54,
+        propLfoHz: 0,
+        propLfoDepth: 0,
         stereoWidth: 0.16,
       };
     case 'korsar_2':
-      // #2 P-38M Lightning (Twin Allison V12s): throaty twin-prop phase punch + wide twin-engine stereo
+      // CR-02 Korsar-X: heavy twin plasma turbines with a lower, wider stereo thrust signature.
       return {
-        isProp: true,
+        isProp: false,
         isTwin: true,
         oscType: 'sine',
         subType: 'triangle',
-        baseHz: 50,
-        pitchSpanHz: 32,
-        boostPitchHz: 20,
-        subRatio: 0.514, // slight twin-crank natural phase drift
-        whineBaseHz: 265,
-        whineSpanHz: 155,
-        whineGain: 0.008,
-        tonalGain: 0.28,
-        tonalBoostGain: 0.42,
-        filterBaseHz: 320,
-        filterBoostHz: 520,
-        jetNoiseGain: 0.18,
-        jetBoostNoiseGain: 0.32,
-        jetCutoffHz: 380,
-        jetBoostCutoffHz: 680,
-        rushBaseHz: 320,
-        rushBoostHz: 580,
-        rushBaseGain: 0.19,
-        rushBoostGain: 0.33,
-        propLfoHz: 12.2,
-        propLfoDepth: 0.092,
-        stereoWidth: 0.38,
+        baseHz: 58,
+        pitchSpanHz: 38,
+        boostPitchHz: 26,
+        subRatio: 0.514,
+        whineBaseHz: 390,
+        whineSpanHz: 280,
+        whineGain: 0.03,
+        tonalGain: 0.3,
+        tonalBoostGain: 0.44,
+        filterBaseHz: 300,
+        filterBoostHz: 590,
+        jetNoiseGain: 0.74,
+        jetBoostNoiseGain: 1.18,
+        jetCutoffHz: 820,
+        jetBoostCutoffHz: 2850,
+        rushBaseHz: 760,
+        rushBoostHz: 2250,
+        rushBaseGain: 0.32,
+        rushBoostGain: 0.7,
+        propLfoHz: 0,
+        propLfoDepth: 0,
+        stereoWidth: 0.48,
       };
     case 'typhoon_s':
-      // #3 Su-35S Flanker-E: authoritative dual-turbofan thrust roar + smooth compressor spool
+      // TS-03 Typhoon-Sigma: authoritative dual-turbofan thrust roar + smooth compressor spool
       return {
         isProp: false,
         isTwin: true,
@@ -126,7 +126,7 @@ export function getAcousticSpec(
         stereoWidth: 0.38,
       };
     case 'yastreb_m':
-      // #4 MiG-31 Foxhound: heavy dual D-30F6 interceptor thunder
+      // YZ-04 Hawk Zenith: heavy dual D-30F6 interceptor thunder
       return {
         isProp: false,
         isTwin: true,
@@ -156,7 +156,7 @@ export function getAcousticSpec(
         stereoWidth: 0.42,
       };
     case 'valkyrie_gt':
-      // #5 Su-47 Berkut: sculpted twin forward-swept intake howl + deep thrust
+      // VN-05 Valkyrie Nova: sculpted twin forward-swept intake howl + deep thrust
       return {
         isProp: false,
         isTwin: true,
@@ -186,7 +186,7 @@ export function getAcousticSpec(
         stereoWidth: 0.46,
       };
     case 'buran_9':
-      // #6 F-15EX Eagle II: heavy dual F110 deep-chest roar + forceful shockwave boost
+      // BR-06 Buran-9: heavy dual F110 deep-chest roar + forceful shockwave boost
       return {
         isProp: false,
         isTwin: true,
@@ -216,7 +216,7 @@ export function getAcousticSpec(
         stereoWidth: 0.48,
       };
     case 'phantom_x':
-      // #7 F-22X Raptor: vector-thrust low bass surge + stealth ducted resonance
+      // PX-07 Phantom-X: vector-thrust low bass surge + stealth ducted resonance
       return {
         isProp: false,
         isTwin: true,
@@ -246,7 +246,7 @@ export function getAcousticSpec(
         stereoWidth: 0.5,
       };
     case 'mirage_v':
-      // #8 Mirage 2000: crisp Mach-2 delta razor rush + piercing turbine authority
+      // MV-08 Mirage-V: crisp Mach-2 delta razor rush + piercing turbine authority
       return {
         isProp: false,
         isTwin: false,
@@ -276,7 +276,7 @@ export function getAcousticSpec(
         stereoWidth: 0.38,
       };
     case 'thunder_s':
-      // #9 YF-23X Black Widow II: cavernous dual-shrouded over-wing stealth exhaust thunder
+      // GS-09 Thunder Striker: cavernous dual-shrouded over-wing stealth exhaust thunder
       return {
         isProp: false,
         isTwin: true,
@@ -306,7 +306,7 @@ export function getAcousticSpec(
         stereoWidth: 0.56,
       };
     case 'sokol_x_gold':
-      // #10 Falcon Gold F-117X: massive stealth flagship bass core + thunderous supersonic afterburner roar
+      // SO-10 Sokol Omega: massive stealth flagship bass core + thunderous supersonic afterburner roar
       return {
         isProp: false,
         isTwin: true,
