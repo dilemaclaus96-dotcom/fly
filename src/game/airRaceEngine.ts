@@ -471,6 +471,10 @@ export class AirRaceEngine {
   private hitFlashTimer = 0;
   private cameraFov = 60;
   private cameraTrauma = 0;
+  // Short, damped aircraft attitude response after a direct hit; forward speed is untouched.
+  private hitWobbleTime = -1;
+  private hitWobbleStrength = 0;
+  private hitWobbleDirection: 1 | -1 = 1;
   private hangarClock = 0;
   private eventBanner: string | null = null;
   private eventTone: 'gold' | 'cyan' | 'rose' = 'gold';
@@ -556,7 +560,7 @@ export class AirRaceEngine {
     }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.92;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -583,14 +587,14 @@ export class AirRaceEngine {
     this.scene.environment = null;
 
     // 3-point sunlight + atmospheric hemisphere + silhouette rim light
-    this.sunLight = new THREE.DirectionalLight(0xffd59e, 1.65);
+    this.sunLight = new THREE.DirectionalLight(0xffd59e, 1.85);
     this.sunLight.position.set(240, 380, 220);
     this.scene.add(this.sunLight);
 
-    this.hemiLight = new THREE.HemisphereLight(0x8cc8f8, 0x334155, 0.62);
+    this.hemiLight = new THREE.HemisphereLight(0x8cc8f8, 0x52647b, 0.9);
     this.scene.add(this.hemiLight);
 
-    this.rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.62);
+    this.rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.92);
     this.rimLight.position.set(-180, 120, -240);
     this.scene.add(this.rimLight);
 
@@ -1153,7 +1157,7 @@ export class AirRaceEngine {
 
     // Rebuild the old biome light rig as a deep-space key / fill / rim arrangement.
     this.sunLight.color.setHex(stellarWorld ? spaceProfile.accent : 0xc8dcff);
-    this.sunLight.intensity = stellarWorld ? 1.55 : blackHoleWorld ? 0.95 : 1.2;
+    this.sunLight.intensity = stellarWorld ? 1.85 : blackHoleWorld ? 1.32 : 1.62;
     this.sunLight.position.set(
       260 + (map.index % 3) * 55,
       340 + (map.index % 4) * 24,
@@ -1161,9 +1165,9 @@ export class AirRaceEngine {
     );
     this.hemiLight.color.setHex(spaceProfile.atmosphere);
     this.hemiLight.groundColor.setHex(spaceProfile.secondary);
-    this.hemiLight.intensity = 0.48;
+    this.hemiLight.intensity = 0.84;
     this.rimLight.color.setHex(spaceProfile.accent);
-    this.rimLight.intensity = 0.58;
+    this.rimLight.intensity = 0.9;
     this.rimLight.position.set(-210, 135, -280);
     this.world = buildRaceWorld(map, this.worldTextures, this.worldGroup, this.cloudGroup, this.lang);
     const skyMaterial = this.world.skyMesh.material as THREE.MeshBasicMaterial;
@@ -2046,13 +2050,27 @@ export class AirRaceEngine {
     _quat.setFromRotationMatrix(_mat4);
     this.playerRig.root.quaternion.copy(_quat);
 
-    let extraRoll = this.bankRoll;
+    const wobbleActive = this.hitWobbleTime >= 0;
+    const wobbleFade = wobbleActive ? Math.exp(-this.hitWobbleTime * 3.1) : 0;
+    const wobblePhase = wobbleActive ? this.hitWobbleTime : 0;
+    const impactRoll = wobbleActive
+      ? this.hitWobbleDirection * this.hitWobbleStrength * Math.sin(wobblePhase * 17.5) * wobbleFade
+      : 0;
+    const impactYaw = wobbleActive
+      ? this.hitWobbleDirection * 0.028 * Math.sin(wobblePhase * 11.5) * Math.exp(-wobblePhase * 3.7)
+      : 0;
+    const impactPitch = wobbleActive
+      ? 0.018 * Math.cos(wobblePhase * 13.0) * Math.exp(-wobblePhase * 3.4)
+      : 0;
+    this.playerRig.root.rotateY(impactYaw);
+
+    let extraRoll = this.bankRoll + impactRoll;
     if (this.barrelRollTimer > 0) {
       const p = 1 - this.barrelRollTimer / Math.max(0.15, this.barrelRollDuration);
       extraRoll += this.barrelRollDir * p * Math.PI * 2;
     }
     this.playerRig.root.rotateZ(-extraRoll);
-    this.playerRig.root.rotateX(this.pitchAngle);
+    this.playerRig.root.rotateX(this.pitchAngle + impactPitch);
   }
 
   private animateAircraftParts(
@@ -2461,6 +2479,13 @@ export class AirRaceEngine {
 
   private update(rawDt: number): void {
     this.hangarClock += rawDt;
+    if (this.hitWobbleTime >= 0) {
+      this.hitWobbleTime += rawDt;
+      if (this.hitWobbleTime > 1.05) {
+        this.hitWobbleTime = -1;
+        this.hitWobbleStrength = 0;
+      }
+    }
     if (this.eventBannerTimer > 0) {
       this.eventBannerTimer -= rawDt;
       if (this.eventBannerTimer <= 0) this.eventBanner = null;
@@ -3421,6 +3446,9 @@ export class AirRaceEngine {
       pan = THREE.MathUtils.clamp(_v3.dot(_right) / 36, -0.9, 0.9);
     }
 
+    this.hitWobbleTime = 0;
+    this.hitWobbleStrength = heavy ? 0.145 : 0.082;
+    this.hitWobbleDirection = pan >= 0 ? -1 : 1;
     this.hitFlash = res.armorLost > 0 ? 'armor' : 'hull';
     this.hitFlashTimer = heavy ? 0.34 : 0.24;
     this.cameraTrauma = Math.min(1, this.cameraTrauma + (heavy ? 0.6 : 0.36));
