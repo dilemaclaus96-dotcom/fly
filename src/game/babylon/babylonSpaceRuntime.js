@@ -1322,7 +1322,6 @@ function buildMapSpecificCollisionHazards(scene, mapDef, rapier, world, samples)
           rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, shieldHeight * 0.5, layout.colliderHalfDepth),
           shield.position.x, shield.position.y, shield.position.z
         );
-      }
       } else if (layout.pattern === 'mycelial-root-tendrils') {
         const trunkPosition = anchor.add(up.scale(layout.verticalOffset + layout.obstacleHeight * 0.46));
         const trunk = MeshBuilder.CreateCylinder('mycelial-root-trunk-' + i + '-' + edge, {
@@ -1374,26 +1373,6 @@ function buildMapSpecificCollisionHazards(scene, mapDef, rapier, world, samples)
           anchor.y + 3.2,
           anchor.z + 3.2
         );
-      } else {
-        const shieldHeight = layout.obstacleHeight + (i % 2) * 2.2;
-        const shield = MeshBuilder.CreateBox('iron-fortress-moving-shield-' + i + '-' + edge, {
-          width: layout.colliderHalfWidth * 2, height: shieldHeight, depth: layout.colliderHalfDepth * 2,
-        }, scene);
-        shield.position.copyFrom(anchor.add(up.scale(layout.verticalOffset + shieldHeight * 0.5)));
-        shield.material = bodyMaterial;
-        shield.isPickable = false;
-        const spine = MeshBuilder.CreateBox('iron-fortress-plasma-spine-' + i + '-' + edge, {
-          width: 0.42, height: shieldHeight * 0.92, depth: layout.colliderHalfDepth * 2.05,
-        }, scene);
-        spine.position.copyFrom(shield.position.add(right.scale(edge * layout.colliderHalfWidth * 0.72)));
-        spine.material = glowMaterial;
-        spine.isPickable = false;
-        addStaticCollider(
-          rapier, world,
-          rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, shieldHeight * 0.5, layout.colliderHalfDepth),
-          shield.position.x, shield.position.y, shield.position.z
-        );
-      }
     }
   }
   return true;

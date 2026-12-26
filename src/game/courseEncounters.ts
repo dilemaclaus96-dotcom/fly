@@ -24,7 +24,7 @@ export type EncounterMechanicKind =
   | 'jetstream_slingshot'
   | 'wall_boost_bank';
 
-export const SET_PIECE_CATALOG_13 = [
+export const SET_PIECE_CATALOG_21 = [
   'blocked_climb_ridge',
   'tunnel_shortcut_missile',
   'roller_crest_hills',
@@ -50,9 +50,10 @@ export const SET_PIECE_CATALOG_13 = [
   'danger_surface_rocket',
 ] as const;
 
-// Backwards-compatible export for older UI/test imports.
-export const SET_PIECE_CATALOG_14 = SET_PIECE_CATALOG_13;
-export const SET_PIECE_CATALOG_10 = SET_PIECE_CATALOG_14;
+// Backwards-compatible exports for older UI/test imports.
+export const SET_PIECE_CATALOG_13 = SET_PIECE_CATALOG_21;
+export const SET_PIECE_CATALOG_14 = SET_PIECE_CATALOG_21;
+export const SET_PIECE_CATALOG_10 = SET_PIECE_CATALOG_21;
 
 export type SurfaceDangerKind = 'none' | 'water' | 'lava';
 

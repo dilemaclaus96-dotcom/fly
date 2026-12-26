@@ -1688,7 +1688,7 @@ test('createPlaneMatchedMissile constructs distinct bespoke geometries per fight
   assert.equal(buranBodyColor, 0xe2e8f0);
 });
 
-test('all 30 maps deploy max 3 non-circular set-piece mechanics from 10 core types and 2 pickup variants', () => {
+test('all 30 maps deploy max 3 non-circular set-piece mechanics from 21 core types and 2 pickup variants', () => {
   const legacyKinds = new Set([
     'arch',
     'pillar',
@@ -1805,7 +1805,7 @@ test('all 30 maps deploy max 3 non-circular set-piece mechanics from 10 core typ
   const map20 = MAPS.find((map) => map.id === 'solar_ring')!;
   assert.deepEqual(
     Object.keys(getMapEncounterMix(map20).counts).sort(),
-    ['closing_blast_doors', 'razor_canyon_slot', 'wall_boost_bank'].sort(),
+    ['closing_blast_doors', 'event_horizon_shards', 'wall_boost_bank'].sort(),
     'Solar Ring finale must include contracting orbital shutters'
   );
 
