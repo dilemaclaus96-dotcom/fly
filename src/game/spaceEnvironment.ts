@@ -301,6 +301,7 @@ interface PlanetSurfaceTextures {
   surface: THREE.CanvasTexture;
   bump: THREE.CanvasTexture;
   clouds: THREE.CanvasTexture;
+  roughness: THREE.CanvasTexture;
 }
 
 function createPlanetSurfaceTextures(
@@ -308,17 +309,21 @@ function createPlanetSurfaceTextures(
   mapIndex: number,
   worldGroup: THREE.Group
 ): PlanetSurfaceTextures {
-  const width = 768;
-  const height = 384;
+  // Equirectangular UV texture: 2:1 aspect, periodic longitude, clamped poles.
+  // 1536x768 keeps terrain detail readable at race distance without 4K texture cost.
+  const width = 1536;
+  const height = 768;
   const surfaceCanvas = document.createElement('canvas');
   const bumpCanvas = document.createElement('canvas');
   const cloudCanvas = document.createElement('canvas');
-  surfaceCanvas.width = bumpCanvas.width = cloudCanvas.width = width;
+  const roughnessCanvas = document.createElement('canvas');
+  surfaceCanvas.width = bumpCanvas.width = cloudCanvas.width = roughnessCanvas.width = width;
   surfaceCanvas.height = bumpCanvas.height = cloudCanvas.height = height;
   const surfaceCtx = surfaceCanvas.getContext('2d');
   const bumpCtx = bumpCanvas.getContext('2d');
   const cloudCtx = cloudCanvas.getContext('2d');
-  if (!surfaceCtx || !bumpCtx || !cloudCtx) throw new Error('Canvas 2D context is unavailable for planetary surfaces.');
+  const roughnessCtx = roughnessCanvas.getContext('2d');
+  if (!surfaceCtx || !bumpCtx || !cloudCtx || !roughnessCtx) throw new Error('Canvas 2D context is unavailable for planetary surfaces.');
 
   const layers = makeNoiseLayers(mapIndex * 317 + 41);
   const detailLayers = makeNoiseLayers(mapIndex * 911 + 83);
@@ -334,6 +339,7 @@ function createPlanetSurfaceTextures(
   const surfaceImage = surfaceCtx.createImageData(width, height);
   const bumpImage = bumpCtx.createImageData(width, height);
   const cloudImage = cloudCtx.createImageData(width, height);
+  const roughnessImage = roughnessCtx.createImageData(width, height);
 
   for (let y = 0; y < height; y++) {
     const v = y / height;
@@ -341,7 +347,9 @@ function createPlanetSurfaceTextures(
       const u = x / width;
       const broad = fractalNoise(layers, u, v);
       const detail = fractalNoise(detailLayers, u * 2.4, v * 2.1);
-      const heightValue = THREE.MathUtils.clamp(broad * 0.78 + detail * 0.22, 0, 1);
+      const micro = fractalNoise(detailLayers, u * 7.3 + 0.17, v * 6.1 + 0.31);
+      const latitudeFade = 0.35 + Math.cos((v - 0.5) * Math.PI) * 0.65;
+      const heightValue = THREE.MathUtils.clamp(broad * 0.68 + detail * 0.23 + (micro - 0.5) * 0.18 * latitudeFade, 0, 1);
 
       if (profile.body === 'gas') {
         const turbulence = Math.sin(v * 88 + (broad - 0.5) * 19 + Math.sin(u * 18) * 1.7);
@@ -380,11 +388,26 @@ function createPlanetSurfaceTextures(
       surfaceImage.data[i + 2] = Math.round(THREE.MathUtils.clamp(color.b, 0, 1) * 255);
       surfaceImage.data[i + 3] = 255;
 
-      const bump = Math.round(52 + heightValue * 176);
+      // Fine albedo grain and micro-relief make the spherical surface read as terrain, not a smooth color ball.
+      const grain = (micro - 0.5) * 0.075 * latitudeFade;
+      color.multiplyScalar(1 + grain);
+      surfaceImage.data[i] = Math.round(THREE.MathUtils.clamp(color.r, 0, 1) * 255);
+      surfaceImage.data[i + 1] = Math.round(THREE.MathUtils.clamp(color.g, 0, 1) * 255);
+      surfaceImage.data[i + 2] = Math.round(THREE.MathUtils.clamp(color.b, 0, 1) * 255);
+
+      const bump = Math.round(38 + heightValue * 184);
       bumpImage.data[i] = bump;
       bumpImage.data[i + 1] = bump;
       bumpImage.data[i + 2] = bump;
       bumpImage.data[i + 3] = 255;
+
+      // Independent roughness field: exposed ridges are rougher, ice/crystal patches smoother.
+      const roughBase = profile.body === 'ice' ? 176 : profile.body === 'crystal' ? 92 : profile.body === 'gas' ? 142 : 194;
+      const rough = Math.round(THREE.MathUtils.clamp(roughBase + (micro - 0.5) * 74 + (heightValue - 0.5) * 36, 36, 238));
+      roughnessImage.data[i] = rough;
+      roughnessImage.data[i + 1] = rough;
+      roughnessImage.data[i + 2] = rough;
+      roughnessImage.data[i + 3] = 255;
 
       const cloudNoise = detail * 0.68 + broad * 0.32;
       const cloudAlpha = profile.body === 'star' || profile.body === 'blackhole'
@@ -400,6 +423,7 @@ function createPlanetSurfaceTextures(
   surfaceCtx.putImageData(surfaceImage, 0, 0);
   bumpCtx.putImageData(bumpImage, 0, 0);
   cloudCtx.putImageData(cloudImage, 0, 0);
+  roughnessCtx.putImageData(roughnessImage, 0, 0);
 
   const surface = new THREE.CanvasTexture(surfaceCanvas);
   surface.colorSpace = THREE.SRGBColorSpace;
@@ -411,13 +435,17 @@ function createPlanetSurfaceTextures(
   bump.wrapT = THREE.ClampToEdgeWrapping;
   const clouds = new THREE.CanvasTexture(cloudCanvas);
   clouds.colorSpace = THREE.SRGBColorSpace;
+  const roughness = new THREE.CanvasTexture(roughnessCanvas);
   clouds.wrapS = THREE.RepeatWrapping;
   clouds.wrapT = THREE.ClampToEdgeWrapping;
+  roughness.wrapS = THREE.RepeatWrapping;
+  roughness.wrapT = THREE.ClampToEdgeWrapping;
 
   return {
     surface: registerSpaceTexture(worldGroup, surface) as THREE.CanvasTexture,
     bump: registerSpaceTexture(worldGroup, bump) as THREE.CanvasTexture,
     clouds: registerSpaceTexture(worldGroup, clouds) as THREE.CanvasTexture,
+    roughness: registerSpaceTexture(worldGroup, roughness) as THREE.CanvasTexture,
   };
 }
 
@@ -571,6 +599,7 @@ function addCelestialBody(
     const material = new THREE.MeshStandardMaterial({
       map: surfaces.surface,
       bumpMap: surfaces.bump,
+      roughnessMap: surfaces.roughness,
       bumpScale: profile.body === 'ice' ? 26 : profile.body === 'crystal' ? 18 : 12,
       color: profile.body === 'star' ? 0xffffff : 0xffffff,
       emissive: profile.body === 'star' ? profile.accent : profile.body === 'crystal' ? profile.accent : 0x000000,
