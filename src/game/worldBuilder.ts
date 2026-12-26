@@ -592,111 +592,124 @@ function createStartFinishGantry(
   accentHex: number,
   lang: 'ru' | 'en' = 'ru'
 ): { group: THREE.Group; lights: THREE.MeshBasicMaterial[] } {
-  const g = new THREE.Group();
-  g.position.copy(pos);
-  const target = pos.clone().add(tangent);
-  g.lookAt(target);
+  const group = new THREE.Group();
+  group.position.copy(pos);
+  group.lookAt(pos.clone().add(tangent));
+  group.name = isFinish ? 'orbital-finish-gate' : 'orbital-start-gate';
 
   const lights: THREE.MeshBasicMaterial[] = [];
-  const pillarMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    metalness: 0.78,
-    roughness: 0.28,
+  const hull = new THREE.MeshPhysicalMaterial({
+    color: 0x18263a,
+    metalness: 0.92,
+    roughness: 0.2,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.18,
   });
-  const trimSteelMat = new THREE.MeshStandardMaterial({
-    color: 0x475569,
-    metalness: 0.84,
-    roughness: 0.22,
+  const titanium = new THREE.MeshStandardMaterial({
+    color: 0x72869d,
+    metalness: 0.88,
+    roughness: 0.24,
   });
-  const stripeMat = new THREE.MeshBasicMaterial({ color: accentHex });
-  const thrusterMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  const goldFlagMat = new THREE.MeshBasicMaterial({ color: isFinish ? 0xff5a1f : 0xfbbf24 });
+  const accent = new THREE.MeshBasicMaterial({ color: accentHex });
+  const warm = new THREE.MeshBasicMaterial({ color: isFinish ? 0xff8a54 : 0x6cecff });
 
-  const span = 40;
-  const h = 44;
-  for (const s of [-1, 1]) {
-    // Sleek sculpted hex-column pylon + swept aero wing fin
-    const pylon = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.5, h, 8), pillarMat);
-    pylon.position.set(s * span, 0, 0);
-    g.add(pylon);
+  // Twin pressure hull rings and a thin ion-glow aperture define a true orbital gate.
+  const outer = new THREE.Mesh(new THREE.TorusGeometry(39, 2.6, 16, 160), hull);
+  const mid = new THREE.Mesh(new THREE.TorusGeometry(35.2, 0.9, 10, 160), titanium);
+  const inner = new THREE.Mesh(new THREE.TorusGeometry(31.8, 0.42, 8, 160), accent);
+  group.add(outer, mid, inner);
 
-    const aeroWing = new THREE.Mesh(new THREE.BoxGeometry(11, 2.6, 5.4), trimSteelMat);
-    aeroWing.position.set(s * (span + 5.5), h * 0.44, 0);
-    aeroWing.rotation.z = s * 0.22;
-    g.add(aeroWing);
+  const innerField = new THREE.Mesh(
+    new THREE.CircleGeometry(31.2, 96),
+    new THREE.MeshBasicMaterial({
+      color: accentHex,
+      transparent: true,
+      opacity: 0.055,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  innerField.position.z = -1.2;
+  group.add(innerField);
 
-    // Swept angled diagonal racing strut
-    const brace = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 16, 6), trimSteelMat);
-    brace.position.set(s * (span - 4.8), h * 0.38, 0);
-    brace.rotation.z = s * -0.78;
-    g.add(brace);
+  // Radial trusses, segment lights, and docking pods give the gate scale and mechanical depth.
+  for (let i = 0; i < 16; i++) {
+    const angle = (i / 16) * Math.PI * 2;
+    const brace = new THREE.Mesh(new THREE.BoxGeometry(1.2, 8.6, 2.6), titanium);
+    brace.position.set(Math.cos(angle) * 35.2, Math.sin(angle) * 35.2, 0);
+    brace.rotation.z = angle + Math.PI / 2;
+    group.add(brace);
 
-    const glow = new THREE.Mesh(new THREE.BoxGeometry(0.75, h * 0.84, 3.8), stripeMat);
-    glow.position.set(s * (span - 1.45), 0, 0);
-    g.add(glow);
+    const lampMat = i % 4 === 0 ? warm : accent;
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.15, 10, 8), lampMat);
+    lamp.position.set(Math.cos(angle) * 39, Math.sin(angle) * 39, 2.2);
+    group.add(lamp);
 
-    // Decorative corner pennant spire + glowing beacon
-    const spire = new THREE.Mesh(new THREE.ConeGeometry(1.4, 8.5, 6), goldFlagMat);
-    spire.position.set(s * (span + 1.5), h * 0.5 + 5.5, 0);
-    g.add(spire);
-
-    const hoverPod = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 1.5, 3.4, 8), pillarMat);
-    hoverPod.position.set(s * span, -h * 0.5 - 1.7, 0);
-    g.add(hoverPod);
-
-    const jet = new THREE.Mesh(new THREE.ConeGeometry(1.6, 4.4, 8), thrusterMat);
-    jet.rotation.x = Math.PI;
-    jet.position.set(s * span, -h * 0.5 - 4.9, 0);
-    g.add(jet);
+    const rearLamp = new THREE.Mesh(new THREE.SphereGeometry(0.72, 8, 6), lampMat);
+    rearLamp.position.set(Math.cos(angle) * 39, Math.sin(angle) * 39, -2.2);
+    group.add(rearLamp);
   }
 
-  const topBeam = new THREE.Mesh(new THREE.BoxGeometry(span * 2 + 6, 4.4, 4.0), pillarMat);
-  topBeam.position.set(0, h * 0.5, 0);
-  g.add(topBeam);
+  for (const side of [-1, 1]) {
+    const dock = new THREE.Group();
+    dock.position.set(side * 40, -8, 0);
+    const pod = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 5.2, 18, 12), hull);
+    pod.rotation.z = side * -0.12;
+    dock.add(pod);
 
-  const botBeam = new THREE.Mesh(new THREE.BoxGeometry(span * 2 + 5, 2.2, 3.2), pillarMat);
-  botBeam.position.set(0, -h * 0.5, 0);
-  g.add(botBeam);
+    const thruster = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 1.6, 6.5, 12), titanium);
+    thruster.position.y = -10.6;
+    dock.add(thruster);
+
+    const exhaust = new THREE.Mesh(
+      new THREE.ConeGeometry(2.0, 7.2, 12),
+      new THREE.MeshBasicMaterial({ color: 0x63eaff, transparent: true, opacity: 0.82 })
+    );
+    exhaust.rotation.x = Math.PI;
+    exhaust.position.y = -17.5;
+    dock.add(exhaust);
+
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.8, 5.5), accent);
+    trim.position.y = 5.5;
+    dock.add(trim);
+    group.add(dock);
+  }
 
   const bannerTex = createCheckeredBannerTexture(
     isFinish ? (lang === 'en' ? 'FINISH' : 'ФИНИШ') : lang === 'en' ? 'START' : 'СТАРТ',
-    isFinish ? '#ff5a1f' : '#38bdf8'
+    isFinish ? '#ff7a45' : '#38dfff'
   );
   const banner = new THREE.Mesh(
-    new THREE.PlaneGeometry(38, 9.2),
-    new THREE.MeshBasicMaterial({ map: bannerTex })
+    new THREE.PlaneGeometry(30, 6.2),
+    new THREE.MeshBasicMaterial({ map: bannerTex, transparent: true })
   );
-  banner.position.set(0, h * 0.5 + 0.6, 2.2);
-  g.add(banner);
-  const bannerBack = new THREE.Mesh(
-    new THREE.PlaneGeometry(38, 9.2),
-    new THREE.MeshBasicMaterial({ map: bannerTex })
-  );
-  bannerBack.position.set(0, h * 0.5 + 0.6, -2.2);
-  bannerBack.rotation.y = Math.PI;
-  g.add(bannerBack);
+  banner.position.set(0, 44.6, 2.4);
+  group.add(banner);
 
-  if (!isFinish) {
-    for (let i = 0; i < 3; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-      lights.push(mat);
-      const pod = new THREE.Mesh(new THREE.SphereGeometry(1.5, 10, 8), mat);
-      pod.position.set((i - 1) * 5.4, h * 0.5 - 5.2, -2.3);
-      g.add(pod);
-    }
-  } else {
-    for (const s of [-1, 1]) {
-      const finishWing = new THREE.Mesh(
-        new THREE.BoxGeometry(16, 2.2, 2.8),
-        new THREE.MeshBasicMaterial({ color: 0xff5a1f })
-      );
-      finishWing.position.set(s * 18, 4, 0);
-      finishWing.rotation.z = s * -0.52;
-      g.add(finishWing);
-    }
+  const rearBanner = banner.clone();
+  rearBanner.position.z = -2.4;
+  rearBanner.rotation.y = Math.PI;
+  group.add(rearBanner);
+
+  // Three countdown / finish-state lamps keep the existing HUD light controller contract.
+  for (let i = 0; i < 3; i++) {
+    const material = new THREE.MeshBasicMaterial({ color: isFinish ? 0xff8a54 : 0xff3b30 });
+    lights.push(material);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.65, 12, 10), material);
+    lamp.position.set((i - 1) * 5.2, 52.3, 0);
+    group.add(lamp);
   }
 
-  return { group: g, lights };
+  const finishCrown = new THREE.Mesh(
+    new THREE.TorusGeometry(12, 0.85, 8, 48, Math.PI),
+    isFinish ? warm : accent
+  );
+  finishCrown.position.set(0, 52, 0);
+  finishCrown.rotation.z = Math.PI;
+  group.add(finishCrown);
+
+  return { group, lights };
 }
 
 interface BiomeMats {
@@ -1150,68 +1163,57 @@ function buildBiomeObstacle(
   const isNavalSeaTheme = theme === 'storm';
 
   if (spec.kind === 'blocked_climb_ridge') {
-    // 1. Sculpted Air-Path Break / Ski-Jump Cliff Rampart (ZERO ugly cube!)
+    // Gravity-shear barrier: low flight is blocked; a clear upper escape lane stays visible.
     const crestY = spec.gapRadius;
-    const wallMat = techSurfaceMat;
-    const rimMat = spaceGlowMat;
-
-    // Sweeping sloped cliff jump profile extruded across track width!
-    const rampShape = new THREE.Shape();
-    rampShape.moveTo(-36, -42); // back-left base deep below corridor
-    rampShape.lineTo(14, -42);  // sheer vertical drop cliff face after crest!
-    rampShape.lineTo(12, crestY);
-    rampShape.quadraticCurveTo(-4, crestY - 1.2, -34, -22); // smooth launch ski-jump curve!
-    rampShape.closePath();
-
-    const rampGeo = new THREE.ExtrudeGeometry(rampShape, {
-      depth: 74,
-      bevelEnabled: true,
-      bevelThickness: 2.2,
-      bevelSize: 1.5,
-      bevelSegments: 2,
+    const wallHeight = Math.max(28, crestY + 28);
+    const fieldMat = new THREE.MeshBasicMaterial({
+      color: spaceProfile.accent,
+      transparent: true,
+      opacity: 0.2,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
     });
-    rampGeo.translate(0, 0, -37);
-    rampGeo.rotateY(-Math.PI / 2); // ramp apron faces -Z (approaching pilot climbs smoothly up to +Z crest!)
-    normalizeExtrudeUvs(rampGeo, 105);
-    const rampMesh = new THREE.Mesh(rampGeo, wallMat);
-    group.add(rampMesh);
+    const field = new THREE.Mesh(new THREE.PlaneGeometry(74, wallHeight), fieldMat);
+    field.position.set(0, (crestY - wallHeight) * 0.5, 0);
+    group.add(field);
 
-    // Sculpted flanking geological rock buttresses framing the jump ramp
-    for (const s of [-1, 1]) {
-      const peakShape = new THREE.Shape();
-      peakShape.moveTo(-14, -40);
-      peakShape.lineTo(-9, crestY + 12);
-      peakShape.lineTo(3, crestY + 16);
-      peakShape.lineTo(11, -40);
-      peakShape.closePath();
-      const peakGeo = new THREE.ExtrudeGeometry(peakShape, {
-        depth: 22,
-        bevelEnabled: true,
-        bevelThickness: 1.6,
-        bevelSize: 1.1,
-        bevelSegments: 2,
-      });
-      peakGeo.translate(s * 38, 0, -11);
-      normalizeExtrudeUvs(peakGeo, 95);
-      group.add(new THREE.Mesh(peakGeo, wallMat));
+    const fieldFrame = buildNeonSquareFrame(crestY + 12, 1.35, 2.4, spaceGlowMat);
+    fieldFrame.scale.set(1.6, 0.9, 1);
+    fieldFrame.position.y = (crestY - wallHeight) * 0.5;
+    group.add(fieldFrame);
+
+    for (const side of [-1, 1]) {
+      const emitter = new THREE.Group();
+      emitter.position.set(side * 36, -4, 0);
+      const housing = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 5.2, 40, 12), techSurfaceMat);
+      emitter.add(housing);
+
+      const upperCoil = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.72, 8, 28), spaceGlowMat);
+      upperCoil.position.y = 15;
+      emitter.add(upperCoil);
+
+      const lowerCoil = upperCoil.clone();
+      lowerCoil.position.y = -15;
+      emitter.add(lowerCoil);
+
+      const core = new THREE.Mesh(new THREE.SphereGeometry(2.0, 14, 12), spaceGlowMat);
+      emitter.add(core);
+      group.add(emitter);
     }
 
-    // Glowing amber ski-jump runway guide strips climbing the curved apron toward the lip!
-    for (const lx of [-18, 0, 18]) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.75, 42), rimMat);
-      strip.position.set(lx, crestY - 12.2, -10.5);
-      strip.rotation.x = -0.58; // matches upward slope along +Z
-      group.add(strip);
+    // Energy filaments make the barrier legible at speed without filling the escape lane above it.
+    for (let i = 0; i < 7; i++) {
+      const line = new THREE.Mesh(new THREE.BoxGeometry(70, 0.42, 0.55), spaceGlowMat);
+      line.position.set(0, -wallHeight * 0.42 + i * (wallHeight * 0.12), 0.4);
+      group.add(line);
     }
+    const crestRail = new THREE.Mesh(new THREE.BoxGeometry(75, 1.1, 3.2), spaceGlowMat);
+    crestRail.position.y = crestY;
+    group.add(crestRail);
 
-    // Glowing jump-lip chevron strip right at crest launch edge
-    const lipBar = new THREE.Mesh(new THREE.BoxGeometry(72, 1.5, 3.2), rimMat);
-    lipBar.position.set(0, crestY - 0.1, 11.2);
-    group.add(lipBar);
-
-    // Smooth translucent floating UP chevron arrows guiding sky-jump climb OVER crest
     for (let ai = 0; ai < 3; ai++) {
-      const arrow = createTranslucentArrowMesh(0x38bdf8, 'up', 2.25, 0.85);
+      const arrow = createTranslucentArrowMesh(spaceProfile.accent, 'up', 2.25, 0.85);
       const baseY = crestY + 4.2 + ai * 4.2;
       arrow.group.position.set(0, baseY, 1.5);
       group.add(arrow.group);
@@ -1239,25 +1241,27 @@ function buildBiomeObstacle(
     const wallMat = techSurfaceMat;
     const caveGlowMat = spaceGlowMat;
 
-    // Jagged sculpted mountain ridge blocking opposite main flank (no cube!)
-    const flankShape = new THREE.Shape();
-    flankShape.moveTo(-18, -32);
-    flankShape.lineTo(-14, blockerTopY - 17);
-    flankShape.lineTo(-5, blockerTopY - 2);
-    flankShape.lineTo(4, blockerTopY - 7);
-    flankShape.lineTo(13, blockerTopY);
-    flankShape.lineTo(18, -32);
-    flankShape.closePath();
-    const flankGeo = new THREE.ExtrudeGeometry(flankShape, {
-      depth: 22,
-      bevelEnabled: true,
-      bevelThickness: 2.0,
-      bevelSize: 1.5,
-      bevelSegments: 2,
-    });
-    flankGeo.translate(blockerCenterX, -tunnelY, -11);
-    normalizeExtrudeUvs(flankGeo, 100);
-    group.add(new THREE.Mesh(flankGeo, wallMat));
+    // Opposite route is sealed by an armored orbital bulkhead, not a rock ridge.
+    const flank = new THREE.Mesh(
+      new THREE.BoxGeometry(30, 52, 22),
+      wallMat
+    );
+    flank.position.set(blockerCenterX, -tunnelY, 0);
+    group.add(flank);
+    for (let rib = 0; rib < 5; rib++) {
+      const panelRib = new THREE.Mesh(
+        new THREE.BoxGeometry(1.25, 45, 1.8),
+        caveGlowMat
+      );
+      panelRib.position.set(blockerCenterX - 11 + rib * 5.5, -tunnelY, 11.6);
+      group.add(panelRib);
+    }
+    const bulkheadBeacon = new THREE.Mesh(
+      new THREE.SphereGeometry(2.8, 12, 10),
+      caveGlowMat
+    );
+    bulkheadBeacon.position.set(blockerCenterX, -tunnelY + 18, 12.2);
+    group.add(bulkheadBeacon);
 
     // Real carved continuous mountain cave massif with entrance, interior glow, stalactites & bright exit!
     // The old carved mountain cave is replaced with a modular orbital pressure tunnel.
