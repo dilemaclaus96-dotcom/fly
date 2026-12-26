@@ -1,6 +1,6 @@
 # Babylon.js world and aircraft art direction
 
-This document records the current art-direction contract for the new Babylon renderer. It remains separate from the production Three.js runtime until gameplay parity is complete.
+This document is the visual acceptance contract for the final Babylon.js-only renderer. The legacy Three.js renderer is temporary migration source, not a target. Babylon is not yet the production default until full feature parity is reached.
 
 ## World identity
 
@@ -8,12 +8,12 @@ Every track is a specific environment, not a shared space background with a diff
 
 | Map | World identity | Primary visual signature |
 |---:|---|---|
-| 01 | Lumen basalt islands | Floating mesas, natural arches and luminous faults |
+| 01 | Lumen basalt islands | Floating mesas, fractured mineral blades and luminous faults |
 | 02 | Ash volcanic moon | Obsidian calderas and magma vents |
 | 03 | Astra orbital shipyard | Dry docks, cranes and assembly gantries |
 | 04 | Cryo crystal moon | Ice needles, transparent walls and aurora |
 | 05 | Eden bioluminescent ecology | Giant spores, living roots and glowing falls |
-| 06 | Redshift desert | Erosion fins, sandstone arches and dune ridges |
+| 06 | Redshift desert | Erosion fins, fractured mesas and dune ridges |
 | 07 | Nacre vertical city | Glass towers, elevated bridges and aerial lanes |
 | 08 | Europa under-ice ocean | Ice roof, hydrothermal vents and abyssal light |
 | 09 | Shard mining belt | Broken asteroid masses and refinery platforms |
@@ -24,14 +24,14 @@ Every track is a specific environment, not a shared space background with a diff
 | 14 | Prism expanse | Crystal desert and refracting light bridges |
 | 15 | Gravity well | Lensing rings and suspended lift platforms |
 | 16 | Vesper ring works | Massive habitat ring and radial spokes |
-| 17 | Mycelial depths | Underground fungal caverns and spore clouds |
+| 17 | Mycelial depths | Open fungal asteroid groves, branching roots and spore clouds |
 | 18 | Nova scar | Wreckage, torn sails and flare fragments |
 | 19 | Eclipse bazaar | Suspended market terraces and magma canals |
 | 20 | Event horizon | Black hole, accretion disk and photon ring |
 | 21 | Quantum reef | Branching mineral coral structures |
 | 22 | Chronos array | Rotating gears and synchronized rings |
 | 23 | Phantom nebula | Nebula clouds and derelict silhouettes |
-| 24 | Leviathan graveyard | Fossilized ribs and colossal organic arches |
+| 24 | Leviathan graveyard | Fossilized vertical ribs, vertebrae and open skeletal fields |
 | 25 | Solar furnace | Nearby star, corona and shielded collectors |
 | 26 | Broken dimension | Floating terrain slabs and phase gates |
 | 27 | Ancient ark | Mothership hull, hangars and docking structures |
@@ -63,3 +63,16 @@ Rapier provides rigid-body integration and collision. The custom flight model st
 ## Asset policy
 
 External code and models are not copied solely because a repository is public. Reuse requires a compatible, verified license and an asset that materially improves this game. The prototype currently uses procedural geometry and the project's existing audio profiles; no third-party plane model has been silently inserted or represented as a custom aircraft.
+
+
+## Non-negotiable composition and lighting rules
+
+- No architectural arches, arched tunnels, arch-shaped obstacle frames, or recycled arch silhouettes on any map. Do not replace them with a differently colored arch. Open flight corridors must remain visually open.
+- Distinguish four lighting domains instead of washing the whole scene with one global setup:
+  1. **Space/background:** emissive sky, nebula and starfield; these establish color and depth but do not black out gameplay.
+  2. **Planet/celestial bodies:** their own key direction, atmosphere rim, cloud response and terminator; planet emission must not be used as a substitute for readable surface lighting.
+  3. **Aircraft:** a dedicated local cool key, warm fill and colored rim restricted to aircraft meshes; preserve hull albedo and metallic reflections so the silhouette stays readable against both bright and dark backgrounds.
+  4. **Gameplay geometry:** material-specific roughness/metalness, restrained emissive accents and local bounce; hazards and route edges must separate from the background without turning every surface into a lamp.
+- Preserve independent material response and physical flight/collision behavior. Visual effects may not replace flight weight, momentum or collision response.
+- Validate each domain independently, then validate the final composite from the actual race camera. A bright planet, a readable aircraft and a dark space backdrop must all coexist without exposure compensation crushing any one of them.
+- No global exposure or ambient-light increase is accepted as the sole fix for a dark aircraft or unreadable obstacle. Tune the affected lighting domain and material response directly.
