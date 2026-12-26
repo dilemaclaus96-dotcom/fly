@@ -2366,7 +2366,7 @@ export function buildRaceWorld(
   const splineLength = spline.getLength();
 
   // Production maps now render as true deep-space locations; no skybox from the old terrestrial biomes.
-  const spaceEnvironment = buildSpaceEnvironment(map, spline, splineLength, worldGroup);
+  const spaceEnvironment = buildSpaceEnvironment(map, spline, splineLength, worldGroup, textures);
   const skyMesh = spaceEnvironment.skyMesh;
   const ambientParticles = spaceEnvironment.ambientParticles;
   const waterTex: THREE.Texture | null = null;
