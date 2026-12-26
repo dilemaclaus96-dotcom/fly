@@ -151,49 +151,53 @@ function getJetSkins(id: JetPlaneId): JetSkinPack {
   };
 
   if (id === 'strizh_1') {
-    // SP-01 Iskra: deep navy stealth ceramic with cyan plasma rails and a bright ion nose.
-    ha.fillStyle = '#17334f';
+    // SP-01 Iskra: high-contrast pearl-white / brushed titanium starfighter with graphite panels & electric cyan rails (pops against deep space!).
+    ha.fillStyle = '#dde7f2';
     ha.fillRect(0, 0, size, size);
-    paintSplinterPatches(ha, size, ['#274b68', '#10253c', '#5a819a'], 181, 30, true);
-    ha.fillStyle = '#62eaff';
-    ha.fillRect(size * 0.12, 0, size * 0.035, size);
-    ha.fillRect(size * 0.12, size * 0.92, size * 0.035, size * 0.08);
-    paintFlankCode('01', 0.26, '#8defff', '#0b1c31', 82);
+    paintSplinterPatches(ha, size, ['#eef4fb', '#c0cfe0', '#2b394d'], 181, 26, true);
+    ha.fillStyle = '#1e2b3c';
+    ha.fillRect(0, 0, size * 0.12, size);
+    ha.fillStyle = '#38e8ff';
+    ha.fillRect(size * 0.13, 0, size * 0.032, size);
+    ha.fillRect(size * 0.13, size * 0.92, size * 0.032, size * 0.08);
+    paintFlankCode('01', 0.26, '#0ea5e9', '#0f172a', 82);
 
-    wa.fillStyle = '#17334f';
+    wa.fillStyle = '#dce6f2';
     wa.fillRect(0, 0, size, size);
-    paintSplinterPatches(wa, size, ['#244762', '#0d2137'], 187, 24, true);
-    wa.strokeStyle = '#62eaff';
-    wa.lineWidth = 18;
+    paintSplinterPatches(wa, size, ['#eef4fb', '#b8c8da', '#263447'], 187, 22, true);
+    wa.strokeStyle = '#38e8ff';
+    wa.lineWidth = 20;
     wa.strokeRect(24, 24, size - 48, size - 48);
 
-    ta.fillStyle = '#142c45';
+    ta.fillStyle = '#cfdbe8';
     ta.fillRect(0, 0, tSize, tSize);
-    ta.fillStyle = '#62eaff';
+    ta.fillStyle = '#1e2b3c';
+    ta.fillRect(0, 0, tSize, tSize * 0.16);
+    ta.fillStyle = '#38e8ff';
     ta.fillRect(0, tSize * 0.18, tSize, 18);
     ta.fillRect(0, tSize * 0.78, tSize, 12);
   } else if (id === 'korsar_2') {
-    // CR-02 Korsar-X: gunmetal armor, warm amber safety rails, and twin-engine service markings.
-    ha.fillStyle = '#485c71';
+    // CR-02 Korsar-X: bright brushed titanium-silver armor, gunmetal panels, and warm solar-amber rails.
+    ha.fillStyle = '#cfd9e6';
     ha.fillRect(0, 0, size, size);
-    paintSplinterPatches(ha, size, ['#263d55', '#6f8497', '#344d64'], 193, 34, true);
-    ha.fillStyle = '#ffbd73';
-    ha.fillRect(size * 0.1, 0, size * 0.08, size);
-    ha.fillRect(size * 0.1, size * 0.93, size * 0.08, size * 0.07);
-    paintFlankCode('02', 0.28, '#ffcb8b', '#1d2b3d', 82);
+    paintSplinterPatches(ha, size, ['#e4ecf5', '#9fb0c4', '#2c3a4c'], 193, 28, true);
+    ha.fillStyle = '#ffb347';
+    ha.fillRect(size * 0.1, 0, size * 0.075, size);
+    ha.fillRect(size * 0.1, size * 0.93, size * 0.075, size * 0.07);
+    paintFlankCode('02', 0.28, '#f59e0b', '#1e293b', 82);
 
-    wa.fillStyle = '#41576e';
+    wa.fillStyle = '#cbd6e3';
     wa.fillRect(0, 0, size, size);
-    paintSplinterPatches(wa, size, ['#283e54', '#71879a'], 197, 28, true);
-    wa.fillStyle = '#ffbd73';
+    paintSplinterPatches(wa, size, ['#e2ebf4', '#9aaec2', '#2c3a4c'], 197, 24, true);
+    wa.fillStyle = '#ffb347';
     wa.fillRect(size * 0.84, 0, size * 0.045, size);
     wa.fillRect(size * 0.1, 0, size * 0.045, size);
 
-    ta.fillStyle = '#33485f';
+    ta.fillStyle = '#c5d1df';
     ta.fillRect(0, 0, tSize, tSize);
-    ta.fillStyle = '#ffbd73';
+    ta.fillStyle = '#ffb347';
     ta.fillRect(0, tSize * 0.16, tSize, 34);
-    ta.fillStyle = '#23354a';
+    ta.fillStyle = '#1e293b';
     ta.font = 'bold 100px sans-serif';
     ta.textAlign = 'center';
     ta.fillText('CR-X', tSize * 0.5, tSize * 0.72);

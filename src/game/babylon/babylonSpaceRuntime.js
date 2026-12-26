@@ -16,6 +16,12 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { GlowLayer } from '@babylonjs/core/Layers/glowLayer';
+import '@babylonjs/core/Meshes/instancedMesh';
+import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
+import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent';
+import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline';
+import '@babylonjs/core/PostProcesses/RenderPipeline/postProcessRenderPipelineManagerSceneComponent';
+import { HDRCubeTexture } from '@babylonjs/core/Materials/Textures/hdrCubeTexture';
 import { MAPS, PLANES } from '../airCatalog';
 import { calculateFlightForces } from './babylonFlightModel';
 import { buildMapIdentity, animateMapIdentity } from './babylonMapIdentity';
@@ -23,6 +29,7 @@ import { AirAudioEngine } from '../airAudio';
 import { BABYLON_AIRFRAME_PROFILES, BABYLON_AIRCRAFT_VISUAL_PROFILE } from './babylonAirframeProfiles';
 import { BABYLON_MAP_HAZARD_LAYOUTS } from './babylonMapHazardProfiles';
 import { MAP_WORLD_PROFILES } from './babylonContentProfile';
+import { BABYLON_RENDERING_PROFILE, getBabylonMapLightingGrade } from './babylonRenderProfile';
 
 const FIXED_STEP = 1 / 60;
 const MAP_SCALE = 20;
@@ -1781,12 +1788,19 @@ export class BabylonSpaceRuntime {
     });
     try {
       this.environmentTexture = await loadHdrEnvironment(true);
-    } catch (prefilterError) {
-      // Keep HDR reflections on older WebGL devices; skip only the on-load prefilter.
-      this.environmentTexture = await loadHdrEnvironment(false);
+    } catch {
+      try {
+        // Keep HDR reflections on older WebGL devices; skip only the on-load prefilter.
+        this.environmentTexture = await loadHdrEnvironment(false);
+      } catch (hdrErr) {
+        console.warn('HDR environment fallback:', hdrErr);
+        this.environmentTexture = null;
+      }
     }
-    this.scene.environmentTexture = this.environmentTexture;
-    this.scene.environmentIntensity = BABYLON_RENDERING_PROFILE.environmentIntensity;
+    if (this.environmentTexture) {
+      this.scene.environmentTexture = this.environmentTexture;
+      this.scene.environmentIntensity = BABYLON_RENDERING_PROFILE.environmentIntensity;
+    }
 
     this.pipeline = new DefaultRenderingPipeline(
       'fly-hdr-race-pipeline',

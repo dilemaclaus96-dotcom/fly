@@ -55,8 +55,10 @@ export default function BabylonEnginePreview() {
         if (!disposed) setReady(true);
       })
       .catch((reason: unknown) => {
+        console.error('BabylonEnginePreview start error:', reason);
         if (disposed) return;
-        setError(reason instanceof Error ? reason.message : 'Не удалось запустить Babylon.js');
+        const msg = reason instanceof Error ? reason.message : typeof reason === 'string' && reason ? reason : 'Не удалось запустить Babylon.js';
+        setError(msg);
       });
 
     return () => {

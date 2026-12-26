@@ -1276,6 +1276,17 @@ export class AirRaceEngine {
       this.isSoftwareGl
     );
     this.playerRig.root.scale.setScalar(1.32);
+
+    // Dedicated localized 3-point hero light rig attached strictly to the player aircraft:
+    // gives the ship its own crisp warm-key / cool-rim separation independent of world lighting!
+    const heroKey = new THREE.PointLight(0xfff6e8, 3.8, 24, 1.35);
+    heroKey.position.set(4.5, 6.4, -3.2);
+    const heroCoolRim = new THREE.PointLight(0x52e8ff, 3.0, 22, 1.4);
+    heroCoolRim.position.set(-6.2, 1.6, 4.4);
+    const heroWarmRim = new THREE.PointLight(0xffb86c, 2.4, 22, 1.4);
+    heroWarmRim.position.set(5.4, -2.4, 5.2);
+    this.playerRig.root.add(heroKey, heroCoolRim, heroWarmRim);
+
     this.syncCockpitMeshVisibility();
     this.scene.add(this.playerRig.root);
 

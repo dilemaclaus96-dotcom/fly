@@ -1523,7 +1523,17 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
   const random = seededRandom(map.index * 173 + 61);
   const count = 88;
   const geometry = new THREE.DodecahedronGeometry(1, 1);
-  const material = new THREE.MeshStandardMaterial({ color: profile.primary, map: textures.orbitalGateHull ?? textures.obsFuturistic, bumpMap: textures.bumpTex, bumpScale: 0.3, roughness: 0.82, metalness: 0.24, flatShading: true });
+  const material = new THREE.MeshStandardMaterial({
+    color: 0xd4c2ad,
+    map: textures.orbitalGateHull ?? textures.obsFuturistic,
+    bumpMap: textures.bumpTex,
+    bumpScale: 0.45,
+    roughness: 0.72,
+    metalness: 0.14,
+    emissive: new THREE.Color(profile.atmosphere).lerp(new THREE.Color(0x5a3622), 0.55),
+    emissiveIntensity: 0.28,
+    flatShading: true,
+  });
   const mesh = new THREE.InstancedMesh(geometry, material, count);
   const matrix = new THREE.Matrix4();
   const position = new THREE.Vector3();
@@ -1544,8 +1554,9 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
     rotation.setFromEuler(euler);
     matrix.compose(position, rotation, scale);
     mesh.setMatrixAt(i, matrix);
-    color.setHex(i % 3 === 0 ? profile.accent : i % 3 === 1 ? profile.primary : profile.secondary);
-    color.multiplyScalar(0.55 + random() * 0.55);
+    // Warm sunlit silicate/basalt & mineral contrast so asteroids never look like flat black ovals!
+    const rockHex = i % 3 === 0 ? 0xd9b896 : i % 3 === 1 ? 0xb4a496 : 0x9ab0c7;
+    color.setHex(rockHex).multiplyScalar(0.82 + random() * 0.28);
     mesh.setColorAt(i, color);
   }
   mesh.instanceMatrix.needsUpdate = true;
