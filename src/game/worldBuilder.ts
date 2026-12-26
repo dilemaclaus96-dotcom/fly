@@ -671,7 +671,7 @@ function createStartFinishGantry(
   }
 
   const bannerTex = createCheckeredBannerTexture(
-    isFinish ? (lang === 'en' ? 'FINISH' : 'ФИНИШ') : lang === 'en' ? 'START' : 'СТАРТ',
+    isFinish ? (lang === 'en' ? 'FINISH' : 'Р¤РРќРРЁ') : lang === 'en' ? 'START' : 'РЎРўРђР Рў',
     isFinish ? '#ff7a45' : '#38dfff'
   );
   const banner = new THREE.Mesh(
@@ -867,6 +867,28 @@ function buildNeonSquareFrame(
   return frame;
 }
 
+function createHazardAsteroidGeo(seed: number, radius = 1): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(radius, 2);
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  const s1 = seed * 1.43 + 0.5;
+  const s2 = seed * 2.17 + 1.1;
+  const s3 = seed * 0.91 + 2.3;
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const d = v.clone().normalize();
+    const bump =
+      Math.sin(d.x * 3.4 + s1) * Math.cos(d.y * 3.1 + s2) * Math.sin(d.z * 3.6 + s3) * 0.22 +
+      Math.sin(d.x * 7.1 - s2) * Math.cos(d.z * 6.8 + s1) * 0.08;
+    v.copy(d).multiplyScalar(radius * Math.max(0.62, 1 + bump));
+    v.x *= 1.12;
+    v.y *= 0.88;
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function buildBiomeObstacle(
   spec: ObstacleLogicSpec,
   spline: THREE.CatmullRomCurve3,
@@ -894,991 +916,89 @@ function buildBiomeObstacle(
   let doorRight: THREE.Object3D | undefined;
   let doorBaseHalfGap: number | undefined;
   let bonusVisual: THREE.Object3D | undefined;
-  const beaconMat = new THREE.MeshBasicMaterial({ color: glowAccentHex });
-  const hazardMat = new THREE.MeshBasicMaterial({ color: 0xff3b1f });
-  const hazardYellowMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
-  const cyanLaserMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
-  const emeraldLaserMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
-  const goldAccentMat = new THREE.MeshStandardMaterial({
-    color: 0xfacc15,
-    emissive: 0xd97706,
-    emissiveIntensity: 0.35,
-    metalness: 0.84,
-    roughness: 0.16,
-  });
-  const anodizedTealMat = new THREE.MeshStandardMaterial({
-    color: 0x06b6d4,
-    emissive: 0x0e7490,
-    emissiveIntensity: 0.38,
-    metalness: 0.72,
-    roughness: 0.22,
-  });
-  const anodizedCobaltMat = new THREE.MeshStandardMaterial({
-    color: 0x2563eb,
-    emissive: 0x1d4ed8,
-    emissiveIntensity: 0.4,
-    metalness: 0.72,
-    roughness: 0.22,
-  });
-  const alertOrangeMat = new THREE.MeshStandardMaterial({
-    color: 0xf97316,
-    emissive: 0xc2410c,
-    emissiveIntensity: 0.42,
-    metalness: 0.62,
-    roughness: 0.26,
-  });
-
-  const addCornerBeacons = (ringR: number, beaconColorMat: THREE.Material) => {
-    for (let b = 0; b < 4; b++) {
-      const ang = (b * Math.PI) / 2 + Math.PI / 4;
-      const orb = new THREE.Mesh(new THREE.SphereGeometry(1.55, 10, 8), beaconColorMat);
-      orb.position.set(Math.cos(ang) * ringR, Math.sin(ang) * ringR, 0);
-      group.add(orb);
-    }
-  };
-
-  const theme = map.theme;
-  const variant = spec.variant ?? 0;
 
   const spaceProfile = getSpaceWorldProfile(map.index);
-  // Reuse loaded studio PBR maps: orbital carbon hull for primary panels and
-  // hologrid / hydro-steel composite for secondary ribs and exposed machinery.
-  const techSurfaceMat = mats.orbitalHullMat;
-  const secondarySurfaceMat = mats.futuristicMat;
-  const spaceGlowMat = new THREE.MeshBasicMaterial({ color: spaceProfile.accent });
+  const rockMat = spec.lethal || map.theme === 'volcano' ? mats.magmaMat : mats.primaryMat;
+  const energyMat = new THREE.MeshBasicMaterial({
+    color: glowAccentHex || spaceProfile.accent,
+    toneMapped: false,
+  });
+  const hazardMat = new THREE.MeshBasicMaterial({
+    color: 0xff4b2b,
+    toneMapped: false,
+  });
+  const safeBeaconMat = new THREE.MeshBasicMaterial({
+    color: 0x38f2ff,
+    transparent: true,
+    opacity: 0.72,
+    toneMapped: false,
+  });
 
-  const addHoverPod = (parent: THREE.Object3D, x: number, y: number, z: number, colorHex: number, scale = 1) => {
-    const pod = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.7 * scale, 1.05 * scale, 2.2 * scale, 8),
-      mats.darkMat
-    );
-    pod.position.set(x, y, z);
-    parent.add(pod);
-    const jet = new THREE.Mesh(
-      new THREE.ConeGeometry(1.2 * scale, 3.3 * scale, 8),
-      new THREE.MeshBasicMaterial({ color: colorHex })
-    );
-    jet.rotation.x = Math.PI;
-    jet.position.set(x, y - 2.5 * scale, z);
-    parent.add(jet);
+  const makeMovingRock = (radius: number, seed: number, mat: THREE.Material = rockMat) => {
+    const rock = new THREE.Mesh(createHazardAsteroidGeo(seed, radius), mat);
+    rock.rotation.set(seed * 0.7, seed * 1.1, seed * 0.4);
+    spinPivots.push(rock);
+    return rock;
   };
 
-  if (spec.kind === 'blocked_climb_ridge') {
-    // Gravity-shear barrier: low flight is blocked; a clear upper escape lane stays visible.
-    const crestY = spec.gapRadius;
-    const wallHeight = Math.max(28, crestY + 28);
-    const fieldMat = new THREE.MeshBasicMaterial({
-      color: spaceProfile.accent,
-      transparent: true,
-      opacity: 0.2,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const field = new THREE.Mesh(new THREE.PlaneGeometry(74, wallHeight), fieldMat);
-    field.position.set(0, (crestY - wallHeight) * 0.5, 0);
-    group.add(field);
-
-    const fieldFrame = buildNeonSquareFrame(crestY + 12, 1.35, 2.4, spaceGlowMat);
-    fieldFrame.scale.set(1.6, 0.9, 1);
-    fieldFrame.position.y = (crestY - wallHeight) * 0.5;
-    group.add(fieldFrame);
-
-    for (const side of [-1, 1]) {
-      const emitter = new THREE.Group();
-      emitter.position.set(side * 36, -4, 0);
-      const housing = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 5.2, 40, 12), techSurfaceMat);
-      emitter.add(housing);
-
-      const upperCoil = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.72, 8, 28), spaceGlowMat);
-      upperCoil.position.y = 15;
-      emitter.add(upperCoil);
-
-      const lowerCoil = upperCoil.clone();
-      lowerCoil.position.y = -15;
-      emitter.add(lowerCoil);
-
-      const core = new THREE.Mesh(new THREE.SphereGeometry(2.0, 14, 12), spaceGlowMat);
-      emitter.add(core);
-      group.add(emitter);
+  if (spec.kind === 'drone_wave' || spec.kind === 'aa_flak_curtain') {
+    // Sleek futuristic enemy interceptor drone squadron (no boxy turrets or arches!)
+    const droneCount = spec.kind === 'drone_wave' ? 3 : 2;
+    for (let i = 0; i < droneCount; i++) {
+      const d = new THREE.Group();
+      const spread = (i - (droneCount - 1) / 2) * 8.5;
+      d.position.set(spread, (i % 2 === 0 ? 1 : -1) * 2.2, 0);
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(2.6, 1), mats.orbitalHullMat);
+      core.scale.set(1.2, 0.7, 1.8);
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.35, 1.8), mats.darkMat);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.95, 10, 8), hazardMat);
+      eye.position.z = -2.2;
+      d.add(core, wing, eye);
+      spinPivots.push(d);
+      group.add(d);
     }
-
-    // Energy filaments make the barrier legible at speed without filling the escape lane above it.
-    for (let i = 0; i < 7; i++) {
-      const line = new THREE.Mesh(new THREE.BoxGeometry(70, 0.42, 0.55), spaceGlowMat);
-      line.position.set(0, -wallHeight * 0.42 + i * (wallHeight * 0.12), 0.4);
-      group.add(line);
+  } else if (spec.kind === 'closing_blast_doors' || spec.kind === 'slit' || spec.kind === 'razor_canyon_slot') {
+    // Sculpted moving twin asteroids flanking an open space passage (zero industrial boxes or gates!)
+    const halfGap = Math.max(12, spec.gapRadius);
+    doorBaseHalfGap = halfGap;
+    const leftRock = makeMovingRock(9.5, spec.id * 5 + 1, rockMat);
+    leftRock.position.set(-(halfGap + 9.5), 0, 0);
+    const rightRock = makeMovingRock(9.5, spec.id * 5 + 2, rockMat);
+    rightRock.position.set(halfGap + 9.5, 0, 0);
+    doorLeft = leftRock;
+    doorRight = rightRock;
+    group.add(leftRock, rightRock);
+    // Subtle luminous trajectory chevron marking the open gap
+    const marker = new THREE.Mesh(new THREE.OctahedronGeometry(1.15, 0), safeBeaconMat);
+    marker.position.set(0, 8.5, 0);
+    group.add(marker);
+  } else if (spec.kind === 'beam' || spec.kind === 'blocked_climb_ridge' || spec.kind === 'bridge_underpass_skim') {
+    // Floating sculpted asteroid cluster / debris field occupying the blocked altitude layer (no walls, no bridges, no arches!)
+    const blockY = spec.kind === 'bridge_underpass_skim' ? spec.offsetY + 9 : -6.5;
+    for (let k = -2; k <= 2; k++) {
+      const r = 6.2 + (Math.abs(k) % 2) * 2.4;
+      const rock = makeMovingRock(r, spec.id * 11 + k + 7, k === 0 ? mats.magmaMat : rockMat);
+      rock.position.set(k * 12.5, blockY + (k % 2) * 2.5, (Math.abs(k) - 1) * 3.5);
+      group.add(rock);
     }
-    const crestRail = new THREE.Mesh(new THREE.BoxGeometry(75, 1.1, 3.2), spaceGlowMat);
-    crestRail.position.y = crestY;
-    group.add(crestRail);
-
-    for (let ai = 0; ai < 3; ai++) {
-      const arrow = createTranslucentArrowMesh(spaceProfile.accent, 'up', 2.25, 0.85);
-      const baseY = crestY + 4.2 + ai * 4.2;
-      arrow.group.position.set(0, baseY, 1.5);
-      group.add(arrow.group);
-      animatedArrows.push({
-        obj: arrow.group,
-        mat: arrow.mat,
-        axis: 'y',
-        dir: 1,
-        basePos: baseY,
-        phase: ai * 0.9 + spec.id,
-        baseOpacity: 0.85,
-      });
-    }
-  } else if (spec.kind === 'tunnel_shortcut_missile') {
-    // Open asteroid-scree detour: broken mineral fragments surround a navigable
-    // side channel. No enclosing cave, ring tunnel, bulkhead or arch is generated.
-    const boreR = Math.max(7.6, spec.gapRadius);
-    const tunnelX = spec.offsetX;
-    const routeSign = spec.offsetX >= 0 ? 1 : -1;
-    const wallMat = techSurfaceMat;
-    const caveGlowMat = spaceGlowMat;
-    const fragmentCount = 34;
-    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-
-    for (let i = 0; i < fragmentCount; i++) {
-      const angle = i * goldenAngle + (spec.id % 5) * 0.31;
-      const radius = boreR + 1.15 + (i % 5) * 0.72;
-      const fragmentSize = 1.25 + ((i * 13 + spec.id * 7) % 17) * 0.13;
-      const geo = new THREE.IcosahedronGeometry(fragmentSize, 1);
-      const vertices = geo.getAttribute('position');
-      for (let vertex = 0; vertex < vertices.count; vertex++) {
-        const wave = 1 + Math.sin(vertex * 1.73 + i * 0.91) * 0.13 +
-          Math.cos(vertex * 0.63 + i * 1.27) * 0.07;
-        vertices.setXYZ(
-          vertex,
-          vertices.getX(vertex) * wave,
-          vertices.getY(vertex) * wave,
-          vertices.getZ(vertex) * wave
-        );
-      }
-      geo.computeVertexNormals();
-
-      const fragment = new THREE.Mesh(geo, i % 4 === 0 ? secondarySurfaceMat : wallMat);
-      fragment.position.set(
-        Math.cos(angle) * radius,
-        Math.sin(angle) * radius * 0.82,
-        ((i % 7) - 3) * 3.1 + Math.sin(angle * 2.4) * 2.5
-      );
-      fragment.rotation.set(angle * 0.23, angle * 0.51, angle * 0.37);
-      fragment.scale.set(1 + (i % 3) * 0.18, 0.72 + (i % 4) * 0.13, 0.8 + (i % 2) * 0.24);
-      group.add(fragment);
-
-      if (i % 4 === 0) {
-        const fracture = new THREE.Mesh(
-          new THREE.BoxGeometry(fragmentSize * 1.35, 0.12, 0.18),
-          caveGlowMat
-        );
-        fracture.position.copy(fragment.position);
-        fracture.rotation.copy(fragment.rotation);
-        group.add(fracture);
-      }
-    }
-
-    // Long fractured slabs create a broken, asymmetric debris silhouette.
-    for (let shard = 0; shard < 5; shard++) {
-      const side = shard % 2 === 0 ? 1 : -1;
-      const blade = new THREE.Mesh(
-        new THREE.BoxGeometry(1.6 + shard * 0.22, 8 + shard * 1.7, 2.2),
-        shard % 2 ? secondarySurfaceMat : wallMat
-      );
-      blade.position.set(side * (boreR + 5.2 + shard * 1.5), (shard - 2) * 2.6, (shard - 2) * 4.1);
-      blade.rotation.set(0.12 * shard, side * 0.18, side * (0.18 + shard * 0.035));
-      group.add(blade);
-    }
-
-    const routeBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(1.7, 1), caveGlowMat);
-    routeBeacon.position.set(routeSign * (boreR + 2.7), 2.4, -11.5);
-    group.add(routeBeacon);
-
-    // Glowing +1 Rocket collectible visual hovering right inside cave belly
-    const rocketVisual = new THREE.Group();
-    const rBody = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.65, 0.72, 4.8, 10),
-      new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.6, roughness: 0.2 })
-    );
-    const rNose = new THREE.Mesh(new THREE.ConeGeometry(0.68, 2.0, 10), hazardMat);
-    rNose.position.y = 3.4;
-    rocketVisual.add(rBody, rNose);
-    rocketVisual.rotation.z = -Math.PI * 0.18;
-    rocketVisual.position.set(0, 0, -2);
-    group.add(rocketVisual);
-    spinPivots.push(rocketVisual);
-    bonusVisual = rocketVisual;
-
-    // Translucent directional arrows pointing INTO cave mouth
-    const intoDir = tunnelX >= 0 ? 'right' : 'left';
-    for (let ai = 0; ai < 2; ai++) {
-      const arrow = createTranslucentArrowMesh(0xfbbf24, intoDir, 1.65, 0.82);
-      const bx = -Math.sign(tunnelX) * (boreR + 5.2 + ai * 3.8);
-      arrow.group.position.set(bx, 0, -20.5);
-      group.add(arrow.group);
-      animatedArrows.push({
-        obj: arrow.group,
-        mat: arrow.mat,
-        axis: 'x',
-        dir: Math.sign(tunnelX) || 1,
-        basePos: bx,
-        phase: ai * 0.85 + spec.id,
-        baseOpacity: 0.82,
-      });
-    }
-  } else if (spec.kind === 'roller_crest_hills') {
-    // Gravitic shear wave: stacked plasma bands and floating field emitters replace a physical hill.
-    const spanW = spec.gapRadius * 2;
-    const fieldHeight = 28;
-    const field = new THREE.Mesh(
-      new THREE.PlaneGeometry(spanW + 24, fieldHeight),
-      new THREE.MeshBasicMaterial({
-        color: spaceProfile.accent,
-        transparent: true,
-        opacity: 0.13,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    field.position.z = 0;
-    group.add(field);
-
-    const gravityCore = new THREE.Mesh(
-      new THREE.TorusGeometry(Math.max(8, spanW * 0.28), 1.8, 12, 72),
-      spaceGlowMat
-    );
-    gravityCore.position.set(0, 0, 0.8);
-    gravityCore.userData.spinRate = 0.035;
-    group.add(gravityCore);
-
-    for (let band = 0; band < 5; band++) {
-      const rail = new THREE.Mesh(
-        new THREE.BoxGeometry(spanW + 20, 0.72, 1.4),
-        band % 2 === 0 ? spaceGlowMat : secondarySurfaceMat
-      );
-      rail.position.set(0, -fieldHeight * 0.5 + 4 + band * 5, 0.6);
-      group.add(rail);
-    }
-
-    for (const side of [-1, 1]) {
-      const pylon = new THREE.Group();
-      pylon.position.set(side * (spanW * 0.5 + 8), 0, 0);
-      const shell = new THREE.Mesh(
-        new THREE.CylinderGeometry(3.2, 4.8, 38, 12),
-        techSurfaceMat
-      );
-      pylon.add(shell);
-      const coil = new THREE.Mesh(
-        new THREE.TorusGeometry(4.4, 0.8, 8, 32),
-        spaceGlowMat
-      );
-      coil.position.y = 11;
-      pylon.add(coil);
-      const beacon = new THREE.Mesh(new THREE.SphereGeometry(2.4, 12, 10), spaceGlowMat);
-      beacon.position.y = 20;
-      pylon.add(beacon);
-      group.add(pylon);
-    }
-
-    for (let ai = 0; ai < 2; ai++) {
-      const arrow = createTranslucentArrowMesh(spaceProfile.accent, 'up', 1.85, 0.8);
-      const baseY = 3.2 + ai * 3.6;
-      arrow.group.position.set(0, baseY, 2.2);
-      group.add(arrow.group);
-      animatedArrows.push({
-        obj: arrow.group,
-        mat: arrow.mat,
-        axis: 'y',
-        dir: 1,
-        basePos: baseY,
-        phase: ai * 0.75 + spec.id,
-        baseOpacity: 0.78,
-      });
-    }
-  } else if (spec.kind === 'razor_canyon_slot') {
-    // Precision flight slit between twin orbital pylons and ion blades; the center lane stays open.
-    const halfW = spec.gapRadius;
-    const tilt = spec.tiltAngle ?? 0.52;
-    const slotGroup = new THREE.Group();
-    slotGroup.rotation.z = tilt;
-    const wallTop = spec.pillarTopY;
-
-    for (const side of [-1, 1]) {
-      const pylon = new THREE.Group();
-      pylon.position.set(side * halfW, 0, 0);
-
-      const lowerHousing = new THREE.Mesh(
-        new THREE.BoxGeometry(15, 44, 18),
-        techSurfaceMat
-      );
-      lowerHousing.position.y = -31;
-      pylon.add(lowerHousing);
-
-      const upperHousing = new THREE.Mesh(
-        new THREE.BoxGeometry(10, Math.max(12, wallTop + 18), 14),
-        secondarySurfaceMat
-      );
-      upperHousing.position.y = (wallTop - 18) * 0.5;
-      pylon.add(upperHousing);
-
-      for (let panel = 0; panel < 4; panel++) {
-        const seam = new THREE.Mesh(
-          new THREE.BoxGeometry(0.9, 36, 18.4),
-          spaceGlowMat
-        );
-        seam.position.set(side * (5.8 - panel * 3.1), -30, 0.2);
-        pylon.add(seam);
-      }
-
-      const emitterRing = new THREE.Mesh(
-        new THREE.TorusGeometry(7.5, 1.1, 10, 36),
-        spaceGlowMat
-      );
-      emitterRing.position.y = wallTop + 7;
-      emitterRing.rotation.x = Math.PI / 2;
-      pylon.add(emitterRing);
-
-      const antenna = new THREE.Mesh(
-        new THREE.ConeGeometry(2.2, 11, 8),
-        secondarySurfaceMat
-      );
-      antenna.position.y = wallTop + 16;
-      pylon.add(antenna);
-      slotGroup.add(pylon);
-
-      const blade = new THREE.Mesh(
-        new THREE.BoxGeometry(0.8, wallTop + 46, 3.6),
-        new THREE.MeshBasicMaterial({
-          color: spaceProfile.accent,
-          transparent: true,
-          opacity: 0.88,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        })
-      );
-      blade.position.set(side * (halfW - 1.1), (wallTop - 46) * 0.5 + 8, 3.2);
-      slotGroup.add(blade);
-    }
-
-    const aperture = new THREE.Mesh(
-      new THREE.PlaneGeometry(Math.max(8, halfW * 1.75), Math.max(22, wallTop + 40)),
-      new THREE.MeshBasicMaterial({
-        color: spaceProfile.accent,
-        transparent: true,
-        opacity: 0.045,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    aperture.position.z = -1.2;
-    slotGroup.add(aperture);
-
-    const arrow = createTranslucentArrowMesh(spaceProfile.accent, 'forward', 1.85, 0.8);
-    arrow.group.position.set(0, 1.0, -7.5);
-    slotGroup.add(arrow.group);
+    const hintDir = spec.kind === 'bridge_underpass_skim' ? 'down' : 'up';
+    const arrow = createTranslucentArrowMesh(0x38f2ff, hintDir, 1.35, 0.65);
+    arrow.group.position.set(0, spec.kind === 'bridge_underpass_skim' ? -4 : 11, 0);
+    group.add(arrow.group);
     animatedArrows.push({
       obj: arrow.group,
       mat: arrow.mat,
-      axis: 'z',
-      dir: 1,
-      basePos: -7.5,
+      axis: 'y',
+      dir: hintDir === 'up' ? 1 : -1,
+      basePos: arrow.group.position.y,
       phase: spec.id * 0.7,
-      baseOpacity: 0.8,
+      baseOpacity: 0.65,
     });
-    group.add(slotGroup);
-  } else if (spec.kind === 'aurora_shear_weave') {
-    // Vertical prismatic fins form a shifting S-route. The center opening stays
-    // completely open: there is no gate frame, ring, roof or tunnel silhouette.
-    const glowMat = new THREE.MeshBasicMaterial({
-      color: spaceProfile.accent,
-      transparent: true,
-      opacity: 0.88,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const finMat = techSurfaceMat;
-    const finOffsets = [-36, -26, -16, 16, 26, 36];
-
-    for (let index = 0; index < finOffsets.length; index++) {
-      const x = finOffsets[index];
-      const fin = new THREE.Group();
-      fin.position.set(x, 0, 0);
-      fin.rotation.z = (index % 2 === 0 ? 1 : -1) * (0.12 + (index % 3) * 0.035);
-      fin.rotation.y = (index % 2 === 0 ? -1 : 1) * 0.16;
-
-      const blade = new THREE.Mesh(
-        new THREE.BoxGeometry(3.4, 33 + (index % 3) * 2.5, 7.8),
-        finMat
-      );
-      fin.add(blade);
-
-      const luminousEdge = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 31 + (index % 3) * 2.5, 8.25),
-        glowMat
-      );
-      luminousEdge.position.x = (index % 2 === 0 ? 1 : -1) * 1.55;
-      fin.add(luminousEdge);
-
-      const crystalTip = new THREE.Mesh(
-        new THREE.OctahedronGeometry(2.2 + (index % 2) * 0.45, 1),
-        secondarySurfaceMat
-      );
-      crystalTip.position.y = index % 2 === 0 ? 17.5 : -17.5;
-      fin.add(crystalTip);
-      group.add(fin);
-    }
-
-    for (const side of [-1, 1]) {
-      const emitter = new THREE.Mesh(
-        new THREE.BoxGeometry(4.4, 39, 9.5),
-        secondarySurfaceMat
-      );
-      emitter.position.set(side * 43, 0, 0);
-      group.add(emitter);
-
-      const emitterCore = new THREE.Mesh(
-        new THREE.BoxGeometry(0.75, 34, 10.2),
-        glowMat
-      );
-      emitterCore.position.set(side * 40.55, 0, 0.35);
-      group.add(emitterCore);
-    }
-
-    // One bright marker identifies the usable gap, never a full portal outline.
-    const laneBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(1.55, 1), glowMat);
-    laneBeacon.position.set(0, 12.8, -3.2);
-    group.add(laneBeacon);
-
-    const arrow = createTranslucentArrowMesh(spaceProfile.accent, 'forward', 1.9, 0.84);
-    arrow.group.position.set(0, -11.2, -8.5);
-    group.add(arrow.group);
-    animatedArrows.push({
-      obj: arrow.group, mat: arrow.mat, axis: 'z', dir: 1,
-      basePos: -8.5, phase: spec.id * 0.63, baseOpacity: 0.84,
-    });
-  } else if (spec.kind === 'obsidian_reef_slalom') {
-    // Obsidian Canyon: paired black-glass mineral blades flank a curved, readable
-    // flight channel. Faceted crowns and violet fissures make the hazard legible.
-    const obsidianGlass = new THREE.MeshStandardMaterial({
-      color: 0x101827, emissive: 0x22124d, emissiveIntensity: 0.42,
-      metalness: 0.91, roughness: 0.16,
-    });
-    const fractureGlow = new THREE.MeshBasicMaterial({
-      color: 0xa78bfa, transparent: true, opacity: 0.92,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-    });
-    for (const side of [-1, 1] as const) {
-      const bladeRoot = new THREE.Group();
-      bladeRoot.position.set(side * (spec.gapRadius + 5.1), side * 0.8, side * 1.2);
-      bladeRoot.rotation.z = -side * (0.08 + (variant % 3) * 0.035);
-      const blade = new THREE.Mesh(new THREE.ConeGeometry(3.4, 27 + (variant % 3) * 3, 6), obsidianGlass);
-      blade.position.y = 8.2;
-      blade.rotation.x = side * 0.14;
-      bladeRoot.add(blade);
-      const crown = new THREE.Mesh(new THREE.OctahedronGeometry(4.1 + (variant % 2), 1), obsidianGlass);
-      crown.position.set(side * 0.8, 20.2, 0.6);
-      bladeRoot.add(crown);
-      const fissure = new THREE.Mesh(new THREE.BoxGeometry(0.28, 16, 0.35), fractureGlow);
-      fissure.position.set(-side * 1.25, 8, 1.75);
-      fissure.rotation.z = side * 0.13;
-      bladeRoot.add(fissure);
-      group.add(bladeRoot);
-    }
-    const routeMarker = new THREE.Mesh(new THREE.OctahedronGeometry(1.4, 1), fractureGlow);
-    routeMarker.position.set(0, 11.5, -6.5);
-    group.add(routeMarker);
-  } else if (spec.kind === 'pagoda_lantern_switchback') {
-    // Crimson Pagoda: independent vermilion terraces rise and fall on alternating
-    // sides. Layered roof plates, corner columns and lanterns define a temple silhouette;
-    // no roof bridge or enclosing gateway crosses the aircraft corridor.
-    const lacquer = new THREE.MeshStandardMaterial({
-      color: 0x8f1d2c, emissive: 0x3f0714, emissiveIntensity: 0.24,
-      metalness: 0.62, roughness: 0.3,
-    });
-    const gold = new THREE.MeshStandardMaterial({
-      color: 0xf4bd62, emissive: 0x8a4c10, emissiveIntensity: 0.28,
-      metalness: 0.82, roughness: 0.22,
-    });
-    const lantern = new THREE.MeshBasicMaterial({ color: 0xffc56b });
-    for (const side of [-1, 1] as const) {
-      const terrace = new THREE.Group();
-      terrace.position.set(side * (spec.gapRadius + 7.0), side * (spec.pillarTopY * 0.23), side * 2.4);
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(13, 1.8, 17), techSurfaceMat);
-      plinth.position.y = -0.8;
-      terrace.add(plinth);
-      const lowerRoof = new THREE.Mesh(new THREE.BoxGeometry(11.4, 1.1, 14.2), lacquer);
-      lowerRoof.position.y = 1.2;
-      lowerRoof.rotation.z = -side * 0.035;
-      terrace.add(lowerRoof);
-      const upperRoof = new THREE.Mesh(new THREE.BoxGeometry(8.4, 1.0, 10.2), gold);
-      upperRoof.position.y = 3.25;
-      upperRoof.rotation.z = side * 0.045;
-      terrace.add(upperRoof);
-      for (const x of [-4.6, 4.6]) {
-        const column = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.66, 6.5, 8), gold);
-        column.position.set(x, 2.1, 0);
-        terrace.add(column);
-        const light = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.65, 1.15), lantern);
-        light.position.set(x, 5.5, 0);
-        terrace.add(light);
-      }
-      const ridge = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.48, 0.65), gold);
-      ridge.position.y = 4.1;
-      terrace.add(ridge);
-      group.add(terrace);
-    }
-    const laneBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(1.25, 1), lantern);
-    laneBeacon.position.set(0, spec.offsetY > 0 ? -7 : 7, -5.5);
-    group.add(laneBeacon);
-  } else if (spec.kind === 'fortress_shield_sweep') {
-    // Iron Fortress: thick independent armored shield slabs staggered around an
-    // open central flight lane. Rib plates and warning seams make their collision
-    // envelope visible before the pilot reaches them.
-    const armor = new THREE.MeshStandardMaterial({
-      color: 0x435363, metalness: 0.9, roughness: 0.27,
-      emissive: 0x101f35, emissiveIntensity: 0.2,
-    });
-    const warning = new THREE.MeshBasicMaterial({ color: 0xff7b45 });
-    for (const side of [-1, 1] as const) {
-      const shield = new THREE.Group();
-      shield.position.set(side * (spec.gapRadius + 4.2), -side * 1.4, 0);
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(5.2, 20, 10.5), armor);
-      plate.position.y = side * 1.7;
-      shield.add(plate);
-      const spine = new THREE.Mesh(new THREE.BoxGeometry(0.7, 18.5, 10.9), warning);
-      spine.position.set(-side * 2.35, side * 1.7, 0);
-      shield.add(spine);
-      for (let rib = 0; rib < 3; rib++) {
-        const brace = new THREE.Mesh(new THREE.BoxGeometry(5.35, 0.55, 0.72), techSurfaceMat);
-        brace.position.set(0, side * (rib * 5.2 - 5.2), 0);
-        shield.add(brace);
-      }
-      const lock = new THREE.Mesh(new THREE.OctahedronGeometry(1.7, 1), warning);
-      lock.position.set(0, side * 11.2, 0);
-      shield.add(lock);
-      group.add(shield);
-    }
-    const sweepIndicator = createTranslucentArrowMesh(spaceProfile.accent, 'forward', 1.9, 0.8);
-    sweepIndicator.group.position.set(0, 0, -7);
-    group.add(sweepIndicator.group);
-    animatedArrows.push({
-      obj: sweepIndicator.group, mat: sweepIndicator.mat, axis: 'z', dir: 1,
-      basePos: -7, phase: spec.id * 0.82, baseOpacity: 0.8,
-    });
-  } else if (spec.kind === 'citadel_fan_blades') {
-    const titanium = new THREE.MeshStandardMaterial({ color: 0x526b83, metalness: 0.9, roughness: 0.28, emissive: 0x11283a, emissiveIntensity: 0.26 });
-    const cyanEdge = new THREE.MeshBasicMaterial({ color: 0x74dcff });
-    for (const side of [-1, 1] as const) {
-      const pivot = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 3.1, 5.2, 12), titanium);
-      pivot.position.set(side * (spec.gapRadius + 5.1), 0, 0);
-      pivot.rotation.x = Math.PI / 2;
-      group.add(pivot);
-      for (let bladeIndex = 0; bladeIndex < 3; bladeIndex++) {
-        const angle = (bladeIndex - 1) * 0.42 + side * 0.12;
-        const blade = new THREE.Group();
-        blade.position.copy(pivot.position);
-        blade.rotation.z = angle;
-        const plate = new THREE.Mesh(new THREE.BoxGeometry(2.3, 17 + bladeIndex * 1.8, 4.8), titanium);
-        plate.position.set(side * 1.3, 8.8, 0);
-        blade.add(plate);
-        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.25, 16.5 + bladeIndex * 1.8, 5.0), cyanEdge);
-        edge.position.set(side * 2.45, 8.8, 0.1);
-        blade.add(edge);
-        group.add(blade);
-      }
-    }
-  } else if (spec.kind === 'habitat_spoke_weave') {
-    const shell = new THREE.MeshStandardMaterial({ color: 0x697889, metalness: 0.86, roughness: 0.32 });
-    const amber = new THREE.MeshBasicMaterial({ color: 0xffcb83 });
-    for (const side of [-1, 1] as const) {
-      const hub = new THREE.Group();
-      hub.position.set(side * (spec.gapRadius + 5.4), spec.offsetY, 0);
-      const core = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.8, 5.5, 12), shell);
-      core.rotation.x = Math.PI / 2;
-      hub.add(core);
-      for (let spokeIndex = 0; spokeIndex < 4; spokeIndex++) {
-        const angle = spokeIndex * Math.PI / 2 + side * 0.18;
-        const spoke = new THREE.Mesh(new THREE.BoxGeometry(1.7, 17, 3.2), shell);
-        spoke.position.set(Math.cos(angle) * 6.2, Math.sin(angle) * 6.2, 0);
-        spoke.rotation.z = angle;
-        hub.add(spoke);
-        const light = new THREE.Mesh(new THREE.BoxGeometry(0.22, 14, 3.35), amber);
-        light.position.copy(spoke.position).add(new THREE.Vector3(Math.cos(angle) * 0.95, Math.sin(angle) * 0.95, 0.1));
-        light.rotation.z = angle;
-        hub.add(light);
-      }
-      group.add(hub);
-    }
-  } else if (spec.kind === 'nova_wreckage_drift') {
-    const hullMat = new THREE.MeshStandardMaterial({ color: 0x536274, metalness: 0.82, roughness: 0.42 });
-    const flareMat = new THREE.MeshBasicMaterial({ color: 0xff8b61, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false });
-    for (const side of [-1, 1] as const) {
-      const wreck = new THREE.Group();
-      wreck.position.set(side * (spec.gapRadius + 5.8), spec.offsetY + side * 1.5, 0);
-      const hull = new THREE.Mesh(new THREE.BoxGeometry(7.6, 4.2, 9.5), hullMat);
-      hull.rotation.set(0.24 * side, 0.32 * side, -0.22 * side);
-      wreck.add(hull);
-      for (let shard = 0; shard < 4; shard++) {
-        const panel = new THREE.Mesh(new THREE.BoxGeometry(3.2 + shard * 0.6, 0.5, 5.5), hullMat);
-        panel.position.set(side * (shard - 1.5) * 2.4, 2.8 + shard * 0.7, (shard - 1.5) * 2.1);
-        panel.rotation.set(0.3 + shard * 0.12, shard * 0.2, side * (0.25 + shard * 0.08));
-        wreck.add(panel);
-      }
-      const ember = new THREE.Mesh(new THREE.IcosahedronGeometry(1.6, 1), flareMat);
-      ember.position.set(-side * 2.6, 4.4, 4.1);
-      wreck.add(ember);
-      group.add(wreck);
-    }
-  } else if (spec.kind === 'bazaar_terrace_shear') {
-    const sandstone = new THREE.MeshStandardMaterial({ color: 0x8a3c2b, metalness: 0.42, roughness: 0.72 });
-    const moltenGold = new THREE.MeshBasicMaterial({ color: 0xffba61 });
-    for (const side of [-1, 1] as const) {
-      const bazaar = new THREE.Group();
-      bazaar.position.set(side * (spec.gapRadius + 5.8), side * 1.8, side * 2.2);
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(12, 2.2, 16), sandstone);
-      bazaar.add(plinth);
-      for (let tier = 0; tier < 3; tier++) {
-        const step = new THREE.Mesh(new THREE.BoxGeometry(10.2 - tier * 1.7, 1.0, 12.5 - tier * 1.8), sandstone);
-        step.position.y = 1.8 + tier * 2.4;
-        step.rotation.z = side * (0.03 + tier * 0.025);
-        bazaar.add(step);
-      }
-      const minaret = new THREE.Mesh(new THREE.ConeGeometry(1.35, 7.8, 6), moltenGold);
-      minaret.position.set(side * 3.8, 8.4, 0);
-      bazaar.add(minaret);
-      for (let lanternIndex = 0; lanternIndex < 3; lanternIndex++) {
-        const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.9, 1), moltenGold);
-        lantern.position.set(side * (lanternIndex - 1) * 3.2, 5.5 + lanternIndex * 1.1, 6.3);
-        bazaar.add(lantern);
-      }
-      group.add(bazaar);
-    }
-  } else if (spec.kind === 'event_horizon_shards') {
-    const singularityMat = new THREE.MeshStandardMaterial({ color: 0x171f36, metalness: 0.94, roughness: 0.18, emissive: 0x080d24, emissiveIntensity: 0.4 });
-    const lensGlow = new THREE.MeshBasicMaterial({ color: 0x66dfff, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false });
-    for (const side of [-1, 1] as const) {
-      const shard = new THREE.Mesh(new THREE.ConeGeometry(3.4, 25 + (variant % 3) * 3, 7), singularityMat);
-      shard.position.set(side * (spec.gapRadius + 5.4), 8, 0);
-      shard.rotation.z = side * (0.18 + (variant % 2) * 0.07);
-      group.add(shard);
-      const facet = new THREE.Mesh(new THREE.OctahedronGeometry(3.6, 1), singularityMat);
-      facet.position.set(side * (spec.gapRadius + 5.0), 22, 2.5);
-      group.add(facet);
-      const lensLine = new THREE.Mesh(
-        new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
-          new THREE.Vector3(side * (spec.gapRadius + 7), -3, -6),
-          new THREE.Vector3(side * (spec.gapRadius + 4), 5, 0),
-          new THREE.Vector3(side * (spec.gapRadius + 7), 15, 7),
-        ]), 16, 0.28, 8, false),
-        lensGlow
-      );
-      group.add(lensLine);
-    }
-  } else if (spec.kind === 'chronos_gear_planes') {
-    const gearMetal = new THREE.MeshStandardMaterial({ color: 0x687a86, metalness: 0.92, roughness: 0.26 });
-    const gearGlow = new THREE.MeshBasicMaterial({ color: 0xf5bc63 });
-    for (const side of [-1, 1] as const) {
-      const gear = new THREE.Group();
-      gear.position.set(side * (spec.gapRadius + 5.2), spec.offsetY, 0);
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(2.7, 3.2, 4.4, 10), gearMetal);
-      hub.rotation.x = Math.PI / 2;
-      gear.add(hub);
-      for (let tooth = 0; tooth < 8; tooth++) {
-        const angle = tooth * Math.PI / 4;
-        const plate = new THREE.Mesh(new THREE.BoxGeometry(2.2, 5.8, 4.8), gearMetal);
-        plate.position.set(Math.cos(angle) * 6.6, Math.sin(angle) * 6.6, 0);
-        plate.rotation.z = angle;
-        gear.add(plate);
-      }
-      for (let hand = 0; hand < 2; hand++) {
-        const pointer = new THREE.Mesh(new THREE.BoxGeometry(0.6, 10 + hand * 3, 1.0), gearGlow);
-        pointer.position.set(0, hand === 0 ? 4.5 : -3.4, 2.7);
-        pointer.rotation.z = hand * 1.3;
-        gear.add(pointer);
-      }
-      group.add(gear);
-    }
-  } else if (spec.kind === 'phantom_beacon_lattice') {
-    const ghostMetal = new THREE.MeshStandardMaterial({ color: 0x465b82, metalness: 0.72, roughness: 0.28, emissive: 0x182b5c, emissiveIntensity: 0.26 });
-    const ghostGlow = new THREE.MeshBasicMaterial({ color: 0xb8a5ff, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false });
-    for (const side of [-1, 1] as const) {
-      const beacon = new THREE.Group();
-      beacon.position.set(side * (spec.gapRadius + 5.0), 0, 0);
-      const spire = new THREE.Mesh(new THREE.ConeGeometry(2.0, 22, 7), ghostMetal);
-      spire.position.y = 9;
-      beacon.add(spire);
-      const core = new THREE.Mesh(new THREE.OctahedronGeometry(2.3, 1), ghostGlow);
-      core.position.y = 21;
-      beacon.add(core);
-      for (let fin = 0; fin < 3; fin++) {
-        const vane = new THREE.Mesh(new THREE.BoxGeometry(0.5, 16, 2.8), ghostGlow);
-        vane.position.set((fin - 1) * 2.2, 8, (fin - 1) * 2.0);
-        vane.rotation.z = (fin - 1) * 0.24;
-        beacon.add(vane);
-      }
-      group.add(beacon);
-    }
-  } else if (spec.kind === 'mycelial_root_weave') {
-    // Mycelial Depths: heavy living trunks and branching tendrils bite into the
-    // corridor from both sides. The center remains an open, readable S-curve.
-    const bark = new THREE.MeshStandardMaterial({
-      color: 0x34564d, roughness: 0.78, metalness: 0.08,
-      emissive: 0x0b201d, emissiveIntensity: 0.22,
-    });
-    const sporeGlow = new THREE.MeshBasicMaterial({
-      color: 0x8df5c7, transparent: true, opacity: 0.88,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-    });
-    const rootTube = (points: THREE.Vector3[], radius: number, material: THREE.Material) =>
-      new THREE.Mesh(
-        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 18, radius, 8, false),
-        material
-      );
-    for (const side of [-1, 1] as const) {
-      const rootBase = new THREE.Vector3(side * (spec.gapRadius + 6.2), -8, side * 0.8);
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 2.8, 17, 9), bark);
-      trunk.position.copy(rootBase).add(new THREE.Vector3(0, 8.5, 0));
-      trunk.rotation.z = -side * 0.12;
-      group.add(trunk);
-
-      group.add(rootTube([
-        rootBase.clone().add(new THREE.Vector3(0, 1.5, -1)),
-        rootBase.clone().add(new THREE.Vector3(-side * 0.7, 6, 1.5)),
-        rootBase.clone().add(new THREE.Vector3(-side * 1.9, 10.5, 4.5)),
-        rootBase.clone().add(new THREE.Vector3(-side * 2.2, 13.5, 8)),
-      ], 0.92, bark));
-
-      group.add(rootTube([
-        rootBase.clone().add(new THREE.Vector3(0, -4, -2)),
-        rootBase.clone().add(new THREE.Vector3(-side * 1.9, -2.6, 1)),
-        rootBase.clone().add(new THREE.Vector3(-side * 2.6, 0.2, 4.2)),
-      ], 1.1, bark));
-
-      const spore = new THREE.Mesh(new THREE.OctahedronGeometry(1.35, 1), sporeGlow);
-      spore.position.copy(rootBase).add(new THREE.Vector3(-side * 1.8, 14.2, 8.4));
-      group.add(spore);
-
-      for (let branch = 0; branch < 3; branch++) {
-        const seed = rootBase.clone().add(new THREE.Vector3(-side * (2.1 + branch * 0.35), 2 + branch * 4.3, 5 + branch * 1.6));
-        group.add(rootTube([
-          seed,
-          seed.clone().add(new THREE.Vector3(-side * 1.2, 1.8 + branch * 0.4, 2)),
-          seed.clone().add(new THREE.Vector3(-side * (2.3 + branch * 0.3), 4.4, 4.6)),
-        ], 0.36 + branch * 0.07, branch === 1 ? sporeGlow : bark));
-      }
-    }
-    const routeMarker = new THREE.Mesh(new THREE.OctahedronGeometry(1.45, 1), sporeGlow);
-    routeMarker.position.set(spec.offsetX, spec.offsetY + 10, -5.2);
-    group.add(routeMarker);
-  } else if (spec.kind === 'closing_blast_doors') {
-    // Independent side-mounted shutters: no portal frame or enclosing arch.
-    const openHalfW = spec.gapRadius;
-    doorBaseHalfGap = openHalfW;
-    const doorFaceMat = techSurfaceMat;
-
-    for (const side of [-1, 1] as const) {
-      const pylon = new THREE.Mesh(new THREE.BoxGeometry(7.5, 39, 9.5), mats.darkMat);
-      pylon.position.set(side * (openHalfW + 18), 0, 0);
-      group.add(pylon);
-
-      const guide = new THREE.Mesh(new THREE.BoxGeometry(2.2, 34, 11), secondarySurfaceMat);
-      guide.position.set(side * (openHalfW + 12.6), 0, 0);
-      group.add(guide);
-
-      for (let rail = 0; rail < 3; rail++) {
-        const indicator = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.1, 7.2), spaceGlowMat);
-        indicator.position.set(side * (openHalfW + 13.8), 12 - rail * 10, 0.8);
-        group.add(indicator);
-      }
-    }
-
-    const buildJaw = (side: -1 | 1) => {
-      const jaw = new THREE.Group();
-      const jawShape = new THREE.Shape();
-      jawShape.moveTo(0, -15);
-      jawShape.lineTo(side * 15, -15);
-      jawShape.lineTo(side * 15, 15);
-      jawShape.lineTo(0, 15);
-      jawShape.lineTo(-side * 4.2, 0);
-      jawShape.closePath();
-
-      const jawGeo = new THREE.ExtrudeGeometry(jawShape, {
-        depth: 4.4, bevelEnabled: true, bevelThickness: 0.8,
-        bevelSize: 0.6, bevelSegments: 2,
-      });
-      jawGeo.translate(0, 0, -2.2);
-      normalizeExtrudeUvs(jawGeo, 75);
-      jaw.add(new THREE.Mesh(jawGeo, doorFaceMat));
-
-      const warningEdge = new THREE.Mesh(new THREE.BoxGeometry(1.1, 28, 5.2), hazardMat);
-      warningEdge.position.set(-side * 2.1, 0, 0);
-      warningEdge.rotation.z = side * 0.12;
-      jaw.add(warningEdge);
-      jaw.position.set(side * (openHalfW + 8), 0, 0);
-      return jaw;
-    };
-
-    doorLeft = buildJaw(-1);
-    doorRight = buildJaw(1);
-    group.add(doorLeft, doorRight);
-  } else if (spec.kind === 'bridge_underpass_skim') {
-    // A straight elevated transit deck on isolated side pylons. The lower flight
-    // lane is open; no curved underside, enclosed tunnel or arch-shaped supports.
-    const deckHalfW = Math.max(15, spec.gapRadius);
-    const deckH = Math.max(2.3, spec.pillarRadius) * 2;
-    const deckUndersideY = deckH * 0.85;
-    const deckMat = techSurfaceMat;
-
-    const deck = new THREE.Mesh(
-      new THREE.BoxGeometry((deckHalfW + 13) * 2, 4, 17.8),
-      deckMat
-    );
-    deck.position.set(0, deckUndersideY + 2, 0);
-    group.add(deck);
-
-    const topArmor = new THREE.Mesh(
-      new THREE.BoxGeometry((deckHalfW + 13) * 2.04, 0.9, 18.6),
-      secondarySurfaceMat
-    );
-    topArmor.position.set(0, deckUndersideY + 4.3, 0);
-    group.add(topArmor);
-
-    for (const side of [-1, 1] as const) {
-      const support = new THREE.Mesh(new THREE.BoxGeometry(4.5, 47, 7.5), techSurfaceMat);
-      support.position.set(side * (deckHalfW + 8), deckUndersideY - 23.5, 0);
-      group.add(support);
-
-      const supportBeacon = new THREE.Mesh(new THREE.BoxGeometry(4.9, 0.8, 8.1), hazardYellowMat);
-      supportBeacon.position.set(side * (deckHalfW + 8), deckUndersideY - 3, 0);
-      group.add(supportBeacon);
-    }
-
+  } else if (spec.kind === 'thermal_vortex' || spec.kind === 'jetstream_slingshot' || spec.kind === 'wall_boost_bank') {
+    // Pure futuristic plasma slipstream / energy anomaly markers (NO circles or rings!)
     for (let ai = 0; ai < 2; ai++) {
-      const arrow = createTranslucentArrowMesh(0xfbbf24, 'down', 2.05, 0.86);
-      const baseY = deckUndersideY - 7.2 - ai * 3.4;
-      arrow.group.position.set(0, baseY, -9);
-      group.add(arrow.group);
-      animatedArrows.push({
-        obj: arrow.group, mat: arrow.mat, axis: 'y', dir: -1,
-        basePos: baseY, phase: ai * 0.8 + spec.id, baseOpacity: 0.86,
-      });
-    }
-  } else if (spec.kind === 'aa_flak_curtain') {
-    // 7. Orbital proximity mine / patrol drone cluster with rotating warning blades.
-    const r = Math.max(3.8, spec.pillarRadius);
-    const drone = new THREE.Group();
-
-    const core = new THREE.Mesh(
-      new THREE.OctahedronGeometry(r * 0.78, 0),
-      techSurfaceMat
-    );
-    drone.add(core);
-
-    const collar = new THREE.Mesh(
-      new THREE.TorusGeometry(r * 0.95, r * 0.14, 6, 6),
-      secondarySurfaceMat
-    );
-    drone.add(collar);
-
-    const bladeCluster = new THREE.Group();
-    for (let k = 0; k < 4; k++) {
-      const ang = (k * Math.PI) / 2;
-      const spike = new THREE.Mesh(new THREE.ConeGeometry(r * 0.22, r * 0.9, 6), hazardMat);
-      spike.position.set(Math.cos(ang) * r * 0.92, Math.sin(ang) * r * 0.92, 0);
-      spike.rotation.z = ang - Math.PI / 2;
-      bladeCluster.add(spike);
-    }
-    drone.add(bladeCluster);
-    spinPivots.push(bladeCluster);
-
-    const eye = new THREE.Mesh(new THREE.OctahedronGeometry(r * 0.34, 0), hazardMat);
-    eye.position.set(0, 0, -r * 0.78);
-    drone.add(eye);
-    group.add(drone);
-  } else if (spec.kind === 'wall_boost_bank') {
-    // 8. Banked Neon Wall-Run Boost Ramp! Ride along the curved flank wall for a massive speed slingshot!
-    const wallSide = spec.offsetX >= 0 ? 1 : -1;
-    const neonHex = spaceProfile.accent;
-    const wallMat = techSurfaceMat;
-    const boostMat = new THREE.MeshBasicMaterial({
-      color: neonHex,
-      transparent: true,
-      opacity: 0.9,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-
-    // Concave banked racing wall running 58 units along Z!
-    const wallShape = new THREE.Shape();
-    wallShape.moveTo(0, -18);
-    wallShape.quadraticCurveTo(wallSide * 5.8, 0, 0, 18);
-    wallShape.lineTo(wallSide * 6.5, 18);
-    wallShape.quadraticCurveTo(wallSide * 11.5, 0, wallSide * 6.5, -18);
-    wallShape.closePath();
-
-    const bankGeo = new THREE.ExtrudeGeometry(wallShape, {
-      depth: 58,
-      bevelEnabled: true,
-      bevelThickness: 0.9,
-      bevelSize: 0.6,
-      bevelSegments: 2,
-      curveSegments: 12,
-    });
-    bankGeo.translate(0, 0, -29);
-    normalizeExtrudeUvs(bankGeo, 95);
-    group.add(new THREE.Mesh(bankGeo, wallMat));
-
-    // Glowing racing speed strips seated flush on the concave curved wall inner face!
-    for (const sy of [-10, 0, 10]) {
-      const curveX = sy === 0 ? 2.9 : 2.0; // quadraticCurveTo control point (0, wallSide*5.8, 0) mid-values
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.5, 57), boostMat);
-      strip.position.set(wallSide * (curveX - 0.5), sy, 0);
-      group.add(strip);
-    }
-
-    // Animated giant forward boost arrows hugging the banked wall!
-    for (let ai = 0; ai < 3; ai++) {
-      const arrow = createTranslucentArrowMesh(neonHex, 'forward', 2.35, 0.88);
-      const baseZ = -18 + ai * 18;
-      arrow.group.position.set(-wallSide * 3.8, 0, baseZ);
-      arrow.group.rotation.z = wallSide * 0.45;
-      group.add(arrow.group);
-      animatedArrows.push({
-        obj: arrow.group,
-        mat: arrow.mat,
-        axis: 'z',
-        dir: 1,
-        basePos: baseZ,
-        phase: ai * 0.85 + spec.id,
-        baseOpacity: 0.88,
-      });
-    }
-  } else if (spec.kind === 'jetstream_slingshot') {
-    // 9. Antarctica-Inspired Hollow Neon Square Energy Portals (zero circular rings, massive speed burst!)
-    const halfS = Math.max(10, spec.gapRadius * 0.88);
-    const streamHex = spaceProfile.accent;
-
-    const neonFrameMat = new THREE.MeshBasicMaterial({
-      color: streamHex,
-      transparent: true,
-      opacity: 0.88,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-
-    // 3 staggered hollow neon square gates (rotated subtly like sleek futuristic energy portals!)
-    for (let k = 0; k < 3; k++) {
-      const sq = buildNeonSquareFrame(halfS * (1 - k * 0.06), 1.05, 1.35, neonFrameMat);
-      sq.position.z = -15 + k * 15;
-      sq.rotation.z = k === 1 ? Math.PI / 4 : 0;
-      group.add(sq);
-    }
-
-    for (let ai = 0; ai < 2; ai++) {
-      const arrow = createTranslucentArrowMesh(streamHex, 'forward', 1.95, 0.82);
-      const baseZ = -10 + ai * 14;
+      const arrow = createTranslucentArrowMesh(spaceProfile.accent, 'forward', 1.65, 0.72);
+      const baseZ = -8 + ai * 14;
       arrow.group.position.set(0, 0, baseZ);
       group.add(arrow.group);
       animatedArrows.push({
@@ -1888,19 +1008,30 @@ function buildBiomeObstacle(
         dir: 1,
         basePos: baseZ,
         phase: ai * 0.9 + spec.id,
-        baseOpacity: 0.82,
+        baseOpacity: 0.72,
       });
     }
+    for (const side of [-1, 1]) {
+      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(2.1, 0), energyMat);
+      crystal.scale.set(0.65, 2.2, 0.65);
+      crystal.position.set(side * Math.max(13, spec.gapRadius * 0.85), 0, 0);
+      spinPivots.push(crystal);
+      group.add(crystal);
+    }
   } else {
-    // Legacy compatibility fallback
-    const gapR = spec.gapRadius;
-    const sq = buildNeonSquareFrame(gapR, 1.4, 2.2, cyanLaserMat);
-    group.add(sq);
+    // Default authentic deep-space sculpted moving asteroid obstacle with magma/mineral glow (zero rings/arches!)
+    const coreRadius = Math.max(5.8, Math.min(11.5, spec.pillarRadius * 1.45));
+    const mainRock = makeMovingRock(coreRadius, spec.id * 17 + map.index, spec.id % 3 === 0 ? mats.magmaMat : rockMat);
+    group.add(mainRock);
+    // 2 smaller satellite fragments orbiting the main asteroid
+    for (const s of [-1, 1]) {
+      const frag = makeMovingRock(coreRadius * 0.42, spec.id * 23 + s + 9, rockMat);
+      frag.position.set(s * (coreRadius + 4.8), s * 3.2, -s * 3.6);
+      group.add(frag);
+    }
   }
 
-  void addCornerBeacons;
-  void secondarySurfaceMat;
-  void addHoverPod;
+  void bonusVisual;
 
   return {
     spec,
@@ -1915,6 +1046,12 @@ function buildBiomeObstacle(
     bonusVisual,
   };
 }
+
+// Keep unused legacy helper references quiet without removing exports
+void buildOrbitalSatellite;
+void buildAaTurret;
+void createFlysCoinEmblemTexture;
+
 
 function buildAaTurret(
   pos: THREE.Vector3,
@@ -2616,7 +1753,7 @@ export function buildRaceWorld(
   const africanTex = makeTiledTexture(textures.africanMonument, 1.8, 2.4);
   const easternTex = createEasternLacquerTexture();
   easternTex.repeat.set(2, 2);
-  const forbiddenTex = createWarningBannerTexture('ЗАПРЕЩЕНО', '#7f1d1d', '#fde047');
+  const forbiddenTex = createWarningBannerTexture('Р—РђРџР Р•Р©Р•РќРћ', '#7f1d1d', '#fde047');
 
   const primaryMat = new THREE.MeshStandardMaterial({
     color: primaryTex ? 0xffffff : p.terrainTint,
@@ -2882,67 +2019,10 @@ export function buildRaceWorld(
     obstacles.push(obsNode);
   }
 
-  // 5b. HOVERING SKY-DEFENSE TURRET PLATFORMS (difficulty-profile controlled)
+  // 5b. Floating AA turrets removed for clean open-space flight (combat relies on rival starfighters & moving space hazards).
   const turrets: TurretNode[] = [];
-  for (let ti = 0; ti < profile.turretCount; ti++) {
-    const t = 0.095 + (ti / Math.max(1, profile.turretCount)) * 0.84;
-    const pt = spline.getPointAt(t);
-    const tan = spline.getTangentAt(t).normalize();
-    const right = new THREE.Vector3().crossVectors(tan, WORLD_UP).normalize();
-    const up = new THREE.Vector3().crossVectors(right, tan).normalize();
 
-    const side = ti % 2 === 0 ? -1 : 1;
-    const tPos = pt
-      .clone()
-      .addScaledVector(right, side * (25 + (ti % 3) * 4))
-      .addScaledVector(up, -6 + (ti % 2) * 8);
-
-    const builtTurret = buildAaTurret(tPos, tan, darkMetalMat, primaryMat);
-    worldGroup.add(builtTurret.group);
-    turrets.push({
-      t,
-      pos: tPos.clone().add(new THREE.Vector3(0, 2.5, 0)),
-      cooldown: 0.4 + (ti % 3) * 0.25,
-      beaconMat: builtTurret.beaconMat,
-    });
-  }
-
-  // 6. Start & Finish Gantries + Illuminated Sci-Fi Space Highway Guide Rails
-  const highwaySamples = 140;
-  const deckHalfW = 24;
-  const deckDropY = -17.5;
-  const leftRailPts: THREE.Vector3[] = [];
-  const rightRailPts: THREE.Vector3[] = [];
-  const centerRailPts: THREE.Vector3[] = [];
-  for (let s = 0; s <= highwaySamples; s++) {
-    const t = s / highwaySamples;
-    const pt = spline.getPointAt(t);
-    const tan = spline.getTangentAt(t).normalize();
-    const right = new THREE.Vector3().crossVectors(tan, WORLD_UP).normalize();
-    const up = new THREE.Vector3().crossVectors(right, tan).normalize();
-    const base = pt.clone().addScaledVector(up, deckDropY);
-    leftRailPts.push(base.clone().addScaledVector(right, -deckHalfW));
-    rightRailPts.push(base.clone().addScaledVector(right, deckHalfW));
-    centerRailPts.push(base);
-  }
-  const railGlowMat = new THREE.MeshBasicMaterial({
-    color: p.ringAccent,
-    transparent: true,
-    opacity: 0.88,
-    toneMapped: false,
-  });
-  const centerGlowMat = new THREE.MeshBasicMaterial({
-    color: p.ringColor,
-    transparent: true,
-    opacity: 0.42,
-    toneMapped: false,
-  });
-  worldGroup.add(
-    new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(leftRailPts), 160, 0.45, 6, false), railGlowMat),
-    new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rightRailPts), 160, 0.45, 6, false), railGlowMat),
-    new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(centerRailPts), 140, 0.24, 5, false), centerGlowMat)
-  );
-
+  // 6. Open-space Start & Finish Orbital Beacons (3 bottom highway rails removed completely).
   const startPt = spline.getPointAt(0.014);
   const startTan = spline.getTangentAt(0.014).normalize();
   const startGantry = createStartFinishGantry(startPt, startTan, false, p.ringAccent, textures.orbitalGateHull ?? textures.obsOrbital, textures.bumpTex, lang);
@@ -2970,7 +2050,7 @@ export function buildRaceWorld(
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   };
-  // Combat amber/crimson missile badge ("×1" rocket icon — ZERO green medkit "+" cross!)
+  // Combat amber/crimson missile badge ("Г—1" rocket icon вЂ” ZERO green medkit "+" cross!)
   const makeRocketBadgeTex = () => {
     const c = document.createElement('canvas');
     c.width = 128;
@@ -2986,27 +2066,27 @@ export function buildRaceWorld(
     ctx.strokeStyle = '#f97316';
     ctx.strokeRect(-38, -38, 76, 76);
     ctx.restore();
-    // Crisp white rocket silhouette + "×1" label
+    // Crisp white rocket silhouette + "Г—1" label
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 42px "Chakra Petch", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('×1', 64, 67);
+    ctx.fillText('Г—1', 64, 67);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   };
 
-  // Hollow-center soft golden corona behind coin spin sphere (NEVER covers or slices across coin mid-spin!)
+  // Soft cyan-gold holographic plasma halo behind energy crystal pickups
   const coinCoronaCanvas = document.createElement('canvas');
   coinCoronaCanvas.width = 128;
   coinCoronaCanvas.height = 128;
   const ccCtx = coinCoronaCanvas.getContext('2d')!;
-  const ccGrad = ccCtx.createRadialGradient(64, 64, 16, 64, 64, 62);
-  ccGrad.addColorStop(0.0, 'rgba(255, 244, 179, 0.14)');
-  ccGrad.addColorStop(0.38, 'rgba(253, 224, 71, 0.34)');
-  ccGrad.addColorStop(0.62, 'rgba(251, 191, 36, 0.46)');
-  ccGrad.addColorStop(0.84, 'rgba(245, 158, 11, 0.14)');
+  const ccGrad = ccCtx.createRadialGradient(64, 64, 12, 64, 64, 62);
+  ccGrad.addColorStop(0.0, 'rgba(224, 249, 255, 0.22)');
+  ccGrad.addColorStop(0.36, 'rgba(56, 232, 255, 0.36)');
+  ccGrad.addColorStop(0.65, 'rgba(14, 165, 233, 0.26)');
+  ccGrad.addColorStop(0.86, 'rgba(251, 191, 36, 0.14)');
   ccGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
   ccCtx.fillStyle = ccGrad;
   ccCtx.fillRect(0, 0, 128, 128);
@@ -3019,31 +2099,36 @@ export function buildRaceWorld(
     depthWrite: false,
   });
 
-  // 7. Spinning Glowing 3D Gold Flys Coins (+10 Flys each) — full-clearance halo placed behind spin sphere!
+  // 7. Holographic Space Energy Crystals (+10 Flys each — replaces legacy gold coins & circles!)
   const gates: RingGateNode[] = [];
-  const coinFaceTex = createFlysCoinEmblemTexture();
-  const coinEdgeMat = new THREE.MeshStandardMaterial({
-    color: 0xffc83b,
-    emissive: 0xd97706,
-    emissiveIntensity: 0.78,
-    metalness: 0.85,
-    roughness: 0.14,
-    depthWrite: true,
-    depthTest: true,
+  const crystalShellMat = new THREE.MeshPhysicalMaterial({
+    color: 0x38e8ff,
+    emissive: 0x0ea5e9,
+    emissiveIntensity: 0.92,
+    metalness: 0.22,
+    roughness: 0.12,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
+    transparent: true,
+    opacity: 0.88,
   });
-  const coinFaceMat = new THREE.MeshStandardMaterial({
-    color: 0xfff3b0,
-    map: coinFaceTex,
-    emissive: 0xf59e0b,
-    emissiveIntensity: 0.58,
-    metalness: 0.68,
-    roughness: 0.16,
-    depthWrite: true,
-    depthTest: true,
+  const crystalCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    toneMapped: false,
   });
-  const coinDiscGeo = new THREE.CylinderGeometry(5.2, 5.2, 0.98, 28);
-  coinDiscGeo.rotateX(Math.PI / 2);
-  const coinEmblemGeo = new THREE.CircleGeometry(4.9, 28);
+  const crystalWireMat = new THREE.MeshBasicMaterial({
+    color: 0xe0f2fe,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.55,
+    toneMapped: false,
+  });
+  const crystalOuterGeo = new THREE.OctahedronGeometry(3.2, 0);
+  crystalOuterGeo.scale(0.68, 1.48, 0.68);
+  const crystalCoreGeo = new THREE.OctahedronGeometry(1.55, 0);
+  crystalCoreGeo.scale(0.65, 1.38, 0.65);
+  const crystalCageGeo = new THREE.OctahedronGeometry(3.95, 0);
+  crystalCageGeo.scale(0.76, 1.56, 0.76);
 
   const gateCount = map.ringCount;
   for (let i = 0; i < gateCount; i++) {
@@ -3098,18 +2183,15 @@ export function buildRaceWorld(
     group.add(glowSprite);
 
     const coinPivot = new THREE.Group();
-    const disc = new THREE.Mesh(coinDiscGeo, coinEdgeMat);
-    disc.renderOrder = 2;
-    coinPivot.add(disc);
-    const emblemFront = new THREE.Mesh(coinEmblemGeo, coinFaceMat);
-    emblemFront.position.z = 0.51;
-    emblemFront.renderOrder = 3;
-    coinPivot.add(emblemFront);
-    const emblemBack = new THREE.Mesh(coinEmblemGeo, coinFaceMat);
-    emblemBack.rotation.y = Math.PI;
-    emblemBack.position.z = -0.51;
-    emblemBack.renderOrder = 3;
-    coinPivot.add(emblemBack);
+    const crystalShell = new THREE.Mesh(crystalOuterGeo, crystalShellMat);
+    crystalShell.renderOrder = 2;
+    coinPivot.add(crystalShell);
+    const crystalCore = new THREE.Mesh(crystalCoreGeo, crystalCoreMat);
+    crystalCore.renderOrder = 3;
+    coinPivot.add(crystalCore);
+    const crystalCage = new THREE.Mesh(crystalCageGeo, crystalWireMat);
+    crystalCage.renderOrder = 4;
+    coinPivot.add(crystalCage);
 
     group.add(coinPivot);
     worldGroup.add(group);
@@ -3127,7 +2209,7 @@ export function buildRaceWorld(
     });
   }
 
-  // 7b. Risk-Reward Collectible 3D In-Flight Missile Pickups (high climb ↑, crimson water/lava danger ↓, side tunnels!)
+  // 7b. Risk-Reward Collectible 3D In-Flight Missile Pickups (high climb в†‘, crimson water/lava danger в†“, side tunnels!)
   const pickupCount = computeMapMissilePickupCount(map.courseLengthMeters, tier);
   const stopPresets: Record<number, number[]> = {
     2: [0.3, 0.72],

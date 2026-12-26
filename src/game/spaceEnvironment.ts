@@ -16,6 +16,9 @@ export interface SpaceEnvironmentTextures {
   obsFuturistic: THREE.Texture | null;
   obsSolarBronze: THREE.Texture | null;
   obsHydroSteel: THREE.Texture | null;
+  canyonRock?: THREE.Texture | null;
+  volcanoBasalt?: THREE.Texture | null;
+  glacierIce?: THREE.Texture | null;
   bumpTex: THREE.Texture;
 }
 
@@ -1517,52 +1520,195 @@ function addMapHeroLandmark(
   worldGroup.add(group);
 }
 
+function createSculptedAsteroidGeometry(seed: number): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(1, 2);
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  const s1 = seed * 1.37 + 0.7;
+  const s2 = seed * 2.13 + 1.9;
+  const s3 = seed * 0.79 + 3.1;
+  // Deterministic 3 crater centers per asteroid shape for authentic pitted space rocks
+  const craters = [
+    new THREE.Vector3(Math.sin(s1), Math.cos(s2), Math.sin(s3)).normalize(),
+    new THREE.Vector3(Math.cos(s2), Math.sin(s3), -Math.cos(s1)).normalize(),
+    new THREE.Vector3(-Math.sin(s3), Math.cos(s1), Math.sin(s2)).normalize(),
+  ];
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const dir = v.clone().normalize();
+    // Multi-octave rocky ridges + oblong asteroid asymmetry
+    const n1 = Math.sin(dir.x * 3.1 + s1) * Math.cos(dir.y * 2.7 + s2) * Math.sin(dir.z * 3.4 + s3);
+    const n2 = Math.sin(dir.x * 7.2 - s2) * Math.sin(dir.y * 6.5 + s3) * Math.cos(dir.z * 6.9 + s1);
+    let r = 1.0 + n1 * 0.24 + n2 * 0.085;
+    // Carve concave impact craters with raised rims
+    for (let c = 0; c < craters.length; c++) {
+      const d = dir.distanceTo(craters[c]);
+      if (d < 0.44) {
+        const bowl = 1 - d / 0.44;
+        r -= bowl * bowl * 0.22;
+      } else if (d < 0.56) {
+        const rim = 1 - Math.abs(d - 0.5) / 0.06;
+        r += rim * 0.055;
+      }
+    }
+    v.copy(dir).multiplyScalar(Math.max(0.55, r));
+    // Slight realistic triaxial ellipsoid stretch
+    v.x *= 1.12;
+    v.y *= 0.86;
+    v.z *= 1.04;
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup: THREE.Group, textures: SpaceEnvironmentTextures): void {
   const profile = getSpaceWorldProfile(map.index);
-  if (!profile.debris) return;
   const random = seededRandom(map.index * 173 + 61);
-  const count = 88;
-  const geometry = new THREE.DodecahedronGeometry(1, 1);
-  const material = new THREE.MeshStandardMaterial({
-    color: 0xd4c2ad,
-    map: textures.orbitalGateHull ?? textures.obsFuturistic,
-    bumpMap: textures.bumpTex,
-    bumpScale: 0.45,
-    roughness: 0.72,
-    metalness: 0.14,
-    emissive: new THREE.Color(profile.atmosphere).lerp(new THREE.Color(0x5a3622), 0.55),
+
+  const rockTex = textures.canyonRock ?? textures.orbitalGateHull;
+  const lavaTex = textures.volcanoBasalt ?? rockTex;
+  const iceTex = textures.glacierIce ?? rockTex;
+
+  const configureWrap = (tex: THREE.Texture | null | undefined, repeat = 2) => {
+    if (!tex) return null;
+    const cloned = tex.clone();
+    cloned.wrapS = THREE.RepeatWrapping;
+    cloned.wrapT = THREE.RepeatWrapping;
+    cloned.repeat.set(repeat, repeat);
+    cloned.colorSpace = THREE.SRGBColorSpace;
+    cloned.needsUpdate = true;
+    return registerSpaceTexture(worldGroup, cloned);
+  };
+
+  const rockMap = configureWrap(rockTex, 2);
+  const lavaMap = configureWrap(lavaTex, 2);
+  const iceMap = configureWrap(iceTex, 2);
+
+  const rockMat = new THREE.MeshStandardMaterial({
+    color: 0xe6d4be,
+    map: rockMap,
+    bumpMap: rockMap ?? textures.bumpTex,
+    bumpScale: 0.72,
+    roughness: 0.76,
+    metalness: 0.12,
+    emissive: 0x261d17,
     emissiveIntensity: 0.28,
-    flatShading: true,
   });
-  const mesh = new THREE.InstancedMesh(geometry, material, count);
-  const matrix = new THREE.Matrix4();
-  const position = new THREE.Vector3();
-  const scale = new THREE.Vector3();
-  const rotation = new THREE.Quaternion();
-  const euler = new THREE.Euler();
-  const color = new THREE.Color();
-  for (let i = 0; i < count; i++) {
-    const t = random() * 0.98 + 0.01;
+
+  const lavaMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: lavaMap,
+    bumpMap: lavaMap ?? textures.bumpTex,
+    bumpScale: 0.85,
+    roughness: 0.68,
+    metalness: 0.16,
+    emissive: 0xff5e1a,
+    emissiveMap: lavaMap,
+    emissiveIntensity: 0.92,
+  });
+
+  const iceMat = new THREE.MeshStandardMaterial({
+    color: 0xe8f7ff,
+    map: iceMap,
+    bumpMap: iceMap ?? textures.bumpTex,
+    bumpScale: 0.65,
+    roughness: 0.34,
+    metalness: 0.24,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 0.22,
+  });
+
+  // 4 distinct cratered sculpted asteroid shapes reused across moving rocks for 60 FPS + rich realism
+  const asteroidGeos = [0, 1, 2, 3].map((k) => createSculptedAsteroidGeometry(map.index * 13 + k * 7 + 1));
+  const pickMaterial = (i: number) => {
+    if (profile.body === 'ice' || profile.body === 'crystal') {
+      return i % 3 === 0 ? rockMat : iceMat;
+    }
+    if (profile.body === 'star' || map.theme === 'volcano') {
+      return i % 3 === 0 ? rockMat : lavaMat;
+    }
+    return i % 4 === 0 ? lavaMat : i % 4 === 3 ? iceMat : rockMat;
+  };
+
+  // 1. 42 Hero Near-Corridor Moving & Tumbling Photorealistic Asteroids (dramatic close framing like concept art!)
+  for (let i = 0; i < 42; i++) {
+    const t = 0.03 + (i / 42) * 0.94 + (random() - 0.5) * 0.015;
+    const clampedT = THREE.MathUtils.clamp(t, 0.015, 0.985);
+    const point = spline.getPointAt(clampedT);
+    const tangent = spline.getTangentAt(clampedT).normalize();
+    const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
+    const side = i % 2 === 0 ? 1 : -1;
+    // Keep a safe open flight lane while bringing monumental sculpted rocks dramatically into view
+    const lateralDist = 72 + random() * 195;
+    const verticalOff = (random() - 0.48) * 145;
+    const basePos = point
+      .clone()
+      .addScaledVector(right, side * lateralDist)
+      .add(new THREE.Vector3(0, verticalOff, (random() - 0.5) * 60));
+
+    const rock = new THREE.Mesh(asteroidGeos[i % asteroidGeos.length], pickMaterial(i));
+    const radius = 11 + random() * 26;
+    rock.scale.set(
+      radius * (0.85 + random() * 0.35),
+      radius * (0.75 + random() * 0.35),
+      radius * (0.85 + random() * 0.35)
+    );
+    rock.position.copy(basePos);
+    rock.rotation.set(random() * Math.PI * 2, random() * Math.PI * 2, random() * Math.PI * 2);
+    rock.name = `moving-asteroid-${map.index}-${i}`;
+    rock.userData.orbitAsteroid = {
+      baseX: basePos.x,
+      baseY: basePos.y,
+      baseZ: basePos.z,
+      ampX: 6 + random() * 14,
+      ampY: 5 + random() * 12,
+      ampZ: 4 + random() * 10,
+      speed: 0.22 + random() * 0.42,
+      phase: random() * Math.PI * 2,
+      rotX: (random() - 0.5) * 0.55,
+      rotY: (random() - 0.5) * 0.65,
+      rotZ: (random() - 0.5) * 0.45,
+    };
+    worldGroup.add(rock);
+  }
+
+  // 2. 56 Distant Drifting Asteroid Belt Rocks (wide cosmic depth field)
+  for (let i = 0; i < 56; i++) {
+    const t = random() * 0.96 + 0.02;
     const point = spline.getPointAt(t);
     const tangent = spline.getTangentAt(t).normalize();
     const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
-    position.copy(point)
-      .addScaledVector(right, (random() > 0.5 ? 1 : -1) * (560 + random() * 1850))
-      .add(new THREE.Vector3((random() - 0.5) * 250, (random() - 0.5) * 1050, (random() - 0.5) * 260));
-    scale.set(12 + random() * 54, 9 + random() * 38, 12 + random() * 52);
-    euler.set(random() * Math.PI, random() * Math.PI, random() * Math.PI);
-    rotation.setFromEuler(euler);
-    matrix.compose(position, rotation, scale);
-    mesh.setMatrixAt(i, matrix);
-    // Warm sunlit silicate/basalt & mineral contrast so asteroids never look like flat black ovals!
-    const rockHex = i % 3 === 0 ? 0xd9b896 : i % 3 === 1 ? 0xb4a496 : 0x9ab0c7;
-    color.setHex(rockHex).multiplyScalar(0.82 + random() * 0.28);
-    mesh.setColorAt(i, color);
+    const side = random() > 0.5 ? 1 : -1;
+    const basePos = point
+      .clone()
+      .addScaledVector(right, side * (320 + random() * 1100))
+      .add(new THREE.Vector3((random() - 0.5) * 180, (random() - 0.5) * 680, (random() - 0.5) * 180));
+
+    const rock = new THREE.Mesh(asteroidGeos[(i + 1) % asteroidGeos.length], pickMaterial(i + 1));
+    const radius = 22 + random() * 48;
+    rock.scale.set(
+      radius * (0.85 + random() * 0.35),
+      radius * (0.78 + random() * 0.32),
+      radius * (0.85 + random() * 0.35)
+    );
+    rock.position.copy(basePos);
+    rock.rotation.set(random() * Math.PI * 2, random() * Math.PI * 2, random() * Math.PI * 2);
+    rock.userData.orbitAsteroid = {
+      baseX: basePos.x,
+      baseY: basePos.y,
+      baseZ: basePos.z,
+      ampX: 10 + random() * 22,
+      ampY: 8 + random() * 18,
+      ampZ: 6 + random() * 14,
+      speed: 0.14 + random() * 0.25,
+      phase: random() * Math.PI * 2,
+      rotX: (random() - 0.5) * 0.28,
+      rotY: (random() - 0.5) * 0.32,
+      rotZ: (random() - 0.5) * 0.24,
+    };
+    worldGroup.add(rock);
   }
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  mesh.userData.spinRate = 0.0008;
-  worldGroup.add(mesh);
 }
 
 
@@ -1765,34 +1911,8 @@ export function buildSpaceEnvironment(
     if (layerIndex === 1) ambientParticles = stars;
   });
 
-  // Long filament clouds have transparent, multi-octave turbulence instead of blurred circles.
-  for (let i = 0; i < 8; i++) {
-    const t = 0.07 + i * 0.122;
-    const point = spline.getPointAt(t);
-    const tangent = spline.getTangentAt(t).normalize();
-    const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
-    const sign = i % 2 === 0 ? 1 : -1;
-    const cloud = new THREE.Mesh(
-      new THREE.PlaneGeometry(2600 + (i % 3) * 850, 1500 + (i % 2) * 460),
-      new THREE.MeshBasicMaterial({
-        map: createNebulaTexture(map, i, worldGroup),
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.42,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        fog: false,
-      })
-    );
-    cloud.position.copy(point).addScaledVector(right, sign * (1500 + (i % 3) * 520));
-    cloud.position.y += 260 + (i % 4) * 180;
-    cloud.rotation.y = Math.atan2(tangent.x, tangent.z);
-    cloud.rotation.z = sign * (0.16 + (i % 3) * 0.07);
-    cloud.name = `nebula-filament-${map.index}-${i}`;
-    cloud.userData.driftRate = sign * (0.8 + (i % 3) * 0.25);
-    worldGroup.add(cloud);
-  }
+  // Rectangular PlaneGeometry nebula billboards removed completely (eliminated visible square sky corners!).
+  // Cosmic depth comes purely from the seamless 360° nebula sky dome, volumetric radial particle clouds, and spiral galaxy.
 
   // A distant spiral galaxy gives the sky a readable focal point and scale.
   const galaxyCount = 1900;

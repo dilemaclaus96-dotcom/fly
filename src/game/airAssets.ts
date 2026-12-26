@@ -10,7 +10,7 @@ import skyOrbitalSpace from '../assets/images/sky_orbital_space_1797429951050.jp
 import texCanyonRock from '../assets/images/tex_rock_cliff_seamless_1797450408199.jpg';
 import texAlpineMountain from '../assets/images/world_alpine_snow_tex_1797425835373.jpg';
 import texVolcanoBasalt from '../assets/images/tex_basalt_magma_seamless_1797450410202.jpg';
-import texGlacierIce from '../assets/images/tex_glacier_crystal_seamless_1797450409447.jpg';
+import texGlacierIce from '../assets/images/tex_asteroid_ice_seamless.jpg';
 import texDesertSandstone from '../assets/images/tex_desert_sandstone_1797429955515.jpg';
 import texMetalAirbase from '../assets/images/tex_titanium_hull_seamless_1797450410356.jpg';
 import texCityFacade from '../assets/images/tex_cyber_tower_seamless_1797450412503.jpg';

@@ -1202,20 +1202,59 @@ export class AirRaceEngine {
     }
   }
 
+  private createSoftContrailTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    const img = ctx.createImageData(64, 128);
+    for (let y = 0; y < 128; y++) {
+      // v=0 at wingtip (smoothly ramps in), fades organically to 0 at tail (y=127)
+      const v = y / 127;
+      const along = Math.min(1, v * 5.5) * Math.pow(1 - v, 1.85);
+      for (let x = 0; x < 64; x++) {
+        // u=0..1 across width: soft feathered Gaussian bell (zero harsh edges!)
+        const u = (x / 63) * 2 - 1;
+        const across = Math.exp(-u * u * 3.8);
+        const alpha = Math.round(Math.max(0, Math.min(1, along * across)) * 255);
+        const idx = (y * 64 + x) * 4;
+        img.data[idx] = 255;
+        img.data[idx + 1] = 255;
+        img.data[idx + 2] = 255;
+        img.data[idx + 3] = alpha;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   private createTrailRibbon(colorHex: number): TrailRibbon {
     const positions = new Float32Array(TRAIL_SEGMENTS * 2 * 3);
+    const uvs = new Float32Array(TRAIL_SEGMENTS * 2 * 2);
+    for (let i = 0; i < TRAIL_SEGMENTS; i++) {
+      const v = i / Math.max(1, TRAIL_SEGMENTS - 1);
+      uvs[i * 4] = 0;
+      uvs[i * 4 + 1] = 1 - v;
+      uvs[i * 4 + 2] = 1;
+      uvs[i * 4 + 3] = 1 - v;
+    }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     const indices: number[] = [];
     for (let i = 0; i < TRAIL_SEGMENTS - 1; i++) {
       const a = i * 2;
       indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
     }
     geo.setIndex(indices);
+    const contrailTex = this.createSoftContrailTexture();
     const mat = new THREE.MeshBasicMaterial({
       color: colorHex,
+      map: contrailTex,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.34,
       side: THREE.DoubleSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -1234,7 +1273,9 @@ export class AirRaceEngine {
     if (!t) return;
     this.scene.remove(t.mesh);
     t.mesh.geometry.dispose();
-    (t.mesh.material as THREE.Material).dispose();
+    const mat = t.mesh.material as THREE.MeshBasicMaterial;
+    mat.map?.dispose();
+    mat.dispose();
   }
 
   private resetTrail(t: TrailRibbon | null, pos: THREE.Vector3): void {
@@ -1250,7 +1291,9 @@ export class AirRaceEngine {
     t.points[0].copy(worldPos);
     for (let i = 0; i < TRAIL_SEGMENTS; i++) {
       const pt = t.points[i];
-      const w = width * (1 - i / TRAIL_SEGMENTS);
+      const frac = i / Math.max(1, TRAIL_SEGMENTS - 1);
+      // Softly tapered vapor ribbon (starts delicate at wingtip and wisps away cleanly)
+      const w = width * 0.62 * Math.pow(1 - frac, 0.85);
       const base = i * 6;
       t.positions[base] = pt.x;
       t.positions[base + 1] = pt.y - w;
@@ -1983,6 +2026,7 @@ export class AirRaceEngine {
 
   private animateSpaceWorld(dt: number): void {
     if (!this.worldGroup.visible || dt <= 0) return;
+    const nowSec = performance.now() * 0.001;
     this.worldGroup.traverse((object) => {
       const spinRate = object.userData.spinRate;
       if (typeof spinRate === 'number' && spinRate !== 0) {
@@ -1991,6 +2035,32 @@ export class AirRaceEngine {
       const driftRate = object.userData.driftRate;
       if (typeof driftRate === 'number' && driftRate !== 0) {
         object.position.x += driftRate * dt;
+      }
+      const orbit = object.userData.orbitAsteroid as
+        | {
+            baseX: number;
+            baseY: number;
+            baseZ: number;
+            ampX: number;
+            ampY: number;
+            ampZ: number;
+            speed: number;
+            phase: number;
+            rotX: number;
+            rotY: number;
+            rotZ: number;
+          }
+        | undefined;
+      if (orbit) {
+        const theta = nowSec * orbit.speed + orbit.phase;
+        object.position.set(
+          orbit.baseX + Math.sin(theta) * orbit.ampX,
+          orbit.baseY + Math.cos(theta * 0.82 + 0.5) * orbit.ampY,
+          orbit.baseZ + Math.sin(theta * 0.63 + 1.2) * orbit.ampZ
+        );
+        object.rotation.x += orbit.rotX * dt;
+        object.rotation.y += orbit.rotY * dt;
+        object.rotation.z += orbit.rotZ * dt;
       }
     });
   }
