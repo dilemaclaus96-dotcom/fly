@@ -441,9 +441,13 @@ export function buildAircraftRig(
   });
 
   const darkMetalMat = new THREE.MeshStandardMaterial({
-    color: 0x10151f,
-    metalness: 0.88,
-    roughness: 0.26,
+    // Keep engine housings and structural panels readable under cool space lighting;
+    // near-black metal was swallowing the aircraft silhouette.
+    color: 0x27364b,
+    metalness: 0.78,
+    roughness: 0.3,
+    emissive: 0x0b1626,
+    emissiveIntensity: 0.16,
   });
 
   const canopyMat = isSoftwareGl
