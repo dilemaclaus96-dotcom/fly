@@ -505,18 +505,21 @@ function createPlanetRingTexture(profile: SpaceWorldProfile, mapIndex: number, w
 }
 
 function createPlanetGeometry(radius: number, kind: CelestialBodyKind, seed: number): THREE.BufferGeometry {
-  const geometry = new THREE.SphereGeometry(radius, 128, 80);
+  // Denser tessellation keeps the displaced silhouette smooth at the large orbital scale.
+  const geometry = new THREE.SphereGeometry(radius, 192, 128);
   if (kind === 'blackhole' || kind === 'star') return geometry;
   const positions = geometry.attributes.position;
   const noise = makeNoiseLayers(seed);
+  const detailNoise = makeNoiseLayers(seed * 7 + 13);
   const v = new THREE.Vector3();
   for (let i = 0; i < positions.count; i++) {
     v.set(positions.getX(i) / radius, positions.getY(i) / radius, positions.getZ(i) / radius).normalize();
     const u = (Math.atan2(v.z, v.x) / (Math.PI * 2) + 1) % 1;
     const latitude = Math.asin(THREE.MathUtils.clamp(v.y, -1, 1)) / Math.PI + 0.5;
     const broad = fractalNoise(noise, u, latitude);
+    const fine = fractalNoise(detailNoise, u * 5.2, latitude * 4.6);
     const relief = kind === 'crystal' ? 0.048 : kind === 'ice' ? 0.026 : 0.032;
-    const displacement = (broad - 0.5) * relief;
+    const displacement = (broad - 0.5) * relief + (fine - 0.5) * relief * 0.12;
     positions.setXYZ(i, v.x * radius * (1 + displacement), v.y * radius * (1 + displacement), v.z * radius * (1 + displacement));
   }
   positions.needsUpdate = true;
@@ -610,7 +613,7 @@ function addCelestialBody(
 
     if (profile.body !== 'star') {
       const cloudLayer = new THREE.Mesh(
-        new THREE.SphereGeometry(radius * 1.012, 96, 64),
+        new THREE.SphereGeometry(radius * 1.012, 144, 96),
         new THREE.MeshBasicMaterial({
           map: surfaces.clouds,
           color: 0xd7f4ff,
@@ -651,7 +654,7 @@ function addCelestialBody(
     }
 
     const atmosphere = new THREE.Mesh(
-      new THREE.SphereGeometry(radius * 1.065, 72, 48),
+      new THREE.SphereGeometry(radius * 1.065, 96, 64),
       new THREE.MeshBasicMaterial({
         color: profile.atmosphere,
         transparent: true,
