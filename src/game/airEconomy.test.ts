@@ -447,7 +447,7 @@ test('Aurora shear weave rewards the clear moving corridor and damages crystal-f
   assert.equal(clear.rewardKind, 'aurora_weave');
   assert.equal(clear.damage, 0);
 
-  const edge = evaluateObstacleInteraction(0.721, 0.717, 15, 1, weave, 0.2);
+  const edge = evaluateObstacleInteraction(0.721, 0.717, 24, 1, weave, 0.2);
   assert.equal(edge.outcome, 'hit');
   assert.ok(edge.damage > 0);
 
