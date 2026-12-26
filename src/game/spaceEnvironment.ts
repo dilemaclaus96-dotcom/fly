@@ -460,6 +460,7 @@ function addCelestialBody(
       })
     );
     disk.rotation.x = Math.PI * 0.445;
+    disk.userData.spinRate = 0.045;
     group.add(disk);
 
     const core = new THREE.Mesh(
@@ -604,6 +605,7 @@ function addSignatureStructure(map: MapDef, spline: THREE.CatmullRomCurve3, worl
   const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
   const group = new THREE.Group();
   group.name = `space-structure-${map.index}-${profile.structure}`;
+  group.userData.spinRate = profile.structure === 'ring_station' || profile.structure === 'chrono' ? 0.009 : 0;
   group.position.copy(point).addScaledVector(right, map.index % 2 === 0 ? 520 : -520);
   group.position.y += 300 + (map.index % 4) * 95;
   group.rotation.y = Math.atan2(tangent.x, tangent.z);
@@ -876,6 +878,7 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
   }
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.userData.spinRate = 0.0008;
   worldGroup.add(mesh);
 }
 
@@ -980,6 +983,7 @@ export function buildSpaceEnvironment(
     cloud.rotation.y = Math.atan2(tangent.x, tangent.z);
     cloud.rotation.z = sign * (0.16 + (i % 3) * 0.07);
     cloud.name = `nebula-filament-${map.index}-${i}`;
+    cloud.userData.driftRate = sign * (0.8 + (i % 3) * 0.25);
     worldGroup.add(cloud);
   }
 
@@ -1046,6 +1050,7 @@ export function buildSpaceEnvironment(
   smallMoon.position.copy(moonPoint).addScaledVector(moonRight, map.index % 2 === 0 ? -3300 : 3300);
   smallMoon.position.y += 1380 + (map.index % 4) * 155;
   smallMoon.name = `orbital-moon-${map.index}`;
+  smallMoon.userData.spinRate = 0.012;
   worldGroup.add(smallMoon);
 
   return { skyMesh, ambientParticles: ambientParticles ?? new THREE.Points() };
