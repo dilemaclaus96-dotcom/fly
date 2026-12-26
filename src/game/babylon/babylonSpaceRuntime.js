@@ -1157,6 +1157,9 @@ export class BabylonSpaceRuntime {
     const sky = hexColor(palette.skyTint).scale(0.055);
     const fog = hexColor(palette.fogColor);
     this.scene.clearColor = new Color4(sky.r, sky.g, sky.b, 1);
+    // Do not fog the aircraft and planet through a scene-wide effect. Atmosphere
+    // remains an authored per-map shell/material; any later haze is a separate layer.
+    this.scene.fogEnabled = false;
     this.scene.fogMode = Scene.FOGMODE_EXP2;
     this.scene.fogDensity = clamp(palette.fogDensity * 1.6, 0.00008, 0.0007);
     this.scene.fogColor = fog.scale(0.32);
@@ -1168,7 +1171,9 @@ export class BabylonSpaceRuntime {
 
     this.imageProfiles = {
       aircraft: createImageProfile(1.28, 1.12),
-      environment: createImageProfile(1.02, 1.16),
+      space: createImageProfile(1.08, 1.06),
+      planet: createImageProfile(0.98, 1.2),
+      environment: createImageProfile(1.02, 1.14),
       course: createImageProfile(1.12, 1.18),
     };
 
@@ -1189,6 +1194,20 @@ export class BabylonSpaceRuntime {
     rim.diffuse = hexColor(palette.ringColor);
     rim.intensity = 88;
     rim.range = 250;
+
+    // Celestial bodies have their own lighting rig. It cannot change the exposure
+    // or readability of the aircraft and track.
+    const planetKey = new DirectionalLight('planet-' + this.mapDef.id + '-surface-key', new Vector3(-0.62, -0.5, 0.34), this.scene);
+    planetKey.diffuse = hexColor(palette.sunColor);
+    planetKey.intensity = 1.35;
+    const planetFill = new HemisphericLight('planet-' + this.mapDef.id + '-atmosphere-fill', new Vector3(0, 1, 0), this.scene);
+    planetFill.diffuse = hexColor(palette.hemiSky);
+    planetFill.groundColor = hexColor(palette.hemiGround);
+    planetFill.intensity = 0.34;
+    const planetRim = new PointLight('planet-' + this.mapDef.id + '-atmosphere-rim', new Vector3(156, 142, 390), this.scene);
+    planetRim.diffuse = hexColor(palette.ringAccent);
+    planetRim.intensity = 95;
+    planetRim.range = 330;
 
     this.glow = new GlowLayer('selective-ion-glow', this.scene, { blurKernelSize: 40 });
     this.glow.intensity = 0.68;
@@ -1213,6 +1232,13 @@ export class BabylonSpaceRuntime {
 
     createStarfield(this.scene, this.mapDef.index);
     createPlanet(this.scene, this.mapDef);
+    const planetMeshes = this.scene.meshes.filter((mesh) =>
+      mesh.name.startsWith('planet-' + this.mapDef.id + '-') ||
+      mesh.name.startsWith('map-' + this.mapDef.id + '-')
+    );
+    const spaceMeshes = this.scene.meshes.filter((mesh) =>
+      mesh.name === 'deep-space-stellar-dome' || mesh.name.startsWith('star-source-') || mesh.name.startsWith('star-')
+    );
     if ([3, 10, 13, 16, 22, 27].includes(this.mapDef.index)) createStation(this.scene, this.mapDef);
     this.buildTrack(samples);
     this.mapIdentity = buildMapIdentity(this.scene, this.mapDef, samples);
@@ -1244,17 +1270,32 @@ export class BabylonSpaceRuntime {
     const aircraftMeshSet = new Set(aircraftMeshes);
     const courseMeshes = this.courseRoot.getChildMeshes(false);
     const courseMeshSet = new Set(courseMeshes);
+    const planetMeshSet = new Set(planetMeshes);
+    const spaceMeshSet = new Set(spaceMeshes);
     const environmentMeshes = this.scene.meshes.filter(
-      (mesh) => !aircraftMeshSet.has(mesh) && !courseMeshSet.has(mesh)
+      (mesh) =>
+        !aircraftMeshSet.has(mesh) &&
+        !courseMeshSet.has(mesh) &&
+        !planetMeshSet.has(mesh) &&
+        !spaceMeshSet.has(mesh)
     );
+
     applyImageProfile(aircraftMeshes, this.imageProfiles.aircraft);
+    applyImageProfile(spaceMeshes, this.imageProfiles.space);
+    applyImageProfile(planetMeshes, this.imageProfiles.planet);
     applyImageProfile(environmentMeshes, this.imageProfiles.environment);
     applyImageProfile(courseMeshes, this.imageProfiles.course);
+
+    // Aircraft and distant celestial layers ignore global fog to retain crisp silhouettes.
+    for (const mesh of aircraftMeshes.concat(spaceMeshes).concat(planetMeshes)) mesh.applyFog = false;
 
     const worldAndCourseMeshes = environmentMeshes.concat(courseMeshes);
     sun.includedOnlyMeshes = worldAndCourseMeshes;
     fill.includedOnlyMeshes = worldAndCourseMeshes;
     rim.includedOnlyMeshes = worldAndCourseMeshes;
+    planetKey.includedOnlyMeshes = planetMeshes;
+    planetFill.includedOnlyMeshes = planetMeshes;
+    planetRim.includedOnlyMeshes = planetMeshes;
     const aircraftKey = new PointLight('aircraft-' + this.planeDef.id + '-cool-key', new Vector3(-9, 7, -5), this.scene);
     aircraftKey.diffuse = new Color3(0.78, 0.9, 1.0);
     aircraftKey.intensity = 24;
