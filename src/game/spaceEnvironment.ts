@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { MapDef } from './airCatalog';
 
 export const SPACE_SKY_DOME_RADIUS = 9000;
+export const PLANET_SURFACE_TEXTURE_WIDTH = 1536;
+export const PLANET_SURFACE_TEXTURE_HEIGHT = 768;
 
 export type CelestialBodyKind = 'rocky' | 'ice' | 'gas' | 'crystal' | 'blackhole' | 'star';
 export type SpaceStructureKind = 'shipyard' | 'ring_station' | 'crystal_reef' | 'citadel' | 'solar_array' | 'chrono' | 'ark' | 'wreckage' | 'magnetar' | 'crown';
@@ -311,8 +313,8 @@ function createPlanetSurfaceTextures(
 ): PlanetSurfaceTextures {
   // Equirectangular UV texture: 2:1 aspect, periodic longitude, clamped poles.
   // 1536x768 keeps terrain detail readable at race distance without 4K texture cost.
-  const width = 1536;
-  const height = 768;
+  const width = PLANET_SURFACE_TEXTURE_WIDTH;
+  const height = PLANET_SURFACE_TEXTURE_HEIGHT;
   const surfaceCanvas = document.createElement('canvas');
   const bumpCanvas = document.createElement('canvas');
   const cloudCanvas = document.createElement('canvas');
