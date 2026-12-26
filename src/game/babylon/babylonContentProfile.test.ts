@@ -4,6 +4,7 @@ import { MAPS, PLANES } from '../airCatalog';
 import { AIRCRAFT_ROLE_PROFILES, MAP_WORLD_PROFILES } from './babylonContentProfile';
 import { BABYLON_AIRFRAME_PROFILES, BABYLON_AIRCRAFT_VISUAL_PROFILE, type BabylonJetSilhouette } from './babylonAirframeProfiles';
 import { BABYLON_MAP_HAZARD_LAYOUTS } from './babylonMapHazardProfiles';
+import { BABYLON_RENDERING_PROFILE, getBabylonMapLightingGrade } from './babylonRenderProfile';
 
 test('all 30 maps have a unique world identity and signature art direction', () => {
   assert.equal(MAPS.length, 30);
@@ -58,8 +59,11 @@ test('Babylon airframes contain ten unique, genuinely different flight silhouett
   assert.ok(BABYLON_AIRCRAFT_VISUAL_PROFILE.rim.intensity > 0);
 });
 
-test('three priority Babylon maps have different collision-and-geometry layouts', () => {
+test('fifteen Babylon maps have different collision-and-geometry layouts', () => {
   const layouts = [
+    BABYLON_MAP_HAZARD_LAYOUTS.canyon!,
+    BABYLON_MAP_HAZARD_LAYOUTS.emerald_bay!,
+    BABYLON_MAP_HAZARD_LAYOUTS.alpine!,
     BABYLON_MAP_HAZARD_LAYOUTS.obsidian_canyon!,
     BABYLON_MAP_HAZARD_LAYOUTS.crimson_pagoda!,
     BABYLON_MAP_HAZARD_LAYOUTS.iron_fortress!,
@@ -73,7 +77,11 @@ test('three priority Babylon maps have different collision-and-geometry layouts'
     BABYLON_MAP_HAZARD_LAYOUTS.bunker_gauntlet!,
     BABYLON_MAP_HAZARD_LAYOUTS.thunder_peaks!,
   ];
-  assert.equal(new Set(layouts.map((layout) => layout.pattern)).size, 12);
+  assert.equal(new Set(layouts.map((layout) => layout.pattern)).size, 15);
+  assert.deepEqual(
+    [layouts[0].pattern, layouts[1].pattern, layouts[2].pattern],
+    ['lumen-basalt-shelves', 'magma-vent-skewers', 'astra-crane-corridor']
+  );
   assert.ok(layouts.every((layout) => layout.count >= 8));
   assert.ok(layouts.every((layout) => layout.safeHalfWidth > 5));
   assert.ok(layouts.every((layout) => layout.colliderHalfWidth > 0 && layout.colliderHalfDepth > 0));
@@ -102,4 +110,28 @@ test('performance tiers increase toward the flagship', () => {
   assert.ok(PLANES[0].boostSpeedKmh < PLANES[9].boostSpeedKmh);
   assert.ok(PLANES[0].handling < PLANES[9].handling);
   assert.ok(PLANES[0].baseArmor < PLANES[9].baseArmor);
+});
+
+test('Babylon production render foundation keeps HDR, shadows, highway and per-domain light independent', () => {
+  assert.match(BABYLON_RENDERING_PROFILE.environmentPath, /\.hdr$/);
+  assert.ok(BABYLON_RENDERING_PROFILE.environmentIntensity >= 1);
+  assert.equal(BABYLON_RENDERING_PROFILE.pipeline.samples, 4);
+  assert.equal(BABYLON_RENDERING_PROFILE.shadows.mapSize, 2048);
+  assert.equal(BABYLON_RENDERING_PROFILE.highway.width, 30);
+  assert.ok(BABYLON_RENDERING_PROFILE.highway.reflectiveMetallic >= 0.7);
+  assert.ok(BABYLON_RENDERING_PROFILE.highway.reflectiveRoughness <= 0.3);
+});
+
+test('each map lighting grade keeps space, planet, course, aircraft and environment on separate exposures', () => {
+  const grades = MAPS.map((map) => getBabylonMapLightingGrade(map.index, MAP_WORLD_PROFILES[map.id].lighting));
+  for (const grade of grades) {
+    assert.ok(grade.space.exposure >= 1.02 && grade.space.exposure <= 1.24);
+    assert.ok(grade.planet.exposure >= 1.02 && grade.planet.exposure <= 1.23);
+    assert.ok(grade.station.exposure >= 1.04 && grade.station.exposure <= 1.24);
+    assert.ok(grade.asteroid.exposure >= 1.03 && grade.asteroid.exposure <= 1.23);
+    assert.ok(grade.course.exposure >= 1.08 && grade.course.exposure <= 1.28);
+    assert.ok(grade.aircraft.exposure > grade.space.exposure);
+    assert.ok(grade.asteroid.contrast > grade.station.contrast);
+  }
+  assert.ok(grades.every((grade) => grade.cameraFov >= 0.74 && grade.cameraFov <= 0.95));
 });

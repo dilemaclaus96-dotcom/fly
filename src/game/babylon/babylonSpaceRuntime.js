@@ -9,6 +9,7 @@ import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
 import { ImageProcessingConfiguration } from '@babylonjs/core/Materials/imageProcessingConfiguration';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
@@ -552,6 +553,41 @@ function createAircraft(scene, planeDef) {
   }
 
   const missileCount = Math.min(planeDef.baseMissileCapacity || 0, 4);
+  if (tier <= 2 && missileCount > 0) {
+    const bellyPylon = MeshBuilder.CreateBox(planeDef.id + '-centerline-belly-missile-pylon', {
+      width: 0.32, height: 0.72, depth: 0.82,
+    }, scene);
+    bellyPylon.position.set(0, -spec.thickness * 0.78, -0.18);
+    bellyPylon.material = darkTrim;
+    bellyPylon.parent = root;
+
+    const bellyMissile = MeshBuilder.CreateCylinder(planeDef.id + '-single-ventral-missile', {
+      height: 2.45, diameterTop: 0.1, diameterBottom: 0.34, tessellation: 24,
+    }, scene);
+    bellyMissile.rotation.x = Math.PI / 2;
+    bellyMissile.position.set(0, -spec.thickness * 1.12, -0.04);
+    bellyMissile.material = secondary;
+    bellyMissile.parent = root;
+
+    const bellyNose = MeshBuilder.CreateCylinder(planeDef.id + '-ventral-missile-warhead', {
+      height: 0.68, diameterTop: 0, diameterBottom: 0.31, tessellation: 24,
+    }, scene);
+    bellyNose.rotation.x = Math.PI / 2;
+    bellyNose.position.set(0, -spec.thickness * 1.12, 1.36);
+    bellyNose.material = accent;
+    bellyNose.parent = root;
+
+    for (let fin = 0; fin < 4; fin++) {
+      const angle = fin * Math.PI * 0.5;
+      const stabilizer = MeshBuilder.CreateBox(planeDef.id + '-ventral-missile-fin-' + fin, {
+        width: 0.09, height: 0.48, depth: 0.38,
+      }, scene);
+      stabilizer.position.set(Math.cos(angle) * 0.19, -spec.thickness * 1.12 + Math.sin(angle) * 0.19, -1.02);
+      stabilizer.rotation.z = angle;
+      stabilizer.material = accent;
+      stabilizer.parent = root;
+    }
+  } else {
   for (let i = 0; i < missileCount; i++) {
     const sign = i % 2 === 0 ? -1 : 1;
     const station = Math.floor(i / 2);
@@ -571,6 +607,7 @@ function createAircraft(scene, planeDef) {
     fairing.material = darkTrim;
     fairing.parent = root;
   }
+  }
 
   const missileCountSafe = Math.min(planeDef.baseMissileCapacity || 0, 4);
   root.metadata = {
@@ -583,6 +620,113 @@ function createAircraft(scene, planeDef) {
     tier,
   };
   return root;
+}
+
+function createCosmicBackdrop(scene, mapDef) {
+  const size = { width: 2048, height: 1024 };
+  const texture = new DynamicTexture('map-' + mapDef.id + '-cinematic-cosmic-sky', size, scene, false);
+  const ctx = texture.getContext();
+  const width = size.width;
+  const height = size.height;
+  const gradient = ctx.createLinearGradient(0, 0, width * 0.45, height);
+  gradient.addColorStop(0, '#020712');
+  gradient.addColorStop(0.34, '#07152d');
+  gradient.addColorStop(0.68, '#101333');
+  gradient.addColorStop(1, '#020714');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, width, height);
+
+  const palette = [
+    '#' + (mapDef.palette.ringColor >>> 0).toString(16).padStart(6, '0'),
+    '#' + (mapDef.palette.ringAccent >>> 0).toString(16).padStart(6, '0'),
+    '#536dff', '#28a8ff', '#b25dff',
+  ];
+  let seed = 1931 + mapDef.index * 431;
+  const random = () => {
+    seed = (seed * 48271) % 2147483647;
+    return seed / 2147483647;
+  };
+
+  ctx.globalCompositeOperation = 'screen';
+  for (let cloud = 0; cloud < 54; cloud++) {
+    const x = random() * width;
+    const y = height * (0.18 + random() * 0.66);
+    const radius = 70 + random() * 250;
+    const color = palette[cloud % palette.length];
+    const glow = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    glow.addColorStop(0, color + '88');
+    glow.addColorStop(0.28, color + '48');
+    glow.addColorStop(0.7, color + '16');
+    glow.addColorStop(1, '#00000000');
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  }
+
+  // A legible spiral galaxy focal point, with curved arms and a luminous warm core.
+  const galaxyX = width * (0.68 + (mapDef.index % 3) * 0.045);
+  const galaxyY = height * (0.28 + (mapDef.index % 4) * 0.045);
+  const core = ctx.createRadialGradient(galaxyX, galaxyY, 2, galaxyX, galaxyY, 150);
+  core.addColorStop(0, 'rgba(255,244,218,0.98)');
+  core.addColorStop(0.08, 'rgba(255,190,144,0.88)');
+  core.addColorStop(0.26, 'rgba(255,121,174,0.42)');
+  core.addColorStop(0.58, 'rgba(119,87,255,0.18)');
+  core.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = core;
+  ctx.fillRect(galaxyX - 150, galaxyY - 150, 300, 300);
+
+  for (let arm = 0; arm < 4; arm++) {
+    ctx.beginPath();
+    for (let step = 0; step <= 260; step++) {
+      const t = step / 260;
+      const angle = arm * Math.PI * 0.5 + t * 5.2 + mapDef.index * 0.14;
+      const radius = 9 + t * 224;
+      const x = galaxyX + Math.cos(angle) * radius;
+      const y = galaxyY + Math.sin(angle) * radius * 0.48;
+      if (step === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = arm % 2 === 0 ? 'rgba(113,169,255,0.27)' : 'rgba(231,126,255,0.24)';
+    ctx.lineWidth = 10 + arm % 2 * 5;
+    ctx.shadowColor = arm % 2 === 0 ? '#3d8cff' : '#d36bff';
+    ctx.shadowBlur = 34;
+    ctx.stroke();
+  }
+  ctx.shadowBlur = 0;
+
+  // A warm stellar horizon complements the cold blue/purple nebula.
+  const horizon = ctx.createLinearGradient(0, height * 0.68, 0, height);
+  horizon.addColorStop(0, 'rgba(12,39,88,0)');
+  horizon.addColorStop(0.45, 'rgba(29,109,175,0.2)');
+  horizon.addColorStop(0.72, 'rgba(255,145,82,0.16)');
+  horizon.addColorStop(1, 'rgba(5,12,29,0.62)');
+  ctx.fillStyle = horizon;
+  ctx.fillRect(0, height * 0.55, width, height * 0.45);
+
+  for (let i = 0; i < 1800; i++) {
+    const x = random() * width;
+    const y = random() * height;
+    const radius = random() < 0.975 ? 0.45 + random() * 0.95 : 1.4 + random() * 2.1;
+    ctx.globalAlpha = 0.35 + random() * 0.65;
+    ctx.fillStyle = random() > 0.86 ? '#ffe4c1' : random() > 0.5 ? '#b9dcff' : '#f1f5ff';
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    if (radius > 2.3) {
+      ctx.strokeStyle = 'rgba(188,220,255,0.5)';
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      ctx.moveTo(x - radius * 3, y);
+      ctx.lineTo(x + radius * 3, y);
+      ctx.moveTo(x, y - radius * 3);
+      ctx.lineTo(x, y + radius * 3);
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  texture.update(false);
+  texture.anisotropicFilteringLevel = 4;
+  return texture;
 }
 
 function createStarfield(scene, seed) {
@@ -1027,7 +1171,110 @@ function buildMapSpecificCollisionHazards(scene, mapDef, rapier, world, samples)
       const lateral = laneCenter + edge * (layout.safeHalfWidth + layout.obstacleOffset);
       const anchor = center.add(right.scale(lateral));
 
-      if (layout.pattern === 'obsidian-reef-shards') {
+      if (layout.pattern === 'lumen-basalt-shelves') {
+        // Floating basalt shelves with luminous cyan mineral seams; the route stays open above and between shelves.
+        const shelfPosition = anchor.add(up.scale(layout.verticalOffset + 2.2));
+        const shelf = MeshBuilder.CreatePolyhedron('lumen-basalt-floating-shelf-' + i + '-' + edge, {
+          type: 1, size: layout.colliderHalfWidth * 2.35,
+        }, scene);
+        shelf.position.copyFrom(shelfPosition);
+        shelf.scaling.set(1.35, 0.62, 1.75);
+        shelf.rotation.set(edge * 0.18, i * 0.17, -edge * 0.16);
+        shelf.material = bodyMaterial;
+        shelf.isPickable = false;
+        const upperShard = MeshBuilder.CreatePolyhedron('lumen-basalt-upright-mineral-' + i + '-' + edge, {
+          type: 1, size: 3.7 + (i % 3) * 0.8,
+        }, scene);
+        upperShard.position.copyFrom(shelfPosition.add(up.scale(7.4)).add(right.scale(edge * 1.2)));
+        upperShard.scaling.y = 2.3;
+        upperShard.rotation.z = edge * 0.18;
+        upperShard.material = bodyMaterial;
+        upperShard.isPickable = false;
+        for (let vein = 0; vein < 3; vein++) {
+          const seam = MeshBuilder.CreateTube('lumen-basalt-cyan-fault-' + i + '-' + edge + '-' + vein, {
+            path: [
+              shelfPosition.add(right.scale((vein - 1) * 1.5)).add(up.scale(-1.2)),
+              shelfPosition.add(right.scale((vein - 1) * 0.6)).add(up.scale(0.7)).add(new Vector3(0, 0, 1.5)),
+              shelfPosition.add(right.scale((vein - 0.5) * 2.2)).add(up.scale(2.0)).add(new Vector3(0, 0, 3.1)),
+            ],
+            radius: 0.13, tessellation: 7,
+          }, scene);
+          seam.material = glowMaterial;
+          seam.isPickable = false;
+        }
+        addStaticCollider(
+          rapier, world,
+          rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, layout.colliderHalfWidth * 0.62, layout.colliderHalfDepth),
+          shelfPosition.x, shelfPosition.y, shelfPosition.z
+        );
+      } else if (layout.pattern === 'magma-vent-skewers') {
+        // Volcanic vent stacks, slag armor and molten fracture channels.
+        const ventPosition = anchor.add(up.scale(layout.verticalOffset + layout.obstacleHeight * 0.36));
+        const vent = MeshBuilder.CreateCylinder('ashen-moon-magma-vent-' + i + '-' + edge, {
+          height: layout.obstacleHeight, diameterTop: 1.1, diameterBottom: layout.colliderHalfWidth * 2.5, tessellation: 9,
+        }, scene);
+        vent.position.copyFrom(ventPosition);
+        vent.rotation.z = edge * (0.08 + (i % 3) * 0.04);
+        vent.material = bodyMaterial;
+        vent.isPickable = false;
+        const slagPlate = MeshBuilder.CreateBox('ashen-moon-slag-armor-' + i + '-' + edge, {
+          width: 7.2, height: 1.3, depth: 8.6,
+        }, scene);
+        slagPlate.position.copyFrom(anchor.add(right.scale(lateral)).add(up.scale(layout.verticalOffset - 2)));
+        slagPlate.rotation.y = edge * 0.18;
+        slagPlate.rotation.z = -edge * 0.1;
+        slagPlate.material = bodyMaterial;
+        slagPlate.isPickable = false;
+        for (let seamIndex = 0; seamIndex < 3; seamIndex++) {
+          const crack = MeshBuilder.CreateTube('ashen-moon-molten-fissure-' + i + '-' + edge + '-' + seamIndex, {
+            path: [
+              ventPosition.add(right.scale((seamIndex - 1) * 1.2)).add(up.scale(-7)),
+              ventPosition.add(right.scale((seamIndex - 1) * 0.4)).add(up.scale(-1)).add(new Vector3(0, 0, 1.7)),
+              ventPosition.add(right.scale((seamIndex - 1) * 1.6)).add(up.scale(7)).add(new Vector3(0, 0, 3.3)),
+            ],
+            radius: 0.15, tessellation: 7,
+          }, scene);
+          crack.material = glowMaterial;
+          crack.isPickable = false;
+        }
+        addStaticCollider(
+          rapier, world, rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, layout.obstacleHeight * 0.4, layout.colliderHalfDepth),
+          ventPosition.x, ventPosition.y, ventPosition.z
+        );
+      } else if (layout.pattern === 'astra-crane-corridor') {
+        // Orbital shipyard cargo and cantilever cranes; no spanning gantry or arch across the flight line.
+        const cargoPosition = anchor.add(up.scale(layout.verticalOffset + 2.8));
+        const cargo = MeshBuilder.CreateBox('astra-shipyard-suspended-cargo-' + i + '-' + edge, {
+          width: layout.colliderHalfWidth * 2.2, height: 5.2, depth: layout.colliderHalfDepth * 2.5,
+        }, scene);
+        cargo.position.copyFrom(cargoPosition);
+        cargo.rotation.set(edge * 0.12, i * 0.12, -edge * 0.08);
+        cargo.material = bodyMaterial;
+        cargo.isPickable = false;
+        const craneColumn = MeshBuilder.CreateBox('astra-shipyard-crane-column-' + i + '-' + edge, {
+          width: 2.1, height: 19, depth: 2.6,
+        }, scene);
+        craneColumn.position.copyFrom(cargoPosition.add(right.scale(edge * 5.4)).add(up.scale(8.5)));
+        craneColumn.material = bodyMaterial;
+        craneColumn.isPickable = false;
+        const cantilever = MeshBuilder.CreateBox('astra-shipyard-cantilever-arm-' + i + '-' + edge, {
+          width: 17, height: 1.35, depth: 2.2,
+        }, scene);
+        cantilever.position.copyFrom(craneColumn.position.add(right.scale(-edge * 6.2)).add(up.scale(8.6)));
+        cantilever.rotation.y = edge * 0.12;
+        cantilever.material = bodyMaterial;
+        cantilever.isPickable = false;
+        const craneLight = MeshBuilder.CreateBox('astra-shipyard-warning-strip-' + i + '-' + edge, {
+          width: 12, height: 0.16, depth: 2.35,
+        }, scene);
+        craneLight.position.copyFrom(cantilever.position.add(up.scale(0.78)));
+        craneLight.material = glowMaterial;
+        craneLight.isPickable = false;
+        addStaticCollider(
+          rapier, world, rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, 2.7, layout.colliderHalfDepth),
+          cargoPosition.x, cargoPosition.y, cargoPosition.z
+        );
+      } else if (layout.pattern === 'obsidian-reef-shards') {
         const height = layout.obstacleHeight + (i % 3) * 2;
         const base = anchor.add(up.scale(layout.verticalOffset));
         const shard = MeshBuilder.CreateCylinder('obsidian-reef-glass-blade-' + i + '-' + edge, {
@@ -1480,6 +1727,8 @@ export class BabylonSpaceRuntime {
 
     const palette = this.mapDef.palette;
     const worldLighting = MAP_WORLD_PROFILES[this.mapDef.id].lighting;
+    const lightingGrade = getBabylonMapLightingGrade(this.mapDef.index, worldLighting);
+    this.lightingGrade = lightingGrade;
     const sky = hexColor(palette.skyTint).scale(0.055);
     const fog = hexColor(palette.fogColor);
     this.scene.clearColor = new Color4(sky.r, sky.g, sky.b, 1);
@@ -1496,76 +1745,121 @@ export class BabylonSpaceRuntime {
     this.scene.imageProcessingConfiguration.contrast = 1;
 
     this.imageProfiles = {
-      aircraft: createImageProfile(BABYLON_AIRCRAFT_VISUAL_PROFILE.exposure, BABYLON_AIRCRAFT_VISUAL_PROFILE.contrast),
-      space: createImageProfile(worldLighting?.spaceExposure ?? 1.08, worldLighting?.spaceContrast ?? 1.06),
-      planet: createImageProfile(worldLighting?.planetExposure ?? 0.98, worldLighting?.planetContrast ?? 1.2),
-      environment: createImageProfile(worldLighting?.environmentExposure ?? 1.02, worldLighting?.environmentContrast ?? 1.14),
-      course: createImageProfile(worldLighting?.courseExposure ?? 1.12, worldLighting?.courseContrast ?? 1.18),
+      aircraft: createImageProfile(lightingGrade.aircraft.exposure, lightingGrade.aircraft.contrast),
+      space: createImageProfile(lightingGrade.space.exposure, lightingGrade.space.contrast),
+      planet: createImageProfile(lightingGrade.planet.exposure, lightingGrade.planet.contrast),
+      station: createImageProfile(lightingGrade.station.exposure, lightingGrade.station.contrast),
+      asteroid: createImageProfile(lightingGrade.asteroid.exposure, lightingGrade.asteroid.contrast),
+      environment: createImageProfile(lightingGrade.station.exposure, lightingGrade.station.contrast),
+      course: createImageProfile(lightingGrade.course.exposure, lightingGrade.course.contrast),
     };
 
-    this.camera = new FreeCamera('flight-follow-camera', new Vector3(0, 24, -26), this.scene);
+    this.camera = new FreeCamera('flight-follow-camera', new Vector3(0, 25, -29), this.scene);
     this.camera.minZ = 0.15;
-    this.camera.fov = worldLighting?.cameraFov ?? 0.82;
-    this.camera.setTarget(new Vector3(0, 10, 14));
+    this.camera.maxZ = 9000;
+    this.camera.fov = lightingGrade.cameraFov;
+    this.camera.setTarget(new Vector3(0, 9, 24));
+
+    // Real HDR IBL drives reflections on titanium, glass, asteroid facets and the road.
+    const loadHdrEnvironment = (prefilter) => new Promise((resolve, reject) => {
+      let texture;
+      try {
+        texture = new HDRCubeTexture(
+          BABYLON_RENDERING_PROFILE.environmentPath,
+          this.scene,
+          BABYLON_RENDERING_PROFILE.environmentSize,
+          false,
+          true,
+          false,
+          prefilter,
+          () => resolve(texture),
+          (message, exception) => reject(exception || new Error(message || 'HDR environment failed to load'))
+        );
+      } catch (error) {
+        reject(error);
+      }
+    });
+    try {
+      this.environmentTexture = await loadHdrEnvironment(true);
+    } catch (prefilterError) {
+      // Keep HDR reflections on older WebGL devices; skip only the on-load prefilter.
+      this.environmentTexture = await loadHdrEnvironment(false);
+    }
+    this.scene.environmentTexture = this.environmentTexture;
+    this.scene.environmentIntensity = BABYLON_RENDERING_PROFILE.environmentIntensity;
+
+    this.pipeline = new DefaultRenderingPipeline(
+      'fly-hdr-race-pipeline',
+      true,
+      this.scene,
+      [this.camera]
+    );
+    this.pipeline.samples = BABYLON_RENDERING_PROFILE.pipeline.samples;
+    this.pipeline.imageProcessingEnabled = false;
+    this.pipeline.bloomEnabled = true;
+    this.pipeline.bloomThreshold = BABYLON_RENDERING_PROFILE.pipeline.bloomThreshold;
+    this.pipeline.bloomWeight = BABYLON_RENDERING_PROFILE.pipeline.bloomWeight;
+    this.pipeline.bloomKernel = BABYLON_RENDERING_PROFILE.pipeline.bloomKernel;
+    this.pipeline.bloomScale = BABYLON_RENDERING_PROFILE.pipeline.bloomScale;
+    this.pipeline.sharpenEnabled = true;
+    this.pipeline.sharpen.edgeAmount = BABYLON_RENDERING_PROFILE.pipeline.sharpenEdgeAmount;
+    this.pipeline.sharpen.colorAmount = BABYLON_RENDERING_PROFILE.pipeline.sharpenColorAmount;
 
     const sun = new DirectionalLight('map-' + this.mapDef.id + '-stellar-key', new Vector3(-0.45, -0.8, 0.3), this.scene);
     sun.position.set(180, 260, -80);
-    sun.intensity = clamp(palette.sunIntensity * 0.68 * (worldLighting?.sunScale ?? 1), 0.78, 2.35);
+    sun.intensity = clamp(palette.sunIntensity * 0.72 * lightingGrade.sunScale, 1.35, 2.65);
     sun.diffuse = hexColor(palette.sunColor);
     const fill = new HemisphericLight('map-' + this.mapDef.id + '-planet-bounce', new Vector3(0, 1, 0), this.scene);
-    fill.intensity = 0.86 * (worldLighting?.fillScale ?? 1);
+    fill.intensity = 0.94 * lightingGrade.fillScale;
     fill.diffuse = hexColor(palette.hemiSky);
     fill.groundColor = hexColor(palette.hemiGround).scale(1.12);
     const rim = new PointLight('map-' + this.mapDef.id + '-cyan-rim', new Vector3(-28, 28, 48), this.scene);
     rim.diffuse = hexColor(palette.ringColor);
-    rim.intensity = 88 * (worldLighting?.rimScale ?? 1);
+    rim.intensity = 92 * lightingGrade.rimScale;
     rim.range = 250;
 
     // Celestial bodies have their own lighting rig. It cannot change the exposure
     // or readability of the aircraft and track.
     const planetKey = new DirectionalLight('planet-' + this.mapDef.id + '-surface-key', new Vector3(-0.62, -0.5, 0.34), this.scene);
     planetKey.diffuse = hexColor(palette.sunColor);
-    planetKey.intensity = 1.35 * (worldLighting?.planetKeyScale ?? 1);
+    planetKey.intensity = 1.52 * lightingGrade.planetKeyScale;
     const planetFill = new HemisphericLight('planet-' + this.mapDef.id + '-atmosphere-fill', new Vector3(0, 1, 0), this.scene);
     planetFill.diffuse = hexColor(palette.hemiSky);
     planetFill.groundColor = hexColor(palette.hemiGround);
-    planetFill.intensity = 0.34 * (worldLighting?.planetFillScale ?? 1);
+    planetFill.intensity = 0.42 * lightingGrade.planetFillScale;
     const planetRim = new PointLight('planet-' + this.mapDef.id + '-atmosphere-rim', new Vector3(156, 142, 390), this.scene);
     planetRim.diffuse = hexColor(palette.ringAccent);
-    planetRim.intensity = 95 * (worldLighting?.planetRimScale ?? 1);
+    planetRim.intensity = 104 * lightingGrade.planetRimScale;
     planetRim.range = 330;
 
     this.glow = new GlowLayer('selective-ion-glow', this.scene, { blurKernelSize: 40 });
-    this.glow.intensity = 0.68;
-
-    const spaceDome = MeshBuilder.CreateSphere('deep-space-stellar-dome', {
-      diameter: 2400, segments: 24, sideOrientation: Mesh.BACKSIDE,
-    }, this.scene);
-    spaceDome.position.z = 360;
-    const skyMaterial = new StandardMaterial('deep-space-dome-material', this.scene);
-    skyMaterial.disableLighting = true;
-    skyMaterial.emissiveColor = fog.scale(0.085);
-    skyMaterial.backFaceCulling = false;
-    spaceDome.material = skyMaterial;
-    spaceDome.isPickable = false;
+    this.glow.intensity = 0.62;
 
     const samples = sampleMapRoute(this.mapDef);
     this.routeSamples = samples;
     this.courseLength = samples[samples.length - 1].z;
-    this.courseWidth = 19 + (this.mapDef.difficultyTier >= 7 ? 1.5 : 0);
+    this.courseWidth = BABYLON_RENDERING_PROFILE.highway.width;
+
+    const spaceDome = MeshBuilder.CreateSphere('deep-space-stellar-dome', {
+      diameter: 9200, segments: 48, sideOrientation: Mesh.BACKSIDE,
+    }, this.scene);
+    spaceDome.position.set(0, 0, this.courseLength * 0.5);
+    const skyMaterial = new StandardMaterial('deep-space-dome-material', this.scene);
+    skyMaterial.disableLighting = true;
+    skyMaterial.diffuseTexture = createCosmicBackdrop(this.scene, this.mapDef);
+    skyMaterial.emissiveColor = Color3.White();
+    skyMaterial.specularColor = Color3.Black();
+    skyMaterial.backFaceCulling = false;
+    spaceDome.material = skyMaterial;
+    spaceDome.isPickable = false;
     this.courseRoot = new TransformNode('map-' + this.mapDef.id + '-actual-course', this.scene);
     this.environmentRoot = new TransformNode('map-' + this.mapDef.id + '-space-environment', this.scene);
 
     createStarfield(this.scene, this.mapDef.index);
     createPlanet(this.scene, this.mapDef);
-    const planetMeshes = this.scene.meshes.filter((mesh) =>
-      mesh.name.startsWith('planet-' + this.mapDef.id + '-') ||
-      mesh.name.startsWith('map-' + this.mapDef.id + '-')
-    );
-    const spaceMeshes = this.scene.meshes.filter((mesh) =>
-      mesh.name === 'deep-space-stellar-dome' || mesh.name.startsWith('star-source-') || mesh.name.startsWith('star-')
-    );
-    if ([3, 10, 13, 16, 22, 27].includes(this.mapDef.index)) createStation(this.scene, this.mapDef);
+    this.stationRoot = [3, 10, 13, 16, 22, 27].includes(this.mapDef.index)
+      ? createStation(this.scene, this.mapDef, this.courseLength)
+      : null;
     this.buildTrack(samples);
     this.mapIdentity = buildMapIdentity(this.scene, this.mapDef, samples);
     this.mapIdentity.parent = this.environmentRoot;
@@ -1584,7 +1878,8 @@ export class BabylonSpaceRuntime {
       floorBody
     );
 
-    createSpaceDebris(this.scene, this.mapDef, this.rapier, this.world, samples, this.courseLength);
+    this.asteroidMeshes = createSpaceDebris(this.scene, this.mapDef, this.rapier, this.world, samples, this.courseLength);
+    this.buildTrackCollisions(samples);
     buildCollisionHazards(this.scene, this.mapDef, this.rapier, this.world, samples, this.courseWidth);
 
     this.shipRoot = createAircraft(this.scene, this.planeDef);
@@ -1594,21 +1889,48 @@ export class BabylonSpaceRuntime {
     // and course geometry are processed separately instead of changing scene exposure.
     const aircraftMeshes = this.shipRoot.getChildMeshes(false);
     const aircraftMeshSet = new Set(aircraftMeshes);
+    const planetMeshes = this.scene.meshes.filter((mesh) =>
+      mesh.name.startsWith('planet-' + this.mapDef.id + '-') ||
+      mesh.name === 'map-' + this.mapDef.id + '-primary-planet' ||
+      mesh.name === 'map-' + this.mapDef.id + '-secondary-moon' ||
+      mesh.name === 'map-' + this.mapDef.id + '-nearby-star' ||
+      mesh.name.startsWith('map-' + this.mapDef.id + '-black-hole-') ||
+      mesh.name.startsWith('map-' + this.mapDef.id + '-accretion-') ||
+      mesh.name.startsWith('map-' + this.mapDef.id + '-photon-') ||
+      mesh.name.startsWith('map-' + this.mapDef.id + '-corona-')
+    );
+    const spaceMeshes = this.scene.meshes.filter((mesh) =>
+      mesh.name === 'deep-space-stellar-dome' ||
+      mesh.name.startsWith('star-source-') ||
+      mesh.name.startsWith('star-') ||
+      mesh.name.startsWith('deep-space-star-layer-')
+    );
+    const stationMeshes = this.scene.meshes.filter((mesh) => mesh.name.startsWith('station-'));
+    const asteroidMeshSet = new Set(this.asteroidMeshes || []);
+    const asteroidMeshes = this.scene.meshes.filter((mesh) =>
+      asteroidMeshSet.has(mesh) || mesh.name.startsWith('map-' + this.mapDef.id + '-asteroid-fracture-')
+    );
     const courseMeshes = this.courseRoot.getChildMeshes(false);
     const courseMeshSet = new Set(courseMeshes);
     const planetMeshSet = new Set(planetMeshes);
     const spaceMeshSet = new Set(spaceMeshes);
+    const stationMeshSet = new Set(stationMeshes);
+    const asteroidMeshSet = new Set(asteroidMeshes);
     const environmentMeshes = this.scene.meshes.filter(
       (mesh) =>
         !aircraftMeshSet.has(mesh) &&
         !courseMeshSet.has(mesh) &&
         !planetMeshSet.has(mesh) &&
-        !spaceMeshSet.has(mesh)
+        !spaceMeshSet.has(mesh) &&
+        !stationMeshSet.has(mesh) &&
+        !asteroidMeshSet.has(mesh)
     );
 
     applyImageProfile(aircraftMeshes, this.imageProfiles.aircraft);
     applyImageProfile(spaceMeshes, this.imageProfiles.space);
     applyImageProfile(planetMeshes, this.imageProfiles.planet);
+    applyImageProfile(stationMeshes, this.imageProfiles.station);
+    applyImageProfile(asteroidMeshes, this.imageProfiles.asteroid);
     applyImageProfile(environmentMeshes, this.imageProfiles.environment);
     applyImageProfile(courseMeshes, this.imageProfiles.course);
 
@@ -1622,6 +1944,53 @@ export class BabylonSpaceRuntime {
     planetKey.includedOnlyMeshes = planetMeshes;
     planetFill.includedOnlyMeshes = planetMeshes;
     planetRim.includedOnlyMeshes = planetMeshes;
+    const asteroidRim = new PointLight(
+      'map-' + this.mapDef.id + '-asteroid-cyan-rim',
+      new Vector3(-92, 48, 65),
+      this.scene
+    );
+    asteroidRim.diffuse = new Color3(0.2, 0.52, 1);
+    asteroidRim.intensity = 34;
+    asteroidRim.range = 260;
+    asteroidRim.includedOnlyMeshes = asteroidMeshes;
+
+    // Real dynamic PCF shadows: station, asteroid facets, solid hazards and the aircraft cast;
+    // road/shoulders receive. Emissive-only strips and the sky do not enter the shadow map.
+    this.shadowGenerator = new ShadowGenerator(BABYLON_RENDERING_PROFILE.shadows.mapSize, sun);
+    this.shadowGenerator.usePercentageCloserFiltering = true;
+    this.shadowGenerator.filteringQuality = ShadowGenerator.QUALITY_HIGH;
+    this.shadowGenerator.bias = BABYLON_RENDERING_PROFILE.shadows.bias;
+    this.shadowGenerator.normalBias = BABYLON_RENDERING_PROFILE.shadows.normalBias;
+    this.shadowGenerator.setDarkness(0.22);
+    const solidShadowCasters = [
+      ...stationMeshes,
+      ...asteroidMeshes,
+      ...environmentMeshes.filter((mesh) =>
+        mesh.name.includes('hazard') ||
+        mesh.name.includes('shield') ||
+        mesh.name.includes('shard') ||
+        mesh.name.includes('root-') ||
+        mesh.name.includes('citadel-') ||
+        mesh.name.includes('pagoda-') ||
+        mesh.name.includes('lumen-') ||
+        mesh.name.includes('ashen-moon-') ||
+        mesh.name.includes('astra-shipyard-')
+      ),
+    ];
+    for (const mesh of solidShadowCasters.slice(0, 220)) {
+      mesh.receiveShadows = true;
+      if (mesh.getTotalVertices && mesh.getTotalVertices() > 0) {
+        this.shadowGenerator.addShadowCaster(mesh, true);
+      }
+    }
+    for (const mesh of aircraftMeshes) {
+      mesh.receiveShadows = true;
+      this.shadowGenerator.addShadowCaster(mesh, true);
+    }
+    for (const mesh of courseMeshes) mesh.receiveShadows = true;
+    sun.shadowMinZ = 0.1;
+    sun.shadowMaxZ = this.courseLength + 500;
+
     const aircraftKey = new PointLight(
       'aircraft-' + this.planeDef.id + '-cool-key',
       new Vector3(...BABYLON_AIRCRAFT_VISUAL_PROFILE.key.position),
@@ -1712,79 +2081,276 @@ export class BabylonSpaceRuntime {
   }
 
   buildTrack(samples) {
+    const width = BABYLON_RENDERING_PROFILE.highway.width;
+    const shoulderWidth = BABYLON_RENDERING_PROFILE.highway.shoulderWidth;
+    const halfWidth = width * 0.5;
     const left = [];
     const right = [];
+    const leftShoulder = [];
+    const rightShoulder = [];
     const laneA = [];
     const laneB = [];
+    const centerLine = [];
+    const leftRail = [];
+    const rightRail = [];
     for (let i = 0; i < samples.length; i++) {
-      const { center, right: side } = frameAt(samples, i);
-      left.push(center.subtract(side.scale(this.courseWidth * 0.5)));
-      right.push(center.add(side.scale(this.courseWidth * 0.5)));
-      laneA.push(center.add(side.scale(-3.1)).add(new Vector3(0, 0.18, 0)));
-      laneB.push(center.add(side.scale(3.1)).add(new Vector3(0, 0.18, 0)));
+      const { center, right: side, up } = frameAt(samples, i);
+      const leftEdge = center.subtract(side.scale(halfWidth));
+      const rightEdge = center.add(side.scale(halfWidth));
+      left.push(leftEdge);
+      right.push(rightEdge);
+      leftShoulder.push(center.subtract(side.scale(halfWidth + shoulderWidth)));
+      rightShoulder.push(center.add(side.scale(halfWidth + shoulderWidth)));
+      laneA.push(center.add(side.scale(-BABYLON_RENDERING_PROFILE.highway.laneOffset)).add(up.scale(0.14)));
+      laneB.push(center.add(side.scale(BABYLON_RENDERING_PROFILE.highway.laneOffset)).add(up.scale(0.14)));
+      centerLine.push(center.add(up.scale(0.12)));
+      leftRail.push(leftEdge.add(up.scale(1.35)));
+      rightRail.push(rightEdge.add(up.scale(1.35)));
     }
 
-    const road = MeshBuilder.CreateRibbon('map-' + this.mapDef.id + '-raceway-surface', {
+    const road = MeshBuilder.CreateRibbon('map-' + this.mapDef.id + '-wide-reflective-raceway', {
       pathArray: [left, right], sideOrientation: Mesh.DOUBLESIDE,
     }, this.scene);
-    road.material = pbr(this.scene, 'map-' + this.mapDef.id + '-raceway-titanium', '#24374c', 0.86, 0.31);
+    const roadMaterial = pbr(
+      this.scene,
+      'map-' + this.mapDef.id + '-silver-blue-road-alloy',
+      '#9aafc4',
+      BABYLON_RENDERING_PROFILE.highway.reflectiveMetallic,
+      BABYLON_RENDERING_PROFILE.highway.reflectiveRoughness
+    );
+    roadMaterial.environmentIntensity = 1.42;
+    roadMaterial.albedoColor = new Color3(0.48, 0.59, 0.72);
+    roadMaterial.clearCoat.isEnabled = true;
+    roadMaterial.clearCoat.intensity = 0.74;
+    roadMaterial.clearCoat.roughness = 0.19;
+    road.material = roadMaterial;
     road.parent = this.courseRoot;
+    road.receiveShadows = true;
     road.isPickable = false;
+    this.highwayRoad = road;
 
-    const railMaterial = pbr(this.scene, 'map-' + this.mapDef.id + '-ion-edge-rails', this.mapDef.palette.ringColor, 0.64, 0.22, this.mapDef.palette.ringColor);
-    for (const [index, path] of [left, right].entries()) {
-      const raised = path.map((point) => point.add(new Vector3(0, 0.78, 0)));
-      const rail = MeshBuilder.CreateTube('map-' + this.mapDef.id + '-edge-rail-' + index, {
-        path: raised, radius: 0.23, tessellation: 10,
+    const shoulderMaterial = pbr(this.scene, 'map-' + this.mapDef.id + '-machined-highway-shoulders', '#596f86', 0.84, 0.28);
+    shoulderMaterial.environmentIntensity = 1.22;
+    shoulderMaterial.clearCoat.isEnabled = true;
+    shoulderMaterial.clearCoat.intensity = 0.5;
+    for (const [label, edge, outer] of [
+      ['left', left, leftShoulder],
+      ['right', right, rightShoulder],
+    ]) {
+      const shoulder = MeshBuilder.CreateRibbon('map-' + this.mapDef.id + '-highway-shoulder-' + label, {
+        pathArray: [edge, outer], sideOrientation: Mesh.DOUBLESIDE,
+      }, this.scene);
+      shoulder.material = shoulderMaterial;
+      shoulder.parent = this.courseRoot;
+      shoulder.receiveShadows = true;
+      shoulder.isPickable = false;
+    }
+
+    const underDeckMaterial = pbr(this.scene, 'map-' + this.mapDef.id + '-highway-underdeck', '#283a50', 0.88, 0.34);
+    for (const [index, path] of [leftShoulder, rightShoulder].entries()) {
+      const lower = path.map((point) => point.add(new Vector3(0, -0.72, 0)));
+      const fascia = MeshBuilder.CreateTube('map-' + this.mapDef.id + '-highway-underdeck-fascia-' + index, {
+        path: lower, radius: 0.72, tessellation: 12,
+      }, this.scene);
+      fascia.material = underDeckMaterial;
+      fascia.parent = this.courseRoot;
+      fascia.isPickable = false;
+
+      const supportPath = path.map((point) => point.add(new Vector3(0, -1.75, 0)));
+      const support = MeshBuilder.CreateTube('map-' + this.mapDef.id + '-highway-support-beam-' + index, {
+        path: supportPath, radius: 0.34, tessellation: 10,
+      }, this.scene);
+      support.material = shoulderMaterial;
+      support.parent = this.courseRoot;
+      support.isPickable = false;
+    }
+
+    const railMaterial = pbr(
+      this.scene, 'map-' + this.mapDef.id + '-cyan-highway-guardrails',
+      this.mapDef.palette.ringColor, 0.62, 0.18, this.mapDef.palette.ringColor
+    );
+    railMaterial.environmentIntensity = 0.95;
+    for (const [index, path] of [leftRail, rightRail].entries()) {
+      const rail = MeshBuilder.CreateTube('map-' + this.mapDef.id + '-raised-guardrail-' + index, {
+        path, radius: BABYLON_RENDERING_PROFILE.highway.guardrailRadius, tessellation: 12,
       }, this.scene);
       rail.material = railMaterial;
       rail.parent = this.courseRoot;
       rail.isPickable = false;
     }
 
-    const laneMaterial = pbr(this.scene, 'map-' + this.mapDef.id + '-lane-light', this.mapDef.palette.ringAccent, 0.4, 0.25, this.mapDef.palette.ringAccent);
+    const emissive = (name, color, metallic = 0.2) => {
+      const material = pbr(this.scene, name, color, metallic, 0.18, color);
+      material.environmentIntensity = 0.92;
+      return material;
+    };
+    const cyanLane = emissive('map-' + this.mapDef.id + '-cyan-lane-neon', this.mapDef.palette.ringColor, 0.38);
+    const amberLane = emissive('map-' + this.mapDef.id + '-amber-lane-neon', this.mapDef.palette.ringAccent, 0.32);
+    const centerLane = emissive('map-' + this.mapDef.id + '-blue-center-lane-neon', '#78baff', 0.25);
+
     for (const [index, path] of [laneA, laneB].entries()) {
-      const stripe = MeshBuilder.CreateTube('map-' + this.mapDef.id + '-lane-' + index, {
-        path, radius: 0.055, tessellation: 6,
+      const stripe = MeshBuilder.CreateTube('map-' + this.mapDef.id + '-continuous-cyan-lane-' + index, {
+        path, radius: 0.105, tessellation: 8,
       }, this.scene);
-      stripe.material = laneMaterial;
+      stripe.material = cyanLane;
       stripe.parent = this.courseRoot;
       stripe.isPickable = false;
     }
-
-    const gateColors = [this.mapDef.palette.ringColor, this.mapDef.palette.ringAccent, 0x7dd3fc];
-    const gateMaterials = gateColors.map((color, i) => pbr(
-      this.scene, 'map-' + this.mapDef.id + '-gate-material-' + i, color, 0.26, 0.19, color
-    ));
-    const gateCount = Math.max(10, Math.min(24, this.mapDef.ringCount));
-    for (let i = 0; i < gateCount; i++) {
-      const fraction = 0.06 + (i / (gateCount - 1)) * 0.88;
-      const index = Math.floor(fraction * (samples.length - 1));
-      const { center, tangent, up } = frameAt(samples, index);
-      const gate = MeshBuilder.CreateTorus('map-' + this.mapDef.id + '-flight-gate-' + (i + 1), {
-        diameter: this.courseWidth * 0.82, thickness: 0.48, tessellation: 64,
+    const amberPaths = [leftShoulder, rightShoulder].map((edge, sideIndex) =>
+      edge.map((point, index) => {
+        const { right: side, up } = frameAt(samples, index);
+        return point.add(side.scale(sideIndex === 0 ? shoulderWidth * 0.57 : -shoulderWidth * 0.57)).add(up.scale(0.18));
+      })
+    );
+    for (const [index, path] of amberPaths.entries()) {
+      const stripe = MeshBuilder.CreateTube('map-' + this.mapDef.id + '-amber-shoulder-stripe-' + index, {
+        path, radius: 0.13, tessellation: 8,
       }, this.scene);
-      gate.position.copyFrom(center.add(up.scale(1.2)));
-      gate.rotation.y = Math.atan2(tangent.x, tangent.z);
-      gate.rotation.x = -Math.atan2(tangent.y, 1);
-      gate.material = gateMaterials[i % gateMaterials.length];
-      gate.parent = this.courseRoot;
-      gate.isPickable = false;
+      stripe.material = amberLane;
+      stripe.parent = this.courseRoot;
+      stripe.isPickable = false;
+    }
+    const centerStripe = MeshBuilder.CreateTube('map-' + this.mapDef.id + '-center-blue-race-stripe', {
+      path: centerLine, radius: 0.055, tessellation: 7,
+    }, this.scene);
+    centerStripe.material = centerLane;
+    centerStripe.parent = this.courseRoot;
+    centerStripe.isPickable = false;
+
+    // Real lane deck segmentation: shallow transverse steel joints create a readable highway scale.
+    for (let i = 8; i < samples.length - 8; i += 15) {
+      const { center, tangent, right: side, up } = frameAt(samples, i);
+      const seam = MeshBuilder.CreateBox('map-' + this.mapDef.id + '-deck-expansion-joint-' + i, {
+        width: width + shoulderWidth * 1.75, height: 0.08, depth: 0.16,
+      }, this.scene);
+      seam.position.copyFrom(center.add(up.scale(0.08)));
+      seam.rotation.y = Math.atan2(tangent.x, tangent.z);
+      seam.material = underDeckMaterial;
+      seam.parent = this.courseRoot;
+      seam.isPickable = false;
+
+      const jointGlow = MeshBuilder.CreateBox('map-' + this.mapDef.id + '-deck-joint-ion-marker-' + i, {
+        width: 0.24, height: 0.11, depth: 0.24,
+      }, this.scene);
+      jointGlow.position.copyFrom(center.add(side.scale(-width * 0.43)).add(up.scale(0.14)));
+      jointGlow.rotation.y = seam.rotation.y;
+      jointGlow.material = amberLane;
+      jointGlow.parent = this.courseRoot;
+      jointGlow.isPickable = false;
     }
 
-    const navMaterial = pbr(this.scene, 'map-' + this.mapDef.id + '-navigation-beacons', this.mapDef.palette.ringAccent, 0.25, 0.2, this.mapDef.palette.ringAccent);
-    for (let i = 0; i < 16; i++) {
-      const fraction = (i + 1) / 17;
+    // Chunky guardrail supports and upright reflectors make the road feel like a structure, not painted lines.
+    const postMaterial = pbr(this.scene, 'map-' + this.mapDef.id + '-highway-guardrail-posts', '#9dafc2', 0.86, 0.24);
+    postMaterial.environmentIntensity = 1.24;
+    for (let i = 3; i < samples.length - 3; i += 12) {
+      const { center, tangent, right: side, up } = frameAt(samples, i);
+      for (const sign of [-1, 1]) {
+        const position = center.add(side.scale(sign * (halfWidth + shoulderWidth * 0.78)));
+        const post = MeshBuilder.CreateBox('map-' + this.mapDef.id + '-guardrail-upright-' + i + '-' + sign, {
+          width: 0.85, height: 2.5, depth: 0.85,
+        }, this.scene);
+        post.position.copyFrom(position.add(up.scale(0.9)));
+        post.rotation.y = Math.atan2(tangent.x, tangent.z);
+        post.material = postMaterial;
+        post.parent = this.courseRoot;
+        post.isPickable = false;
+
+        const reflector = MeshBuilder.CreateBox('map-' + this.mapDef.id + '-guardrail-reflector-' + i + '-' + sign, {
+          width: 0.46, height: 0.82, depth: 0.2,
+        }, this.scene);
+        reflector.position.copyFrom(post.position.add(up.scale(0.18)));
+        reflector.material = amberLane;
+        reflector.parent = this.courseRoot;
+        reflector.isPickable = false;
+      }
+    }
+
+    // Open side-mounted chevron boards steer the player at speed; there are no enclosing gate rings.
+    const signBody = pbr(this.scene, 'map-' + this.mapDef.id + '-chevron-sign-backing', '#20344e', 0.82, 0.3);
+    const signLight = emissive('map-' + this.mapDef.id + '-chevron-directional-light', this.mapDef.palette.ringAccent, 0.28);
+    for (let i = 9; i < samples.length - 10; i += 19) {
+      const { center, tangent, right: side, up } = frameAt(samples, i);
+      const turn = tangent.x >= 0 ? 1 : -1;
+      for (const sign of [-1, 1]) {
+        const boardRoot = new TransformNode('map-' + this.mapDef.id + '-open-route-chevron-' + i + '-' + sign, this.scene);
+        boardRoot.position.copyFrom(center.add(side.scale(sign * (halfWidth + shoulderWidth * 0.7))).add(up.scale(3.5)));
+        boardRoot.rotation.y = Math.atan2(tangent.x, tangent.z);
+        boardRoot.parent = this.courseRoot;
+        const board = MeshBuilder.CreateBox('map-' + this.mapDef.id + '-chevron-board-' + i + '-' + sign, {
+          width: 4.8, height: 3.2, depth: 0.4,
+        }, this.scene);
+        board.material = signBody;
+        board.parent = boardRoot;
+        for (const arm of [-1, 1]) {
+          const glyph = MeshBuilder.CreateBox('map-' + this.mapDef.id + '-chevron-glyph-' + i + '-' + sign + '-' + arm, {
+            width: 0.34, height: 1.75, depth: 0.22,
+          }, this.scene);
+          glyph.position.set(turn * 0.65 + arm * 0.48, arm * 0.55, -0.27);
+          glyph.rotation.z = arm * 0.76;
+          glyph.material = signLight;
+          glyph.parent = boardRoot;
+        }
+      }
+    }
+
+    const navMaterial = emissive('map-' + this.mapDef.id + '-highway-navigation-beacons', this.mapDef.palette.ringColor, 0.22);
+    for (let i = 0; i < 18; i++) {
+      const fraction = (i + 1) / 19;
       const index = Math.floor(fraction * (samples.length - 1));
-      const { center, right: side } = frameAt(samples, index);
-      const beacon = MeshBuilder.CreateCylinder('map-' + this.mapDef.id + '-navigation-' + i, {
-        height: 2.4, diameterTop: 0.16, diameterBottom: 0.48, tessellation: 16,
-      }, this.scene);
-      beacon.position.copyFrom(center.add(side.scale(-this.courseWidth * 0.58)));
-      beacon.position.y += 1.1;
-      beacon.material = navMaterial;
-      beacon.parent = this.courseRoot;
-      beacon.isPickable = false;
+      const { center, right: side, up } = frameAt(samples, index);
+      for (const sign of [-1, 1]) {
+        const beacon = MeshBuilder.CreateBox('map-' + this.mapDef.id + '-navigation-marker-' + i + '-' + sign, {
+          width: 0.4, height: 1.4, depth: 0.7,
+        }, this.scene);
+        beacon.position.copyFrom(center.add(side.scale(sign * (halfWidth + shoulderWidth * 0.9))).add(up.scale(2.4)));
+        beacon.material = navMaterial;
+        beacon.parent = this.courseRoot;
+        beacon.isPickable = false;
+      }
+    }
+  }
+
+  buildTrackCollisions(samples) {
+    if (!this.rapier || !this.world) return;
+    const width = BABYLON_RENDERING_PROFILE.highway.width;
+    const stride = 4;
+    const shoulderWidth = BABYLON_RENDERING_PROFILE.highway.shoulderWidth;
+    for (let i = 0; i < samples.length - stride; i += stride) {
+      const start = samples[i];
+      const end = samples[Math.min(samples.length - 1, i + stride)];
+      const mid = start.add(end).scale(0.5);
+      const delta = end.subtract(start);
+      const segmentLength = Math.max(2, delta.length());
+      const yaw = Math.atan2(delta.x, delta.z);
+      const body = this.world.createRigidBody(
+        this.rapier.RigidBodyDesc.fixed()
+          .setTranslation(mid.x, mid.y - 0.64, mid.z)
+          .setRotation({ x: 0, y: Math.sin(yaw * 0.5), z: 0, w: Math.cos(yaw * 0.5) })
+      );
+      this.world.createCollider(
+        this.rapier.ColliderDesc.cuboid(width * 0.5 + shoulderWidth, 0.52, segmentLength * 0.56)
+          .setFriction(0.38)
+          .setRestitution(0.035),
+        body
+      );
+      for (const sign of [-1, 1]) {
+        const railCenter = mid.add(new Vector3(
+          Math.sin(yaw) * sign * (width * 0.5 + shoulderWidth * 0.42),
+          1.35,
+          Math.cos(yaw) * sign * (width * 0.5 + shoulderWidth * 0.42)
+        ));
+        const railBody = this.world.createRigidBody(
+          this.rapier.RigidBodyDesc.fixed()
+            .setTranslation(railCenter.x, railCenter.y, railCenter.z)
+            .setRotation({ x: 0, y: Math.sin(yaw * 0.5), z: 0, w: Math.cos(yaw * 0.5) })
+        );
+        this.world.createCollider(
+          this.rapier.ColliderDesc.cuboid(0.62, 1.25, segmentLength * 0.56)
+            .setFriction(0.48)
+            .setRestitution(0.12),
+          railBody
+        );
+      }
     }
   }
 
