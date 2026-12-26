@@ -129,3 +129,26 @@ Changes have been committed directly to `main`; no new branch or pull request wa
 - Replace the 29 procedural map covers with bespoke high-resolution raster renders.
 - Further redesign coin and missile pickup meshes, rocket launch/hit reactions, and obstacle geometry where blocky artifacts remain.
 - Complete CrazyGames SDK, performance, mobile, and submission-readiness audit.
+
+## Visual balance and full-rebuild acceptance rules (owner clarification, 2026-12-26)
+
+### Lighting and composition — mandatory
+
+- The scene must remain bright, colorful, and readable. Space atmosphere is not a license to crush exposure, black out aircraft materials, or make the whole course uniformly dark.
+- Planet and environment illumination set the visual brightness reference. Aircraft hulls, wings, engine nacelles, and cockpit must remain clearly readable against the environment, with visible material separation and controlled specular highlights.
+- Use a deliberate key / fill / rim arrangement. Preserve shadow detail in dark materials; use ambient/environment fill so the unlit side of the aircraft never collapses to featureless black.
+- Keep bloom restrained. Brightness must come from balanced lighting, albedo, reflections, and composition—not from excessive emissive glow or a global dark grade.
+- Every map needs a clear visual hierarchy: readable flight corridor first, aircraft second, signature landmark third, decorative particles last. Keep strong foreground/midground/background separation and deliberate negative space.
+- Each map must have its own lighting direction, palette, atmospheric depth, and focal composition while preserving the same overall readability standard.
+
+### Rebuild the course, do not reskin it
+
+- Do not reuse the old Three.js obstacle set or its collision archetypes as the design foundation. Recoloring, resizing, rotating, or wrapping old arches, generic square gates, tunnels, ridges, doors, or wall-runs in new materials does not count as a new map.
+- Remove legacy obstacle geometry and create new map-specific set pieces with distinct silhouettes, construction logic, animation, route choices, and collision envelopes.
+- A map is accepted as rebuilt only when its route rhythm, obstacle sequence, optional branches, landmark composition, and gameplay geometry are independently designed—not merely when its sky, planet, or map-card image changes.
+- Use the committed high-resolution map concept images as art-direction references where they exist. They guide palette, scale, landmarks, and lighting; they are not substitutes for actual 3D geometry or playable collision design.
+- Validate the finished scene in the gameplay camera at race speed. A beautiful static concept is not sufficient if the route, aircraft, hazards, or pickup markers become hard to read in motion.
+
+### Acceptance gate
+
+A map cannot be marked complete until it passes all of these checks: (1) no legacy obstacle archetypes remain in its active route, (2) its dominant challenge combination is unique across all 30 maps, (3) the main route is physically passable with all 10 aircraft, (4) optional reward routes are genuinely optional, (5) rocket markers are visible and directionally clear, and (6) the aircraft and planet remain readable under the map's final lighting.
