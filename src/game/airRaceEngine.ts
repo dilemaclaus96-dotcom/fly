@@ -2724,12 +2724,10 @@ export class AirRaceEngine {
     this.placeAircraftOnSpline(this.playerT, this.offsetX, this.offsetY);
     this.animateAircraftParts(this.playerRig, dt, this.speedKmh / 450, this.boosting, this.bankRoll);
 
-    // Keep sky dome & ambient weather centered around player
+    // Keep only the infinitely distant sky dome centered around the player.
+    // The production ambient particle layer now contains fixed world-space stars and must not follow the aircraft.
     if (this.playerRig) {
       this.world.skyMesh.position.copy(this.playerRig.root.position);
-      if (this.world.ambientParticles) {
-        this.world.ambientParticles.position.copy(this.playerRig.root.position);
-      }
       this.playerRig.root.updateMatrixWorld(true);
       this.playerRig.wingtipLeft.getWorldPosition(_v3);
       this.playerRig.wingtipRight.getWorldPosition(_v4);
