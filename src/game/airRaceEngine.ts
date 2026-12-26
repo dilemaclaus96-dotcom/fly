@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -360,6 +359,7 @@ export class AirRaceEngine {
   private renderer: THREE.WebGLRenderer;
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
+  private spaceEnvironmentTexture: THREE.Texture | null = null;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private audio: AirAudioEngine;
@@ -579,14 +579,8 @@ export class AirRaceEngine {
       this.composer.addPass(new OutputPass());
     }
 
-    // Mandatory studio environment reflection via RoomEnvironment (graceful on low-memory contexts)
-    try {
-      const pmrem = new THREE.PMREMGenerator(this.renderer);
-      this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-      pmrem.dispose();
-    } catch {
-      // Non-fatal on constrained WebGL environments
-    }
+    // The current map's equirectangular space panorama is assigned as the PBR reflection environment during rebuildWorld().
+    this.scene.environment = null;
 
     // 3-point sunlight + atmospheric hemisphere + silhouette rim light
     this.sunLight = new THREE.DirectionalLight(0xffd59e, 2.75);
@@ -1138,6 +1132,9 @@ export class AirRaceEngine {
   }
 
   private rebuildWorld(map: MapDef): void {
+    this.spaceEnvironmentTexture?.dispose();
+    this.spaceEnvironmentTexture = null;
+    this.scene.environment = null;
     this.clearGroup(this.worldGroup);
     this.clearGroup(this.cloudGroup);
     const p = map.palette;
@@ -1169,6 +1166,17 @@ export class AirRaceEngine {
     this.rimLight.intensity = 1.65;
     this.rimLight.position.set(-210, 135, -280);
     this.world = buildRaceWorld(map, this.worldTextures, this.worldGroup, this.cloudGroup, this.lang);
+    const skyMaterial = this.world.skyMesh.material;
+    const skyTexture = Array.isArray(skyMaterial) ? null : skyMaterial.map;
+    if (skyTexture) {
+      // Clone the exact current map sky for reflections; the visible sky sphere keeps its UV-mapped original.
+      const environmentTexture = skyTexture.clone();
+      environmentTexture.mapping = THREE.EquirectangularReflectionMapping;
+      environmentTexture.colorSpace = THREE.SRGBColorSpace;
+      environmentTexture.needsUpdate = true;
+      this.spaceEnvironmentTexture = environmentTexture;
+      this.scene.environment = environmentTexture;
+    }
   }
 
   private createTrailRibbon(colorHex: number): TrailRibbon {
@@ -4060,6 +4068,8 @@ export class AirRaceEngine {
     this.worldTextures.bumpTex.dispose();
     this.aircraftTextures.metalPanels?.dispose();
     this.aircraftTextures.stealthCarbon?.dispose();
+    this.spaceEnvironmentTexture?.dispose();
+    this.spaceEnvironmentTexture = null;
     this.composer?.dispose();
     this.composer = null;
     this.bloomPass = null;
