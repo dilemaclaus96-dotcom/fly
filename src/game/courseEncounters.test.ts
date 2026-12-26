@@ -7,6 +7,18 @@ import {
   getMapEncounterMix,
 } from './courseEncounters';
 
+test('Aurora Drift uses the unique crystal shear weave route with a clear center corridor', () => {
+  const aurora = MAPS.find((map) => map.id === 'aurora_drift');
+  assert.ok(aurora, 'Aurora Drift must exist in the 30-map catalog');
+  const mix = getMapEncounterMix(aurora);
+  assert.equal(mix.counts.aurora_shear_weave, 8);
+  const specs = buildMapEncounterSpecs(aurora, 15, 1 + aurora.difficultyTier * 0.04);
+  const weave = specs.filter((spec) => spec.kind === 'aurora_shear_weave');
+  assert.equal(weave.length, 8);
+  assert.ok(weave.every((spec) => spec.gapRadius >= 8 && spec.pillarTopY === 36));
+  assert.ok(weave.some((spec) => spec.motionType === 'oscillate_x'), 'Some aurora fins should shift across the route');
+});
+
 test('all 30 maps keep distinct encounter compositions', () => {
   assert.equal(MAPS.length, 30);
   const signatures = new Set<string>();
