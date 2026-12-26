@@ -254,17 +254,31 @@ export function buildMapIdentity(scene, mapDef, samples) {
       ring(scene, root, 'obsidian-rift-stabilizer-' + f, a.position.add(new Vector3(0, 19, 0)), 17, 0.8, warm, [0.3, 0, 0.8]);
     }
   } else if (index === 12) {
-    // Storm Crown: floating lightning pylons and huge gas-giant cyclone bands.
-    for (const [f, side] of [[0.16, -1], [0.39, 1], [0.64, -1], [0.84, 1]]) {
-      const a = anchor(samples, f, side, 29, 5);
-      const pylon = cylinder(scene, root, 'storm-crown-lightning-spire-' + f, a.position.add(new Vector3(0, 16, 0)), 31, 3.1, alloy, 12, null, 0.35);
-      const coil = ring(scene, root, 'storm-crown-induction-coil-' + f, pylon.position, 12, 0.65, glow, [Math.PI / 2, 0, 0]);
-      makeAnimated(root, coil, 'y', 0.38, 0);
-      tube(scene, root, 'storm-crown-lightning-arc-' + f, [
-        pylon.position.add(new Vector3(0, 14, 0)),
-        pylon.position.add(new Vector3(side * 5, 6, 3)),
-        pylon.position.add(new Vector3(side * 1, 1, 9)),
-      ], 0.25, warm);
+    // Iron Fortress: an armored citadel above a gas giant, with separated shield
+    // platforms and exposed storm coils. The central race corridor stays open.
+    for (const [f, side] of [[0.15, -1], [0.36, 1], [0.58, -1], [0.81, 1]]) {
+      const a = anchor(samples, f, side, 31, 1);
+      const bastion = box(scene, root, 'iron-fortress-bastion-' + f,
+        a.position.add(new Vector3(0, 10, 0)), [28, 19, 16], dark, [0.04, f * 1.1, side * 0.06]);
+      for (let k = 0; k < 3; k++) {
+        const shield = box(scene, root, 'iron-fortress-shield-plate-' + f + '-' + k,
+          bastion.position.add(new Vector3(side * (k - 1) * 7, 12 + k * 2, 0)),
+          [5.4, 17 + k, 10], alloy, [0, side * 0.08, side * 0.04]);
+        box(scene, root, 'iron-fortress-plasma-edge-' + f + '-' + k,
+          shield.position.add(new Vector3(side * 2.85, 0, 0)), [0.36, 16 + k, 10.2], warm);
+      }
+      const mast = cylinder(scene, root, 'iron-fortress-lightning-mast-' + f,
+        a.position.add(new Vector3(0, 34, 0)), 42, 2.8, alloy, 10, null, 0.25);
+      for (let coilIndex = 0; coilIndex < 3; coilIndex++) {
+        const coil = ring(scene, root, 'iron-fortress-induction-coil-' + f + '-' + coilIndex,
+          mast.position.add(new Vector3(0, -13 + coilIndex * 12, 0)), 9 + coilIndex * 2, 0.55, glow, [Math.PI / 2, 0, 0]);
+        makeAnimated(root, coil, 'y', (coilIndex % 2 ? -1 : 1) * 0.32, 0);
+      }
+      tube(scene, root, 'iron-fortress-lightning-bolt-' + f, [
+        mast.position.add(new Vector3(0, 20, 0)),
+        mast.position.add(new Vector3(side * 7, 12, 1)),
+        mast.position.add(new Vector3(side * 2, 4, 6)),
+      ], 0.32, warm);
     }
   } else if (index === 13) {
     // Titanium Citadel: fortress bastions, angled shields, armored bulkheads and gun towers.
@@ -295,17 +309,32 @@ export function buildMapIdentity(scene, mapDef, samples) {
       ], 0.3, glow);
     }
   } else if (index === 15) {
-    // Gravity Well: curved gravitational rails and suspended lift platforms.
-    const a = center(0.52, 12);
-    const outer = ring(scene, root, 'gravity-well-outer-lens-ring', a.position, 79, 1.55, dark, [0.5, 0.2, 0.3]);
-    const inner = ring(scene, root, 'gravity-well-ion-capture-ring', a.position, 47, 0.85, glow, [-0.42, 0.1, -0.3]);
-    makeAnimated(root, outer, 'z', 0.008, 0.3);
-    makeAnimated(root, inner, 'y', -0.025, 0.1);
-    for (let i = 0; i < 10; i++) {
-      const f = 0.12 + i * 0.075;
-      const a2 = anchor(samples, f, i % 2 ? 1 : -1, 18, 7 + (i % 3) * 6);
-      const platform = box(scene, root, 'gravity-lift-platform-' + i, a2.position, [8, 0.7, 11], alloy, [0.2, 0, i % 2 ? 0.12 : -0.12]);
-      makeAnimated(root, platform, 'y', 0.035 + i * 0.002, platform.rotation.y);
+    // Crimson Pagoda: layered vermilion sanctuaries on separate floating terraces.
+    // Roof planes step upward independently; no connected roofline crosses the course.
+    for (const [f, side] of [[0.14, -1], [0.35, 1], [0.57, -1], [0.79, 1]]) {
+      const a = anchor(samples, f, side, 29, 1);
+      const platform = box(scene, root, 'crimson-pagoda-foundation-' + f, a.position, [24, 1.8, 21], dark);
+      for (let tier = 0; tier < 3; tier++) {
+        const roof = box(scene, root, 'crimson-pagoda-tier-roof-' + f + '-' + tier,
+          platform.position.add(new Vector3(0, 3.2 + tier * 3.4, 0)),
+          [20 - tier * 4.3, 1.0, 17 - tier * 3.6], tier === 1 ? warm : alloy,
+          [0, 0, side * (0.035 + tier * 0.018)]);
+        makeAnimated(root, roof, 'y', side * (0.003 + tier * 0.001), roof.position.y);
+        for (const xSide of [-1, 1]) {
+          cylinder(scene, root, 'crimson-pagoda-lantern-pillar-' + f + '-' + tier + '-' + xSide,
+            roof.position.add(new Vector3(xSide * (6 - tier), 1.6, 0)), 3.2, 0.9, alloy, 8);
+        }
+      }
+      for (let lanternIndex = 0; lanternIndex < 5; lanternIndex++) {
+        const lanternPosition = platform.position.add(new Vector3((lanternIndex - 2) * 4.2, 9, side * 8));
+        const lantern = sphere(scene, root, 'crimson-pagoda-floating-lantern-' + f + '-' + lanternIndex,
+          lanternPosition, [1.25, 1.9, 1.25], warm);
+        makeAnimated(root, lantern, 'y', 0.15 + lanternIndex * 0.025, 0);
+      }
+      for (const xSide of [-1, 1]) {
+        box(scene, root, 'crimson-pagoda-flying-eave-blade-' + f + '-' + xSide,
+          platform.position.add(new Vector3(xSide * 17, 7, 0)), [5.5, 1.4, 14], glow, [0, 0, xSide * 0.12]);
+      }
     }
   } else if (index === 16) {
     // Vesper Ring Works: race inside a colossal rotating habitat ring with spokes and service bays.
@@ -386,20 +415,25 @@ export function buildMapIdentity(scene, mapDef, samples) {
       ], 0.55, glow);
     }
   } else if (index === 21) {
-    // Quantum Reef: alien mineral coral gardens, branching crystal antlers and speed channels.
-    for (const [f, side] of [[0.13, -1], [0.34, 1], [0.57, -1], [0.79, 1]]) {
-      const a = anchor(samples, f, side, 25, 0);
-      for (let k = 0; k < 5; k++) {
-        const trunk = cylinder(scene, root, 'quantum-reef-coral-column-' + f + '-' + k,
-          a.position.add(new Vector3(side * (k - 2) * 3.7, 8, k * 3)), 16 + k * 2, 3.5, k % 2 ? glow : rock, 7, [0, 0, (k - 2) * 0.08], 0.6);
-        for (let branch = 0; branch < 3; branch++) {
-          tube(scene, root, 'quantum-reef-branch-' + f + '-' + k + '-' + branch, [
-            trunk.position.add(new Vector3(0, 4, 0)),
-            trunk.position.add(new Vector3(side * (branch - 1) * 4, 8 + branch * 1.5, 2)),
-            trunk.position.add(new Vector3(side * (branch - 1) * 6, 13 + branch * 2, 5)),
-          ], 0.45, warm);
-        }
+    // Obsidian Canyon: black-glass walls, fractured mineral reefs and violet fault seams.
+    for (const [f, side] of [[0.12, -1], [0.31, 1], [0.51, -1], [0.71, 1], [0.88, -1]]) {
+      const a = anchor(samples, f, side, 27, 0);
+      const cliff = box(scene, root, 'obsidian-canyon-black-glass-cliff-' + f,
+        a.position.add(new Vector3(0, 13, 0)), [14, 32, 22], blackGlass, [0.08, f * 2.2, side * 0.11]);
+      for (let k = 0; k < 4; k++) {
+        const shard = cylinder(scene, root, 'obsidian-canyon-mineral-blade-' + f + '-' + k,
+          cliff.position.add(new Vector3(side * (k - 1.5) * 4.2, 16 + k * 1.5, k * 2.2)),
+          26 + k * 4, 4.2, k % 2 ? glow : rock, 6, [0.06, 0, side * (k - 1.5) * 0.12], 0.16);
+        makeAnimated(root, shard, 'y', 0.009 + k * 0.002, shard.rotation.y);
       }
+      tube(scene, root, 'obsidian-canyon-violet-fault-seam-' + f, [
+        cliff.position.add(new Vector3(0, -13, 11)),
+        cliff.position.add(new Vector3(side * 2.5, 0, 3)),
+        cliff.position.add(new Vector3(-side * 1.6, 15, -8)),
+      ], 0.42, warm);
+      const floatingShard = sphere(scene, root, 'obsidian-canyon-floating-glass-boulder-' + f,
+        a.position.add(new Vector3(side * 4, 28, 7)), [5.5, 4.2, 6.4], blackGlass);
+      makeAnimated(root, floatingShard, 'y', 0.025, 0);
     }
   } else if (index === 22) {
     // Chronos Array: enormous rotating clockwork gears with radial teeth and synchronized rings.

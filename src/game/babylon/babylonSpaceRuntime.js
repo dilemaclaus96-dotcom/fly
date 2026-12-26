@@ -19,6 +19,8 @@ import { MAPS, PLANES } from '../airCatalog';
 import { calculateFlightForces } from './babylonFlightModel';
 import { buildMapIdentity, animateMapIdentity } from './babylonMapIdentity';
 import { AirAudioEngine } from '../airAudio';
+import { BABYLON_AIRFRAME_PROFILES, BABYLON_AIRCRAFT_VISUAL_PROFILE } from './babylonAirframeProfiles';
+import { BABYLON_MAP_HAZARD_LAYOUTS } from './babylonMapHazardProfiles';
 
 const FIXED_STEP = 1 / 60;
 const MAP_SCALE = 20;
@@ -26,58 +28,7 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
 const hexColor = (value) => Color3.FromHexString('#' + (value >>> 0).toString(16).padStart(6, '0'));
 
-const AIRFRAME = {
-  orbital_needle: {
-    span: 3.45, length: 9.2, thickness: 0.74, mass: 13,
-    engines: [0], wing: [[0.08, 2.2], [0.42, 0.95], [3.15, -1.3], [2.35, -2.2], [0.3, -1.55]],
-    canard: false, tail: 'single', bodyWidth: 0.72,
-  },
-  ion_twin_boom: {
-    span: 5.2, length: 8.3, thickness: 0.92, mass: 18,
-    engines: [-1.12, 1.12], wing: [[0.4, 1.8], [0.9, 0.85], [4.9, -1.0], [4.55, -2.25], [0.45, -1.55]],
-    canard: false, tail: 'twin-boom', bodyWidth: 0.92,
-  },
-  swept_twin: {
-    span: 4.65, length: 8.0, thickness: 0.78, mass: 15,
-    engines: [-0.82, 0.82], wing: [[0.22, 1.95], [0.8, 1.0], [4.45, -1.2], [3.85, -2.05], [0.35, -1.48]],
-    canard: false, tail: 'twin', bodyWidth: 0.78,
-  },
-  delta_canard: {
-    span: 4.8, length: 8.2, thickness: 0.86, mass: 16,
-    engines: [-0.86, 0.86], wing: [[0.38, 1.95], [4.6, -1.1], [4.05, -2.2], [0.25, -1.5]],
-    canard: true, tail: 'twin', bodyWidth: 0.82,
-  },
-  forward_swept: {
-    span: 5.1, length: 8.4, thickness: 0.76, mass: 15,
-    engines: [-0.9, 0.9], wing: [[0.35, 1.85], [4.85, 1.1], [4.05, -0.75], [0.3, -1.55]],
-    canard: false, tail: 'canted', bodyWidth: 0.8,
-  },
-  quad_heavy: {
-    span: 6.2, length: 9.1, thickness: 1.1, mass: 25,
-    engines: [-1.55, -0.52, 0.52, 1.55], wing: [[0.55, 1.9], [1.35, 0.8], [5.9, -0.7], [5.7, -2.7], [0.55, -2.0]],
-    canard: false, tail: 'twin', bodyWidth: 1.25,
-  },
-  stealth_diamond: {
-    span: 5.6, length: 8.6, thickness: 0.72, mass: 16,
-    engines: [-0.95, 0.95], wing: [[0.4, 2.15], [2.8, 0.65], [5.5, -1.6], [3.0, -2.55], [0.4, -1.65]],
-    canard: false, tail: 'v', bodyWidth: 0.92,
-  },
-  supersonic_needle: {
-    span: 3.3, length: 10.2, thickness: 0.62, mass: 14,
-    engines: [0], wing: [[0.12, 2.1], [0.45, 0.8], [2.75, -1.3], [2.45, -2.1], [0.25, -1.5]],
-    canard: true, tail: 'single', bodyWidth: 0.6,
-  },
-  twin_boom: {
-    span: 6.0, length: 8.7, thickness: 1.05, mass: 22,
-    engines: [-1.55, 1.55], wing: [[0.55, 1.8], [1.2, 0.9], [5.75, -0.4], [5.5, -2.4], [0.45, -1.95]],
-    canard: false, tail: 'twin-boom', bodyWidth: 1.1,
-  },
-  hyper_stealth: {
-    span: 5.4, length: 9.8, thickness: 0.7, mass: 17,
-    engines: [-0.8, 0.8], wing: [[0.28, 2.4], [1.0, 0.75], [5.1, -1.5], [4.3, -2.5], [0.25, -1.75]],
-    canard: true, tail: 'v', bodyWidth: 0.7,
-  },
-};
+const AIRFRAME = BABYLON_AIRFRAME_PROFILES;
 
 function pbr(scene, name, color, metallic = 0.55, roughness = 0.34, emission = null) {
   const material = new PBRMaterial(name, scene);
@@ -1057,7 +1008,99 @@ function buildThemeLandmarks(scene, mapDef, samples) {
   return root;
 }
 
+function buildMapSpecificCollisionHazards(scene, mapDef, rapier, world, samples) {
+  const layout = BABYLON_MAP_HAZARD_LAYOUTS[mapDef.id];
+  if (!layout) return false;
+
+  const bodyMaterial = pbr(scene, 'map-' + mapDef.id + '-signature-hazard-body', layout.bodyColor, 0.88, 0.25);
+  const glowMaterial = pbr(scene, 'map-' + mapDef.id + '-signature-hazard-glow', layout.glowColor, 0.18, 0.18, layout.glowColor);
+
+  for (let i = 0; i < layout.count; i++) {
+    const fraction = layout.startFraction + (i / Math.max(1, layout.count - 1)) * layout.spanFraction;
+    const index = Math.floor(fraction * (samples.length - 1));
+    const { center, right, up } = frameAt(samples, index);
+    const side = i % 2 === 0 ? -1 : 1;
+    const laneCenter = side * layout.laneDrift;
+
+    for (const edge of [-1, 1]) {
+      const lateral = laneCenter + edge * (layout.safeHalfWidth + layout.obstacleOffset);
+      const anchor = center.add(right.scale(lateral));
+
+      if (layout.pattern === 'obsidian-reef-shards') {
+        const height = layout.obstacleHeight + (i % 3) * 2;
+        const base = anchor.add(up.scale(layout.verticalOffset));
+        const shard = MeshBuilder.CreateCylinder('obsidian-reef-glass-blade-' + i + '-' + edge, {
+          height, diameterTop: 0.18, diameterBottom: layout.colliderHalfWidth * 2.7, tessellation: 6,
+        }, scene);
+        shard.position.copyFrom(base.add(up.scale(height * 0.5)));
+        shard.rotation.z = -edge * 0.11;
+        shard.material = bodyMaterial;
+        shard.isPickable = false;
+        const fissure = MeshBuilder.CreateBox('obsidian-reef-fracture-vein-' + i + '-' + edge, {
+          width: 0.24, height: height * 0.62, depth: 0.32,
+        }, scene);
+        fissure.position.copyFrom(shard.position.add(right.scale(edge * 0.7)));
+        fissure.material = glowMaterial;
+        fissure.isPickable = false;
+        addStaticCollider(
+          rapier, world,
+          rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, height * 0.43, layout.colliderHalfDepth),
+          shard.position.x, shard.position.y, shard.position.z
+        );
+      } else if (layout.pattern === 'pagoda-terraces') {
+        const levelSign = edge * (i % 2 === 0 ? 1 : -1);
+        const terracePosition = anchor.add(up.scale(levelSign * layout.verticalOffset));
+        const terrace = MeshBuilder.CreateBox('crimson-pagoda-terrace-' + i + '-' + edge, {
+          width: 10, height: 1.7, depth: 13.2,
+        }, scene);
+        terrace.position.copyFrom(terracePosition);
+        terrace.material = bodyMaterial;
+        terrace.isPickable = false;
+        const lowerRoof = MeshBuilder.CreateBox('crimson-pagoda-lacquer-roof-' + i + '-' + edge, {
+          width: 8.8, height: 0.8, depth: 10.6,
+        }, scene);
+        lowerRoof.position.copyFrom(terracePosition.add(up.scale(1.5)));
+        lowerRoof.material = bodyMaterial;
+        lowerRoof.isPickable = false;
+        const lantern = MeshBuilder.CreateSphere('crimson-pagoda-gold-lantern-' + i + '-' + edge, {
+          diameter: 1.35, segments: 12,
+        }, scene);
+        lantern.position.copyFrom(terracePosition.add(up.scale(3.1)));
+        lantern.material = glowMaterial;
+        lantern.isPickable = false;
+        addStaticCollider(
+          rapier, world, rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, 0.9, layout.colliderHalfDepth),
+          terrace.position.x, terrace.position.y, terrace.position.z
+        );
+      } else {
+        const shieldHeight = layout.obstacleHeight + (i % 2) * 2.2;
+        const shield = MeshBuilder.CreateBox('iron-fortress-moving-shield-' + i + '-' + edge, {
+          width: layout.colliderHalfWidth * 2, height: shieldHeight, depth: layout.colliderHalfDepth * 2,
+        }, scene);
+        shield.position.copyFrom(anchor.add(up.scale(layout.verticalOffset + shieldHeight * 0.5)));
+        shield.material = bodyMaterial;
+        shield.isPickable = false;
+        const spine = MeshBuilder.CreateBox('iron-fortress-plasma-spine-' + i + '-' + edge, {
+          width: 0.42, height: shieldHeight * 0.92, depth: layout.colliderHalfDepth * 2.05,
+        }, scene);
+        spine.position.copyFrom(shield.position.add(right.scale(edge * layout.colliderHalfWidth * 0.72)));
+        spine.material = glowMaterial;
+        spine.isPickable = false;
+        addStaticCollider(
+          rapier, world,
+          rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, shieldHeight * 0.5, layout.colliderHalfDepth),
+          shield.position.x, shield.position.y, shield.position.z
+        );
+      }
+    }
+  }
+  return true;
+}
+
 function buildCollisionHazards(scene, mapDef, rapier, world, samples, courseWidth) {
+  if (buildMapSpecificCollisionHazards(scene, mapDef, rapier, world, samples)) return;
+
+  // Remaining maps retain their current kit until their routes receive individual geometry.
   const bodyMaterial = pbr(scene, 'map-' + mapDef.id + '-hazard-titanium', '#17283b', 0.82, 0.3);
   const warningMaterial = pbr(scene, 'map-' + mapDef.id + '-hazard-warning', '#ff526e', 0.18, 0.2, '#c41b43');
   const hazardCount = 5 + Math.min(3, Math.floor(mapDef.difficultyTier / 3));
@@ -1170,7 +1213,7 @@ export class BabylonSpaceRuntime {
     this.scene.imageProcessingConfiguration.contrast = 1;
 
     this.imageProfiles = {
-      aircraft: createImageProfile(1.28, 1.12),
+      aircraft: createImageProfile(BABYLON_AIRCRAFT_VISUAL_PROFILE.exposure, BABYLON_AIRCRAFT_VISUAL_PROFILE.contrast),
       space: createImageProfile(1.08, 1.06),
       planet: createImageProfile(0.98, 1.2),
       environment: createImageProfile(1.02, 1.14),
@@ -1296,24 +1339,36 @@ export class BabylonSpaceRuntime {
     planetKey.includedOnlyMeshes = planetMeshes;
     planetFill.includedOnlyMeshes = planetMeshes;
     planetRim.includedOnlyMeshes = planetMeshes;
-    const aircraftKey = new PointLight('aircraft-' + this.planeDef.id + '-cool-key', new Vector3(-9, 7, -5), this.scene);
-    aircraftKey.diffuse = new Color3(0.78, 0.9, 1.0);
-    aircraftKey.intensity = 24;
-    aircraftKey.range = 68;
+    const aircraftKey = new PointLight(
+      'aircraft-' + this.planeDef.id + '-cool-key',
+      new Vector3(...BABYLON_AIRCRAFT_VISUAL_PROFILE.key.position),
+      this.scene
+    );
+    aircraftKey.diffuse = new Color3(...BABYLON_AIRCRAFT_VISUAL_PROFILE.key.color);
+    aircraftKey.intensity = BABYLON_AIRCRAFT_VISUAL_PROFILE.key.intensity;
+    aircraftKey.range = BABYLON_AIRCRAFT_VISUAL_PROFILE.key.range;
     aircraftKey.parent = this.shipRoot;
     aircraftKey.includedOnlyMeshes = aircraftMeshes;
 
-    const aircraftFill = new PointLight('aircraft-' + this.planeDef.id + '-warm-fill', new Vector3(9, 2, 1), this.scene);
-    aircraftFill.diffuse = new Color3(1.0, 0.66, 0.38);
-    aircraftFill.intensity = 13;
-    aircraftFill.range = 48;
+    const aircraftFill = new PointLight(
+      'aircraft-' + this.planeDef.id + '-warm-fill',
+      new Vector3(...BABYLON_AIRCRAFT_VISUAL_PROFILE.fill.position),
+      this.scene
+    );
+    aircraftFill.diffuse = new Color3(...BABYLON_AIRCRAFT_VISUAL_PROFILE.fill.color);
+    aircraftFill.intensity = BABYLON_AIRCRAFT_VISUAL_PROFILE.fill.intensity;
+    aircraftFill.range = BABYLON_AIRCRAFT_VISUAL_PROFILE.fill.range;
     aircraftFill.parent = this.shipRoot;
     aircraftFill.includedOnlyMeshes = aircraftMeshes;
 
-    const aircraftRim = new PointLight('aircraft-' + this.planeDef.id + '-ion-rim', new Vector3(0, 5, 14), this.scene);
+    const aircraftRim = new PointLight(
+      'aircraft-' + this.planeDef.id + '-ion-rim',
+      new Vector3(...BABYLON_AIRCRAFT_VISUAL_PROFILE.rim.position),
+      this.scene
+    );
     aircraftRim.diffuse = hexColor(this.mapDef.palette.ringColor);
-    aircraftRim.intensity = 28;
-    aircraftRim.range = 58;
+    aircraftRim.intensity = BABYLON_AIRCRAFT_VISUAL_PROFILE.rim.intensity;
+    aircraftRim.range = BABYLON_AIRCRAFT_VISUAL_PROFILE.rim.range;
     aircraftRim.parent = this.shipRoot;
     aircraftRim.includedOnlyMeshes = aircraftMeshes;
     this.planeMass = this.shipRoot.metadata.spec.mass;
