@@ -1298,6 +1298,76 @@ function buildBiomeObstacle(
       baseOpacity: 0.8,
     });
     group.add(slotGroup);
+  } else if (spec.kind === 'aurora_shear_weave') {
+    // Vertical prismatic fins form a shifting S-route. The center opening stays
+    // completely open: there is no gate frame, ring, roof or tunnel silhouette.
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: spaceProfile.accent,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const finMat = techSurfaceMat;
+    const finOffsets = [-36, -26, -16, 16, 26, 36];
+
+    for (let index = 0; index < finOffsets.length; index++) {
+      const x = finOffsets[index];
+      const fin = new THREE.Group();
+      fin.position.set(x, 0, 0);
+      fin.rotation.z = (index % 2 === 0 ? 1 : -1) * (0.12 + (index % 3) * 0.035);
+      fin.rotation.y = (index % 2 === 0 ? -1 : 1) * 0.16;
+
+      const blade = new THREE.Mesh(
+        new THREE.BoxGeometry(3.4, 33 + (index % 3) * 2.5, 7.8),
+        finMat
+      );
+      fin.add(blade);
+
+      const luminousEdge = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 31 + (index % 3) * 2.5, 8.25),
+        glowMat
+      );
+      luminousEdge.position.x = (index % 2 === 0 ? 1 : -1) * 1.55;
+      fin.add(luminousEdge);
+
+      const crystalTip = new THREE.Mesh(
+        new THREE.OctahedronGeometry(2.2 + (index % 2) * 0.45, 1),
+        secondarySurfaceMat
+      );
+      crystalTip.position.y = index % 2 === 0 ? 17.5 : -17.5;
+      fin.add(crystalTip);
+      group.add(fin);
+    }
+
+    for (const side of [-1, 1]) {
+      const emitter = new THREE.Mesh(
+        new THREE.BoxGeometry(4.4, 39, 9.5),
+        secondarySurfaceMat
+      );
+      emitter.position.set(side * 43, 0, 0);
+      group.add(emitter);
+
+      const emitterCore = new THREE.Mesh(
+        new THREE.BoxGeometry(0.75, 34, 10.2),
+        glowMat
+      );
+      emitterCore.position.set(side * 40.55, 0, 0.35);
+      group.add(emitterCore);
+    }
+
+    // One bright marker identifies the usable gap, never a full portal outline.
+    const laneBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(1.55, 1), glowMat);
+    laneBeacon.position.set(0, 12.8, -3.2);
+    group.add(laneBeacon);
+
+    const arrow = createTranslucentArrowMesh(spaceProfile.accent, 'forward', 1.9, 0.84);
+    arrow.group.position.set(0, -11.2, -8.5);
+    group.add(arrow.group);
+    animatedArrows.push({
+      obj: arrow.group, mat: arrow.mat, axis: 'z', dir: 1,
+      basePos: -8.5, phase: spec.id * 0.63, baseOpacity: 0.84,
+    });
   } else if (spec.kind === 'closing_blast_doors') {
     // Independent side-mounted shutters: no portal frame or enclosing arch.
     const openHalfW = spec.gapRadius;
