@@ -504,6 +504,11 @@ function createPlanetRingTexture(profile: SpaceWorldProfile, mapIndex: number, w
   return registerSpaceTexture(worldGroup, texture) as THREE.CanvasTexture;
 }
 
+export function getPlanetTextureUFromNormal(x: number, z: number): number {
+  // Three.js SphereGeometry starts its longitude seam on the negative X axis.
+  return (Math.atan2(z, -x) / (Math.PI * 2) + 1) % 1;
+}
+
 function createPlanetGeometry(radius: number, kind: CelestialBodyKind, mapIndex: number): THREE.BufferGeometry {
   // Use the same seeded equirectangular height field as the albedo/bump maps.
   // This keeps the physical silhouette aligned with the terrain painted on the sphere.
@@ -515,7 +520,7 @@ function createPlanetGeometry(radius: number, kind: CelestialBodyKind, mapIndex:
   const v = new THREE.Vector3();
   for (let i = 0; i < positions.count; i++) {
     v.set(positions.getX(i) / radius, positions.getY(i) / radius, positions.getZ(i) / radius).normalize();
-    const u = (Math.atan2(v.z, -v.x) / (Math.PI * 2) + 1) % 1;
+    const u = getPlanetTextureUFromNormal(v.x, v.z);
     const latitude = Math.asin(THREE.MathUtils.clamp(v.y, -1, 1)) / Math.PI + 0.5;
     const broad = fractalNoise(layers, u, latitude);
     const detail = fractalNoise(detailLayers, u * 2.4, latitude * 2.1);
