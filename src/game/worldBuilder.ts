@@ -853,6 +853,30 @@ function normalizeExtrudeUvs(geo: THREE.BufferGeometry, tileMeters = 105): void 
   uv.needsUpdate = true;
 }
 
+/**
+ * Retained for the dedicated square speed-gate encounter. This is a four-sided
+ * square frame, not a curved arch or an enclosing cave/tunnel.
+ */
+function buildNeonSquareFrame(
+  halfSize: number,
+  thickness: number,
+  depth: number,
+  mat: THREE.Material
+): THREE.Group {
+  const frame = new THREE.Group();
+  const span = halfSize * 2 + thickness;
+  const top = new THREE.Mesh(new THREE.BoxGeometry(span, thickness, depth), mat);
+  top.position.y = halfSize;
+  const bot = new THREE.Mesh(new THREE.BoxGeometry(span, thickness, depth), mat);
+  bot.position.y = -halfSize;
+  const left = new THREE.Mesh(new THREE.BoxGeometry(thickness, span, depth), mat);
+  left.position.x = -halfSize;
+  const right = new THREE.Mesh(new THREE.BoxGeometry(thickness, span, depth), mat);
+  right.position.x = halfSize;
+  frame.add(top, bot, left, right);
+  return frame;
+}
+
 function buildBiomeObstacle(
   spec: ObstacleLogicSpec,
   spline: THREE.CatmullRomCurve3,
@@ -1018,6 +1042,7 @@ function buildBiomeObstacle(
     // Open asteroid-scree detour: broken mineral fragments surround a navigable
     // side channel. No enclosing cave, ring tunnel, bulkhead or arch is generated.
     const boreR = Math.max(7.6, spec.gapRadius);
+    const tunnelX = spec.offsetX;
     const routeSign = spec.offsetX >= 0 ? 1 : -1;
     const wallMat = techSurfaceMat;
     const caveGlowMat = spaceGlowMat;
