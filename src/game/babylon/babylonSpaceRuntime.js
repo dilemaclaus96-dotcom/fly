@@ -1373,6 +1373,7 @@ function buildMapSpecificCollisionHazards(scene, mapDef, rapier, world, samples)
           anchor.y + 3.2,
           anchor.z + 3.2
         );
+      }
     }
   }
   return true;
