@@ -50,8 +50,8 @@ type BlueprintDef = Omit<MapEncounterMix, 'mapId' | 'mapIndex' | 'chapter' | 'th
 const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
   // ==================== CHAPTER 1: THRILLING VARIETY (9 onboarding, then 12..18) ====================
   canyon: {
-    // Beginner canyon rhythm: three readable ridge climbs, three bridge underpasses,
-    // and three optional side-cave shortcuts. The tunnel is a reward route, never a finish gate.
+    // Beginner canyon rhythm: readable ridge climbs, open elevated decks,
+    // and optional asteroid-scree missile detours. The side channel is a reward route, never a finish gate.
     counts: { blocked_climb_ridge: 3, bridge_underpass_skim: 3, tunnel_shortcut_missile: 3 },
     motionProbability: 0,
     gapScale: 1.12,
@@ -75,9 +75,10 @@ const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
     gapScale: 1.04,
   },
   sunset_city: {
-    // Golden Harbor Metropolis: swoop under arched pagoda bridges + slanted skyscraper slots + wall boost (3 mechanics)
-    counts: { bridge_underpass_skim: 5, razor_canyon_slot: 6, wall_boost_bank: 4 },
-    motionProbability: 0.28,
+    // Golden Harbor Metropolis: rooftop crosswind lanes, moving patrol drones and precise skyline cuts.
+    // Replaces the repeated bridge set piece with a city-specific aerial route rhythm.
+    counts: { aa_flak_curtain: 5, razor_canyon_slot: 6, jetstream_slingshot: 4 },
+    motionProbability: 0.34,
     gapScale: 1.03,
   },
   sahara: {
