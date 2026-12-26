@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { MapDef } from './airCatalog';
 
+export const SPACE_SKY_DOME_RADIUS = 9000;
+
 export type CelestialBodyKind = 'rocky' | 'ice' | 'gas' | 'crystal' | 'blackhole' | 'star';
 export type SpaceStructureKind = 'shipyard' | 'ring_station' | 'crystal_reef' | 'citadel' | 'solar_array' | 'chrono' | 'ark' | 'wreckage' | 'magnetar' | 'crown';
 
@@ -1411,7 +1413,7 @@ export function buildSpaceEnvironment(
 
   const skyTexture = createSkyTexture(map, textures.skyOrbital, worldGroup);
   const skyMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(9000, 64, 40),
+    new THREE.SphereGeometry(SPACE_SKY_DOME_RADIUS, 64, 40),
     new THREE.MeshBasicMaterial({
       map: skyTexture,
       color: 0xffffff,
