@@ -54,6 +54,7 @@ import {
 } from './podiumCeremony';
 import { PodiumCeremonyController } from './podiumScene';
 import { buildRaceWorld, BuiltWorld, WorldTextures } from './worldBuilder';
+import { getSpaceWorldProfile } from './spaceEnvironment';
 
 export type AirEngineMode = 'hangar' | 'countdown' | 'playing' | 'paused' | 'podium' | 'finished';
 
@@ -1142,17 +1143,31 @@ export class AirRaceEngine {
     const p = map.palette;
     this.scene.background = new THREE.Color(p.fogColor);
     this.scene.fog = new THREE.FogExp2(p.fogColor, 0.000045);
+    const spaceProfile = getSpaceWorldProfile(map.index);
+    const stellarWorld = spaceProfile.body === 'star';
+    const blackHoleWorld = spaceProfile.body === 'blackhole';
     if (this.bloomPass) {
-      this.bloomPass.strength = [15, 20, 29].includes(map.index) ? 1.18
-        : [10, 25, 30].includes(map.index) ? 0.98
-        : 0.82;
+      this.bloomPass.strength = blackHoleWorld ? 1.28
+        : stellarWorld ? 1.16
+        : 0.92;
       this.bloomPass.radius = 0.72;
-      this.bloomPass.threshold = 0.16;
+      this.bloomPass.threshold = 0.14;
     }
-    this.sunLight.color.setHex(p.sunColor);
-    this.sunLight.intensity = p.sunIntensity;
-    this.hemiLight.color.setHex(p.hemiSky);
-    this.hemiLight.groundColor.setHex(p.hemiGround);
+
+    // Rebuild the old biome light rig as a deep-space key / fill / rim arrangement.
+    this.sunLight.color.setHex(stellarWorld ? spaceProfile.accent : 0xc8dcff);
+    this.sunLight.intensity = stellarWorld ? 3.2 : blackHoleWorld ? 1.85 : 2.15;
+    this.sunLight.position.set(
+      260 + (map.index % 3) * 55,
+      340 + (map.index % 4) * 24,
+      210 - (map.index % 5) * 38
+    );
+    this.hemiLight.color.setHex(spaceProfile.atmosphere);
+    this.hemiLight.groundColor.setHex(spaceProfile.secondary);
+    this.hemiLight.intensity = 0.72;
+    this.rimLight.color.setHex(spaceProfile.accent);
+    this.rimLight.intensity = 1.65;
+    this.rimLight.position.set(-210, 135, -280);
     this.world = buildRaceWorld(map, this.worldTextures, this.worldGroup, this.cloudGroup, this.lang);
   }
 
