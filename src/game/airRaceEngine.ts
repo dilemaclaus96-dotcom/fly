@@ -67,7 +67,8 @@ export interface UpcomingRouteHint {
     | 'climb_ridge'
     | 'under_bridge'
     | 'wall_boost'
-    | 'knife_edge';
+    | 'knife_edge'
+    | 'aurora_weave';
   dir: 'up' | 'down' | 'left' | 'right';
   label: string;
   tone: 'cyan' | 'red' | 'gold';
@@ -3030,6 +3031,9 @@ export class AirRaceEngine {
         } else if (res.rewardKind === 'underpass_skim') {
           this.audio.playConvoySkim();
           this.showBanner(t.underpassSkimReward, 'gold', 1.35);
+        } else if (res.rewardKind === 'aurora_weave') {
+          this.audio.playLaserClear();
+          this.showBanner(t.auroraWeaveClear, 'cyan', 1.35);
         } else if (res.rewardKind === 'climb_ridge') {
           this.audio.playRingPass();
           this.showBanner(t.climbRidgeClear, 'cyan', 1.25);
@@ -3446,6 +3450,8 @@ export class AirRaceEngine {
       pan = THREE.MathUtils.clamp(_v3.dot(_right) / 36, -0.9, 0.9);
     }
 
+    // Impact feedback deliberately does not modify speedKmh, velX/velY or playerWorldVel.
+    // Enemy rocket hits may briefly time-dilate, but never zero or reset the aircraft's momentum.
     this.hitWobbleTime = 0;
     this.hitWobbleStrength = heavy ? 0.145 : 0.082;
     this.hitWobbleDirection = pan >= 0 ? -1 : 1;
@@ -3917,6 +3923,14 @@ export class AirRaceEngine {
       }
       if (o.spec.kind === 'bridge_underpass_skim') {
         return { kind: 'under_bridge', dir: 'down', label: str.hintUnderBridge, tone: 'gold' };
+      }
+      if (o.spec.kind === 'aurora_shear_weave') {
+        return {
+          kind: 'aurora_weave',
+          dir: o.spec.offsetX >= 0 ? 'right' : 'left',
+          label: str.hintAuroraWeave,
+          tone: 'cyan',
+        };
       }
       if (o.spec.kind === 'wall_boost_bank') {
         return {
