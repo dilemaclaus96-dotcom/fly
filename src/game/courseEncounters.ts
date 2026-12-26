@@ -16,12 +16,15 @@ export type EncounterMechanicKind =
   | 'jetstream_slingshot'
   | 'wall_boost_bank';
 
-export const SET_PIECE_CATALOG_10 = [
+export const SET_PIECE_CATALOG_13 = [
   'blocked_climb_ridge',
   'tunnel_shortcut_missile',
   'roller_crest_hills',
   'razor_canyon_slot',
   'aurora_shear_weave',
+  'obsidian_reef_slalom',
+  'pagoda_lantern_switchback',
+  'fortress_shield_sweep',
   'closing_blast_doors',
   'bridge_underpass_skim',
   'aa_flak_curtain',
@@ -30,6 +33,9 @@ export const SET_PIECE_CATALOG_10 = [
   'high_altitude_rocket',
   'danger_surface_rocket',
 ] as const;
+
+// Backwards-compatible export for older UI/test imports.
+export const SET_PIECE_CATALOG_10 = SET_PIECE_CATALOG_13;
 
 export type SurfaceDangerKind = 'none' | 'water' | 'lava';
 
@@ -126,7 +132,7 @@ const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
   },
   iron_fortress: {
     // Iron Fortress: independent shield slabs, flak drones and synchronized side shutters.
-    counts: { fortress_shield_sweep: 8, aa_flak_curtain: 7, closing_blast_doors: 6 },
+    counts: { fortress_shield_sweep: 7, aa_flak_curtain: 7, closing_blast_doors: 6 },
     motionProbability: 0.5,
     gapScale: 0.96,
   },
@@ -143,8 +149,8 @@ const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
     gapScale: 0.94,
   },
   crimson_pagoda: {
-    // Crimson Pagoda: alternating red terraces and lantern-lit S-turn flight lanes.
-    counts: { pagoda_lantern_switchback: 8, wall_boost_bank: 7, jetstream_slingshot: 6 },
+    // Crimson Pagoda: alternating red terraces, lantern-lit S-turn lanes and flak patrols.
+    counts: { pagoda_lantern_switchback: 7, aa_flak_curtain: 7, jetstream_slingshot: 7 },
     motionProbability: 0.56,
     gapScale: 0.94,
   },

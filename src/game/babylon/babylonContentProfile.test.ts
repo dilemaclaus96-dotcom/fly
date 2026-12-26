@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MAPS, PLANES } from '../airCatalog';
 import { AIRCRAFT_ROLE_PROFILES, MAP_WORLD_PROFILES } from './babylonContentProfile';
-import { BABYLON_AIRFRAME_PROFILES, BABYLON_AIRCRAFT_VISUAL_PROFILE } from './babylonAirframeProfiles';
+import { BABYLON_AIRFRAME_PROFILES, BABYLON_AIRCRAFT_VISUAL_PROFILE, type BabylonJetSilhouette } from './babylonAirframeProfiles';
 import { BABYLON_MAP_HAZARD_LAYOUTS } from './babylonMapHazardProfiles';
 
 test('all 30 maps have a unique world identity and signature art direction', () => {
@@ -41,7 +41,7 @@ test('Babylon airframes contain ten unique, genuinely different flight silhouett
   assert.equal(Object.keys(BABYLON_AIRFRAME_PROFILES).length, 10);
   const signatures = new Set<string>();
   for (const plane of PLANES) {
-    const frame = BABYLON_AIRFRAME_PROFILES[plane.silhouette];
+    const frame = BABYLON_AIRFRAME_PROFILES[plane.silhouette as BabylonJetSilhouette];
     assert.ok(frame, `Missing Babylon airframe geometry for ${plane.id}`);
     assert.ok(frame.span > 3 && frame.length > 7 && frame.bodyWidth > 0.5);
     assert.ok(frame.engines.length >= 1 && frame.engines.length <= 4);
@@ -60,11 +60,10 @@ test('Babylon airframes contain ten unique, genuinely different flight silhouett
 
 test('three priority Babylon maps have different collision-and-geometry layouts', () => {
   const layouts = [
-    BABYLON_MAP_HAZARD_LAYOUTS.obsidian_canyon,
-    BABYLON_MAP_HAZARD_LAYOUTS.crimson_pagoda,
-    BABYLON_MAP_HAZARD_LAYOUTS.iron_fortress,
+    BABYLON_MAP_HAZARD_LAYOUTS.obsidian_canyon!,
+    BABYLON_MAP_HAZARD_LAYOUTS.crimson_pagoda!,
+    BABYLON_MAP_HAZARD_LAYOUTS.iron_fortress!,
   ];
-  assert.ok(layouts.every(Boolean));
   assert.equal(new Set(layouts.map((layout) => layout.pattern)).size, 3);
   assert.ok(layouts.every((layout) => layout.count >= 8));
   assert.ok(layouts.every((layout) => layout.safeHalfWidth > 5));

@@ -66,7 +66,7 @@ export const BABYLON_AIRFRAME_PROFILES: Record<BabylonJetSilhouette, BabylonAirf
     engines: [-0.8, 0.8], wing: [[0.28, 2.4], [1.0, 0.75], [5.1, -1.5], [4.3, -2.5], [0.25, -1.75]],
     canard: true, tail: 'v', bodyWidth: 0.7,
   },
-};;
+};
 
 export const BABYLON_AIRCRAFT_VISUAL_PROFILE = {
   exposure: 1.28,

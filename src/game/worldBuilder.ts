@@ -1414,7 +1414,7 @@ function buildBiomeObstacle(
     const lantern = new THREE.MeshBasicMaterial({ color: 0xffc56b });
     for (const side of [-1, 1] as const) {
       const terrace = new THREE.Group();
-      terrace.position.set(side * (spec.gapRadius + 4.4), side * (spec.pillarTopY * 0.23), side * 2.4);
+      terrace.position.set(side * (spec.gapRadius + 7.0), side * (spec.pillarTopY * 0.23), side * 2.4);
       const plinth = new THREE.Mesh(new THREE.BoxGeometry(13, 1.8, 17), techSurfaceMat);
       plinth.position.y = -0.8;
       terrace.add(plinth);

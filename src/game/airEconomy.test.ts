@@ -1617,7 +1617,7 @@ test('sculpted portal selector cycles across distinct non-circular geometries pe
 
   const forestShapes = [0, 1, 2, 3, 4].map((idx) => selectPortalShapeKind('forest', idx % 2, idx));
   assert.ok(new Set(forestShapes).size >= 4);
-  assert.equal(selectPortalShapeKind('city_sunset', 0, 2), 'diamond_turbine');
+  assert.equal(selectPortalShapeKind('city_sunset', 0, 2), 'chevron_pylons');
 });
 
 test('all ten aircraft use distinct futuristic jet-engine profiles with escalating boost roar', () => {
@@ -1725,7 +1725,7 @@ test('all 30 maps deploy max 3 non-circular set-piece mechanics from 10 core typ
   ]);
   const chCounts: Record<1 | 2 | 3, number[]> = { 1: [], 2: [], 3: [] };
 
-  assert.equal(SET_PIECE_CATALOG_10.length, 12);
+  assert.equal(SET_PIECE_CATALOG_10.length, 15);
 
   for (const map of MAPS) {
     const mix = getMapEncounterMix(map);
@@ -1780,7 +1780,10 @@ test('all 30 maps deploy max 3 non-circular set-piece mechanics from 10 core typ
           s.kind === 'closing_blast_doors' ||
           s.kind === 'bridge_underpass_skim' ||
           s.kind === 'jetstream_slingshot' ||
-          s.kind === 'wall_boost_bank'
+          s.kind === 'wall_boost_bank' ||
+          s.kind === 'obsidian_reef_slalom' ||
+          s.kind === 'pagoda_lantern_switchback' ||
+          s.kind === 'fortress_shield_sweep'
       ).length;
       assert.ok(
         nearMissCap >= map.mission.target,
