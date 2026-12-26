@@ -1002,6 +1002,12 @@ function addMapHeroLandmark(
     group.add(mesh);
     return mesh;
   };
+  const addCone = (radius: number, height: number, x: number, y: number, z: number, material: THREE.Material = hull) => {
+    const mesh = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 10), material);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
   const addBeam = (
     from: THREE.Vector3,
     to: THREE.Vector3,
