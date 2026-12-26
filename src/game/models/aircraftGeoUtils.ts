@@ -1091,24 +1091,25 @@ export function createJetExhaustNozzle(
     depthWrite: false,
   });
   const midFlameMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(flameColorHex).lerp(new THREE.Color(0xfff7ed), 0.45),
+    color: new THREE.Color(flameColorHex).lerp(new THREE.Color(0xffbd72), 0.18),
     transparent: true,
-    opacity: 0.86,
-    blending: THREE.AdditiveBlending,
+    opacity: 0.62,
+    blending: THREE.NormalBlending,
     depthWrite: false,
   });
+  // Keep the hottest part tinted by the engine's own plasma instead of clipping to pure white.
   const coreMat = new THREE.MeshBasicMaterial({
-    color: 0xfffdf5,
+    color: new THREE.Color(flameColorHex).lerp(new THREE.Color(0xffa64d), 0.12),
     transparent: true,
-    opacity: 0.96,
-    blending: THREE.AdditiveBlending,
+    opacity: 0.68,
+    blending: THREE.NormalBlending,
     depthWrite: false,
   });
   const shockMat = new THREE.MeshBasicMaterial({
-    color: 0xe0f2fe,
+    color: new THREE.Color(flameColorHex).lerp(new THREE.Color(0xc9d9e8), 0.2),
     transparent: true,
-    opacity: 0.78,
-    blending: THREE.AdditiveBlending,
+    opacity: 0.3,
+    blending: THREE.NormalBlending,
     depthWrite: false,
   });
 
