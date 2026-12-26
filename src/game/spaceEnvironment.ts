@@ -144,47 +144,110 @@ function rgba(color: THREE.Color, alpha: number): [number, number, number, numbe
 }
 
 function createSkyTexture(map: MapDef, source: THREE.Texture | null, worldGroup: THREE.Group): THREE.Texture {
-  if (source) {
-    source.colorSpace = THREE.SRGBColorSpace;
-    source.wrapS = THREE.RepeatWrapping;
-    source.wrapT = THREE.ClampToEdgeWrapping;
-    source.anisotropy = Math.max(source.anisotropy, 4);
-    source.needsUpdate = true;
-    return source;
-  }
-
   const size = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = size * 2;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D context is unavailable for the space sky.');
+
   const profile = getSpaceWorldProfile(map.index);
   const random = seededRandom(map.index * 701 + 19);
   const layers = makeNoiseLayers(map.index * 73 + 29);
   const base = new THREE.Color(profile.secondary);
   const nebula = new THREE.Color(profile.accent);
-  const image = ctx.createImageData(canvas.width, canvas.height);
+  const atmosphere = new THREE.Color(profile.atmosphere);
+  const sourceImage = source?.image as CanvasImageSource | undefined;
+  const hasSourceImage = !!sourceImage;
 
-  for (let y = 0; y < canvas.height; y++) {
-    for (let x = 0; x < canvas.width; x++) {
-      const u = x / canvas.width;
-      const v = y / canvas.height;
-      const cloud = fractalNoise(layers, u, v);
-      const density = smooth01((cloud - 0.47) * 3.2);
-      const starNoise = random();
-      const color = base.clone().lerp(nebula, density * 0.5).multiplyScalar(0.35 + density * 0.85);
-      const i = (y * canvas.width + x) * 4;
-      const pixel = rgba(color, 1);
-      image.data.set(pixel, i);
-      if (starNoise > 0.9997) {
-        image.data[i] = 220;
-        image.data[i + 1] = 235;
-        image.data[i + 2] = 255;
+  if (hasSourceImage) {
+    // Use the real orbital panorama as a photographic base, then tint and enrich it per map.
+    ctx.drawImage(sourceImage, 0, 0, canvas.width, canvas.height);
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.globalAlpha = 0.22;
+    ctx.fillStyle = `#${base.clone().lerp(new THREE.Color(0x020611), 0.28).getHexString()}`;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'screen';
+  } else {
+    const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+    gradient.addColorStop(0, `#${base.clone().multiplyScalar(0.38).getHexString()}`);
+    gradient.addColorStop(0.52, `#${base.getHexString()}`);
+    gradient.addColorStop(1, '#02040c');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const image = ctx.createImageData(canvas.width, canvas.height);
+    for (let y = 0; y < canvas.height; y++) {
+      for (let x = 0; x < canvas.width; x++) {
+        const u = x / canvas.width;
+        const v = y / canvas.height;
+        const cloud = fractalNoise(layers, u, v);
+        const density = smooth01((cloud - 0.47) * 3.2);
+        const color = base.clone().lerp(nebula, density * 0.5).multiplyScalar(0.35 + density * 0.85);
+        const pixel = rgba(color, 1);
+        image.data.set(pixel, (y * canvas.width + x) * 4);
       }
     }
+    ctx.putImageData(image, 0, 0);
+    ctx.globalCompositeOperation = 'screen';
   }
-  ctx.putImageData(image, 0, 0);
+
+  // Every map gets a deterministic, distinct nebula composition over the shared deep-space base.
+  for (let i = 0; i < 46; i++) {
+    const x = random() * canvas.width;
+    const y = random() * canvas.height;
+    const radius = 70 + random() * 260;
+    const tint = i % 3 === 0 ? nebula : i % 3 === 1 ? atmosphere : base;
+    const r = Math.round(tint.r * 255);
+    const g = Math.round(tint.g * 255);
+    const b = Math.round(tint.b * 255);
+    const strength = 0.055 + random() * 0.11;
+    const cloud = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    cloud.addColorStop(0, `rgba(${r},${g},${b},${strength})`);
+    cloud.addColorStop(0.38, `rgba(${r},${g},${b},${strength * 0.42})`);
+    cloud.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = cloud;
+    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  }
+
+  // Long fine filaments give each sky a directional galactic structure instead of round cloud blobs alone.
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 13; i++) {
+    const startX = random() * canvas.width;
+    const startY = random() * canvas.height;
+    const span = 180 + random() * 620;
+    const bend = (random() - 0.5) * 260;
+    const color = i % 2 === 0 ? nebula : atmosphere;
+    ctx.strokeStyle = `rgba(${Math.round(color.r * 255)},${Math.round(color.g * 255)},${Math.round(color.b * 255)},${0.035 + random() * 0.055})`;
+    ctx.lineWidth = 5 + random() * 20;
+    ctx.shadowColor = ctx.strokeStyle;
+    ctx.shadowBlur = 18 + random() * 28;
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.bezierCurveTo(
+      startX + span * 0.28, startY + bend,
+      startX + span * 0.72, startY - bend,
+      startX + span, startY + (random() - 0.5) * 90
+    );
+    ctx.stroke();
+  }
+  ctx.shadowBlur = 0;
+  ctx.globalCompositeOperation = 'source-over';
+
+  // Add a small number of brighter colored stars on top of the original star field.
+  for (let i = 0; i < 310; i++) {
+    const x = random() * canvas.width;
+    const y = random() * canvas.height;
+    const radius = random() < 0.94 ? 0.45 + random() * 0.75 : 1.4 + random() * 1.9;
+    ctx.globalAlpha = 0.3 + random() * 0.65;
+    ctx.fillStyle = random() > 0.82 ? '#ffddb8' : '#e5f3ff';
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
