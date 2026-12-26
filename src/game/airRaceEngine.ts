@@ -1159,35 +1159,30 @@ export class AirRaceEngine {
     const spaceProfile = getSpaceWorldProfile(map.index);
     const stellarWorld = spaceProfile.body === 'star';
     const blackHoleWorld = spaceProfile.body === 'blackhole';
-    // Calibrated per-world exposure & crisp cosmic contrast (no dark crush, no milky wash)
-    this.renderer.toneMappingExposure = blackHoleWorld ? 1.22 : stellarWorld ? 1.14 : 1.18;
+    // Original deep atmospheric cosmic grading for space/planets/stations (aircraft keeps its own dedicated 3-point light rig!)
+    this.renderer.toneMappingExposure = 1.1;
     if (this.bloomPass) {
-      this.bloomPass.strength = blackHoleWorld ? 0.38
+      this.bloomPass.strength = blackHoleWorld ? 0.42
         : stellarWorld ? 0.34
-        : 0.28;
-      this.bloomPass.radius = 0.38;
-      this.bloomPass.threshold = 0.78;
+        : 0.24;
+      this.bloomPass.radius = 0.36;
+      this.bloomPass.threshold = 0.72;
     }
 
-    // Balanced high-contrast cosmic 3-point key / hemisphere bounce / silhouette rim light rig
-    const keyColor = new THREE.Color(stellarWorld ? spaceProfile.accent : 0xeef5ff).lerp(new THREE.Color(0xffffff), 0.35);
-    const skyFillColor = new THREE.Color(spaceProfile.atmosphere).lerp(new THREE.Color(0x9ad0ff), 0.35);
-    const bounceColor = new THREE.Color(spaceProfile.primary).lerp(new THREE.Color(0x2b4266), 0.45);
-    const rimColor = new THREE.Color(spaceProfile.accent).lerp(new THREE.Color(0xffffff), 0.25);
-    this.sunLight.color.copy(keyColor);
-    this.sunLight.intensity = stellarWorld ? 2.55 : blackHoleWorld ? 2.15 : 2.35;
+    this.sunLight.color.setHex(stellarWorld ? spaceProfile.accent : 0xc8dcff);
+    this.sunLight.intensity = stellarWorld ? 1.95 : blackHoleWorld ? 1.45 : 1.75;
     this.sunLight.position.set(
       260 + (map.index % 3) * 55,
       340 + (map.index % 4) * 24,
       210 - (map.index % 5) * 38
     );
-    this.hemiLight.color.copy(skyFillColor);
-    this.hemiLight.groundColor.copy(bounceColor);
-    this.hemiLight.intensity = 1.05;
-    this.rimLight.color.copy(rimColor);
-    this.rimLight.intensity = 1.25;
+    this.hemiLight.color.setHex(spaceProfile.atmosphere);
+    this.hemiLight.groundColor.setHex(spaceProfile.secondary);
+    this.hemiLight.intensity = 0.92;
+    this.rimLight.color.setHex(spaceProfile.accent);
+    this.rimLight.intensity = 0.98;
     this.rimLight.position.set(-210, 135, -280);
-    this.scene.environmentIntensity = 1.15;
+    this.scene.environmentIntensity = 1.0;
     this.world = buildRaceWorld(map, this.worldTextures, this.worldGroup, this.cloudGroup, this.lang);
     const skyMaterial = this.world.skyMesh.material as THREE.MeshBasicMaterial;
     const skyTexture = skyMaterial.map;

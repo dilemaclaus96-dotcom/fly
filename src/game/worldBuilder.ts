@@ -2189,9 +2189,8 @@ export function buildRaceWorld(
     const crystalCore = new THREE.Mesh(crystalCoreGeo, crystalCoreMat);
     crystalCore.renderOrder = 3;
     coinPivot.add(crystalCore);
-    const crystalCage = new THREE.Mesh(crystalCageGeo, crystalWireMat);
-    crystalCage.renderOrder = 4;
-    coinPivot.add(crystalCage);
+    void crystalCageGeo;
+    void crystalWireMat;
 
     group.add(coinPivot);
     worldGroup.add(group);
