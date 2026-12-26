@@ -105,13 +105,18 @@ export function buildMapIdentity(scene, mapDef, samples) {
   const center = (fraction, height = 0) => anchor(samples, fraction, 0, 0, height);
 
   if (index === 1) {
-    // Lumen Frontier: enormous floating basalt mesas and broken natural arches.
+    // Lumen Frontier: floating basalt mesas and fractured vertical mineral blades; no arches.
     for (const [f, side, scale] of [[0.17, -1, 1], [0.44, 1, 1.35], [0.7, -1, 1.1], [0.88, 1, 0.9]]) {
       const a = anchor(samples, f, side, 31, 8 + scale * 5);
       const island = sphere(scene, root, 'lumen-floating-basalt-mesa-' + f, a.position, [14 * scale, 3.5 * scale, 10 * scale], dark);
       island.rotation.set(0.1, f * 4, 0.16);
       const shelf = box(scene, root, 'lumen-strata-shelf-' + f, a.position.add(new Vector3(0, -2.4 * scale, 0)), [19 * scale, 1.1, 12 * scale], rock, [0.04, f * 2, 0.1]);
-      ring(scene, root, 'lumen-natural-arch-' + f, a.position.add(new Vector3(0, 11 * scale, 0)), 19 * scale, 1.5 * scale, warm, [0.3, 0, 0.4]);
+      for (let blade = 0; blade < 3; blade++) {
+        const shard = cylinder(scene, root, 'lumen-fracture-blade-' + f + '-' + blade,
+          a.position.add(new Vector3((blade - 1) * 5.2 * scale, 9 * scale + blade * 2, 2 * blade)),
+          18 * scale, 3.2 * scale, blade === 1 ? warm : rock, 7, [0.08, 0, (blade - 1) * 0.16], 0.25);
+        makeAnimated(root, shard, 'y', 0.006 + blade * 0.002, 0);
+      }
       void shelf;
     }
   } else if (index === 2) {
@@ -174,7 +179,11 @@ export function buildMapIdentity(scene, mapDef, samples) {
         const spire = cylinder(scene, root, 'redshift-erosion-fin-' + f + '-' + k, a.position.add(new Vector3(side * (k - 1.5) * 5, 9 + k * 2, k * 3)), 20 + k * 3, 7, k % 2 ? warm : rock, 7, [0, 0, side * 0.12], 0.5);
         makeAnimated(root, spire, 'y', 0.014, 0);
       }
-      ring(scene, root, 'redshift-sandstone-arch-' + f, a.position.add(new Vector3(0, 13, 0)), 24, 2.2, rock, [0.18, 0, 1.55]);
+      for (let fin = 0; fin < 3; fin++) {
+        cylinder(scene, root, 'redshift-sandstone-spire-' + f + '-' + fin,
+          a.position.add(new Vector3(side * (fin - 1) * 7, 11 + fin * 2, 3 + fin * 2)),
+          24 + fin * 3, 4.2, fin === 1 ? warm : rock, 7, [0, 0, side * (0.12 + fin * 0.035)], 0.35);
+      }
     }
   } else if (index === 7) {
     // Nacre City: vertical alien skyline, elevated bridges and luminous sky lanes.
@@ -311,7 +320,7 @@ export function buildMapIdentity(scene, mapDef, samples) {
       void spoke; void light;
     }
   } else if (index === 17) {
-    // Mycelial Depths: cavern arches, vast mushroom trunks and spore clouds.
+    // Mycelial Depths: vast mushroom trunks, branching tendrils and spore clouds; no arches.
     for (const [f, side] of [[0.13, -1], [0.34, 1], [0.57, -1], [0.8, 1]]) {
       const a = anchor(samples, f, side, 22, 0);
       const cap = sphere(scene, root, 'mycelium-giant-cap-' + f, a.position.add(new Vector3(0, 24, 0)), [17, 5, 14], warm);
@@ -321,7 +330,12 @@ export function buildMapIdentity(scene, mapDef, samples) {
           a.position.add(new Vector3(side * (k - 2.5) * 4, 10 + (k % 2) * 5, k * 2)), [2.2, 3.5, 2.2], glow);
         makeAnimated(root, spore, 'y', 0.11 + k * 0.01, 0);
       }
-      ring(scene, root, 'mycelium-cave-arch-' + f, cap.position.add(new Vector3(0, 4, 0)), 31, 1.1, dark, [0.5, 0, 0.2]);
+      tube(scene, root, 'mycelium-branching-root-' + f, [
+        cap.position.add(new Vector3(-13, 3, -4)),
+        cap.position.add(new Vector3(-5, 10, 0)),
+        cap.position.add(new Vector3(2, 7, 5)),
+        cap.position.add(new Vector3(12, 14, 8)),
+      ], 0.9, dark);
     }
   } else if (index === 18) {
     // Nova Scar: wrecked orbital modules, torn solar sails and active flare fragments.
@@ -413,12 +427,14 @@ export function buildMapIdentity(scene, mapDef, samples) {
       cloud.material.alpha = 0.22;
     }
   } else if (index === 24) {
-    // Leviathan Graveyard: fossilized colossal ribs and vertebrae form organic flight arches.
+    // Leviathan Graveyard: fossilized vertical ribs and vertebrae rise beside the flight lane; no arches.
     for (const [f, side] of [[0.14, -1], [0.38, 1], [0.63, -1], [0.84, 1]]) {
       const a = anchor(samples, f, side, 27, 0);
       for (let k = 0; k < 7; k++) {
-        const rib = ring(scene, root, 'leviathan-rib-arch-' + f + '-' + k, a.position.add(new Vector3(side * (k - 3) * 2.4, 13, k * 1.2)), 23 + (k % 2) * 6, 0.85, rock, [0.08, 0, 0.24]);
-        rib.scaling.y = 1.35;
+        const rib = cylinder(scene, root, 'leviathan-vertical-rib-' + f + '-' + k,
+          a.position.add(new Vector3(side * (k - 3) * 2.4, 12, k * 1.2)),
+          25 + (k % 2) * 6, 1.6, rock, 7, [0.08, 0, side * 0.16], 0.35);
+        makeAnimated(root, rib, 'y', 0.003 + k * 0.0004, 0);
       }
       const spine = tube(scene, root, 'leviathan-spine-' + f, [
         a.position.add(new Vector3(-12, 2, -5)),
