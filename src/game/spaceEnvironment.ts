@@ -1401,6 +1401,129 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
   worldGroup.add(mesh);
 }
 
+
+function createNebulaParticleTexture(worldGroup: THREE.Group): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context is unavailable for nebula particle sprites.');
+  const gradient = ctx.createRadialGradient(size / 2, size / 2, 1, size / 2, size / 2, size * 0.48);
+  gradient.addColorStop(0, 'rgba(255,255,255,0.82)');
+  gradient.addColorStop(0.18, 'rgba(255,255,255,0.48)');
+  gradient.addColorStop(0.46, 'rgba(255,255,255,0.14)');
+  gradient.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return registerSpaceTexture(worldGroup, texture) as THREE.CanvasTexture;
+}
+
+function addVolumetricNebulaField(
+  map: MapDef,
+  spline: THREE.CatmullRomCurve3,
+  worldGroup: THREE.Group
+): void {
+  const profile = getSpaceWorldProfile(map.index);
+  const random = seededRandom(map.index * 1237 + 211);
+  const clusterCount = 7;
+  const mainCount = 7600;
+  const filamentCount = 4200;
+  const mainPositions = new Float32Array(mainCount * 3);
+  const mainColors = new Float32Array(mainCount * 3);
+  const filamentPositions = new Float32Array(filamentCount * 3);
+  const filamentColors = new Float32Array(filamentCount * 3);
+  const accent = new THREE.Color(profile.accent);
+  const atmosphere = new THREE.Color(profile.atmosphere);
+  const white = new THREE.Color(0xe4f3ff);
+
+  const gaussian = () => (random() + random() + random() + random() - 2) * 0.72;
+
+  for (let i = 0; i < mainCount; i++) {
+    const cluster = i % clusterCount;
+    const t = 0.08 + cluster * 0.132 + gaussian() * 0.012;
+    const point = spline.getPointAt(THREE.MathUtils.clamp(t, 0.015, 0.98));
+    const tangent = spline.getTangentAt(THREE.MathUtils.clamp(t, 0.015, 0.98)).normalize();
+    const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
+    const side = cluster % 2 === 0 ? 1 : -1;
+    const center = point.clone()
+      .addScaledVector(right, side * (1680 + (cluster % 3) * 330))
+      .add(new THREE.Vector3(0, 360 + (cluster % 4) * 155, -80 + gaussian() * 150));
+    const p = center
+      .addScaledVector(right, gaussian() * 720)
+      .add(new THREE.Vector3(gaussian() * 310, gaussian() * 360, gaussian() * 690));
+    mainPositions.set([p.x, p.y, p.z], i * 3);
+    const color = (i % 5 === 0 ? white : i % 2 === 0 ? accent : atmosphere)
+      .clone()
+      .multiplyScalar(0.28 + random() * 0.62);
+    mainColors.set([color.r, color.g, color.b], i * 3);
+  }
+
+  for (let i = 0; i < filamentCount; i++) {
+    const cluster = i % clusterCount;
+    const t = 0.09 + cluster * 0.13 + gaussian() * 0.018;
+    const point = spline.getPointAt(THREE.MathUtils.clamp(t, 0.015, 0.98));
+    const tangent = spline.getTangentAt(THREE.MathUtils.clamp(t, 0.015, 0.98)).normalize();
+    const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
+    const side = cluster % 2 === 0 ? -1 : 1;
+    const p = point
+      .addScaledVector(right, side * (1400 + (cluster % 3) * 310 + gaussian() * 520))
+      .add(new THREE.Vector3(gaussian() * 360, 250 + gaussian() * 520, gaussian() * 760));
+    filamentPositions.set([p.x, p.y, p.z], i * 3);
+    const color = (i % 4 === 0 ? white : i % 3 === 0 ? accent : atmosphere)
+      .clone()
+      .multiplyScalar(0.42 + random() * 0.72);
+    filamentColors.set([color.r, color.g, color.b], i * 3);
+  }
+
+  const sprite = createNebulaParticleTexture(worldGroup);
+  const mainGeometry = new THREE.BufferGeometry();
+  mainGeometry.setAttribute('position', new THREE.BufferAttribute(mainPositions, 3));
+  mainGeometry.setAttribute('color', new THREE.BufferAttribute(mainColors, 3));
+  const mainClouds = new THREE.Points(
+    mainGeometry,
+    new THREE.PointsMaterial({
+      map: sprite,
+      size: 178,
+      sizeAttenuation: true,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.105,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    })
+  );
+  mainClouds.name = `volumetric-nebula-clouds-${map.index}`;
+  mainClouds.userData.driftRate = 0.035;
+  worldGroup.add(mainClouds);
+
+  const filamentGeometry = new THREE.BufferGeometry();
+  filamentGeometry.setAttribute('position', new THREE.BufferAttribute(filamentPositions, 3));
+  filamentGeometry.setAttribute('color', new THREE.BufferAttribute(filamentColors, 3));
+  const filaments = new THREE.Points(
+    filamentGeometry,
+    new THREE.PointsMaterial({
+      map: sprite,
+      size: 48,
+      sizeAttenuation: true,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.2,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    })
+  );
+  filaments.name = `volumetric-nebula-filaments-${map.index}`;
+  filaments.userData.driftRate = -0.022;
+  worldGroup.add(filaments);
+}
+
 export function buildSpaceEnvironment(
   map: MapDef,
   spline: THREE.CatmullRomCurve3,
@@ -1549,6 +1672,7 @@ export function buildSpaceEnvironment(
   galaxy.name = `distant-spiral-galaxy-${map.index}`;
   worldGroup.add(galaxy);
 
+  addVolumetricNebulaField(map, spline, worldGroup);
   addCelestialBody(map, spline, worldGroup, textures);
   addSignatureStructure(map, spline, worldGroup, textures);
   addMapHeroLandmark(map, spline, worldGroup, textures);
