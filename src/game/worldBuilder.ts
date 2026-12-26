@@ -853,214 +853,6 @@ function normalizeExtrudeUvs(geo: THREE.BufferGeometry, tileMeters = 105): void 
   uv.needsUpdate = true;
 }
 
-/**
- * Creates a true sculpted mountain/rock/ice/bunker massif with a carved front-to-back
- * arched cave tunnel cutout, stalactites, interior guide strips, and clear exit silhouette.
- */
-function buildSculptedCaveMassif(
-  boreR: number,
-  tunnelLen: number,
-  shellMat: THREE.Material,
-  innerGlowMat: THREE.Material,
-  accentMat: THREE.Material,
-  seed: number,
-  addStalactites = true
-): THREE.Group {
-  const cave = new THREE.Group();
-  const outer = new THREE.Shape();
-  const w = boreR + 13.5;
-  const hTop = boreR + 14.5;
-  const hBot = -boreR - 18;
-
-  // Organic craggy mountain massif exterior silhouette
-  outer.moveTo(-w * 1.18, hBot);
-  outer.lineTo(-w * 1.12, -boreR * 0.15);
-  outer.lineTo(-w * 0.96, boreR * 0.72 + Math.sin(seed) * 1.8);
-  outer.lineTo(-w * 0.56, hTop * 0.92 + Math.cos(seed * 1.7) * 2.2);
-  outer.lineTo(-w * 0.12, hTop + 3.2 + Math.sin(seed * 2.3) * 1.5);
-  outer.lineTo(w * 0.34, hTop * 0.96 + Math.cos(seed * 1.1) * 2.0);
-  outer.lineTo(w * 0.78, hTop * 0.78 + Math.sin(seed * 2.9) * 1.6);
-  outer.lineTo(w * 1.1, boreR * 0.12);
-  outer.lineTo(w * 1.18, hBot);
-  outer.closePath();
-
-  // Carved arched cave opening hole (entrance & exit visible straight through!)
-  const hole = new THREE.Path();
-  const segs = 16;
-  for (let s = 0; s <= segs; s++) {
-    const ang = (s / segs) * Math.PI * 2;
-    const jitter = 1 + Math.sin(ang * 3 + seed) * 0.055;
-    const hx = Math.cos(ang) * boreR * jitter;
-    const hy = Math.sin(ang) * (boreR * (ang > 0 && ang < Math.PI ? 1.02 : 0.88)) * jitter;
-    if (s === 0) hole.moveTo(hx, hy);
-    else hole.lineTo(hx, hy);
-  }
-  outer.holes.push(hole);
-
-  const geo = new THREE.ExtrudeGeometry(outer, {
-    depth: tunnelLen,
-    bevelEnabled: true,
-    bevelThickness: 2.2,
-    bevelSize: 1.4,
-    bevelSegments: 2,
-    curveSegments: 10,
-  });
-  geo.translate(0, 0, -tunnelLen * 0.5);
-  normalizeExtrudeUvs(geo, 105);
-  const massif = new THREE.Mesh(geo, shellMat);
-  cave.add(massif);
-
-  // Subtle recessed interior cave lighting rails along floor & vaulted ribs (guides eye straight through to exit!)
-  for (const sx of [-boreR * 0.56, boreR * 0.56]) {
-    const rail = new THREE.Mesh(
-      new THREE.BoxGeometry(0.55, 0.45, tunnelLen + 2.8),
-      innerGlowMat
-    );
-    rail.position.set(sx, -boreR * 0.76, 0);
-    cave.add(rail);
-  }
-
-  // Faceted chamfered square entrance & exit frame accents (warm golden mouth, cyan exit glow!)
-  for (const zPos of [-tunnelLen * 0.5 - 1.3, 0, tunnelLen * 0.5 + 1.3]) {
-    const rimMat = zPos < 0 ? accentMat : innerGlowMat;
-    const segLen = boreR * 1.15;
-    const topBar = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.55, 0.85), rimMat);
-    topBar.position.set(0, boreR * 0.96, zPos);
-    cave.add(topBar);
-    const botBar = new THREE.Mesh(new THREE.BoxGeometry(segLen * 1.25, 0.5, 0.85), rimMat);
-    botBar.position.set(0, -boreR * 0.84, zPos);
-    cave.add(botBar);
-  }
-
-  // Organic stalactites hanging around mouth lip (outside safe boreR clearance!)
-  if (addStalactites) {
-    for (const zSide of [-1, 1]) {
-      for (let i = -2; i <= 2; i++) {
-        if (i === 0) continue;
-        const angle = Math.PI * 0.5 + i * 0.34;
-        const coneH = 2.6 + ((Math.abs(i * 7 + seed) % 3) * 0.9);
-        const stal = new THREE.Mesh(
-          new THREE.ConeGeometry(0.95, coneH, 6),
-          shellMat
-        );
-        stal.rotation.x = Math.PI;
-        stal.position.set(
-          Math.cos(angle) * (boreR + 0.9),
-          Math.sin(angle) * (boreR + 0.9) - 0.8,
-          zSide * (tunnelLen * 0.5 + 0.4)
-        );
-        cave.add(stal);
-      }
-    }
-  }
-  return cave;
-}
-
-/**
- * Builds a hollow chamfered neon square/diamond speed frame (Antarctica-inspired, zero circular rings!).
- */
-function buildNeonSquareFrame(
-  halfSize: number,
-  thickness: number,
-  depth: number,
-  mat: THREE.Material
-): THREE.Group {
-  const frame = new THREE.Group();
-  const span = halfSize * 2 + thickness;
-  const top = new THREE.Mesh(new THREE.BoxGeometry(span, thickness, depth), mat);
-  top.position.y = halfSize;
-  const bot = new THREE.Mesh(new THREE.BoxGeometry(span, thickness, depth), mat);
-  bot.position.y = -halfSize;
-  const left = new THREE.Mesh(new THREE.BoxGeometry(thickness, span, depth), mat);
-  left.position.x = -halfSize;
-  const right = new THREE.Mesh(new THREE.BoxGeometry(thickness, span, depth), mat);
-  right.position.x = halfSize;
-  frame.add(top, bot, left, right);
-  return frame;
-}
-
-function buildOrbitalTunnel(
-  boreRadius: number,
-  tunnelLength: number,
-  hullMaterial: THREE.Material,
-  glowMaterial: THREE.Material,
-  trimMaterial: THREE.Material
-): THREE.Group {
-  const tunnel = new THREE.Group();
-  const outerRadius = boreRadius + 16;
-  const ringPositions = [-tunnelLength * 0.5, -tunnelLength * 0.17, tunnelLength * 0.17, tunnelLength * 0.5];
-
-  for (let i = 0; i < ringPositions.length; i++) {
-    const z = ringPositions[i];
-    const bulkhead = new THREE.Mesh(
-      new THREE.TorusGeometry(outerRadius, i === 0 || i === ringPositions.length - 1 ? 3.8 : 2.4, 12, 72),
-      hullMaterial
-    );
-    bulkhead.position.z = z;
-    tunnel.add(bulkhead);
-
-    const innerEmitter = new THREE.Mesh(
-      new THREE.TorusGeometry(boreRadius + 2.2, 0.7, 8, 72),
-      glowMaterial
-    );
-    innerEmitter.position.z = z;
-    tunnel.add(innerEmitter);
-
-    for (let panel = 0; panel < 8; panel++) {
-      const angle = (panel / 8) * Math.PI * 2;
-      const rib = new THREE.Mesh(
-        new THREE.BoxGeometry(7.5, 2.8, 5.2),
-        trimMaterial
-      );
-      rib.position.set(Math.cos(angle) * (boreRadius + 10), Math.sin(angle) * (boreRadius + 10), z);
-      rib.rotation.z = angle;
-      tunnel.add(rib);
-    }
-  }
-
-  for (const sign of [-1, 1]) {
-    const sideRail = new THREE.Mesh(
-      new THREE.BoxGeometry(4.5, 8.5, tunnelLength + 4),
-      trimMaterial
-    );
-    sideRail.position.set(sign * (boreRadius + 14), 0, 0);
-    tunnel.add(sideRail);
-
-    const upperShield = new THREE.Mesh(
-      new THREE.BoxGeometry(20, 4.5, tunnelLength + 4),
-      hullMaterial
-    );
-    upperShield.position.set(sign * (boreRadius + 5), boreRadius + 20, 0);
-    upperShield.rotation.z = sign * 0.08;
-    tunnel.add(upperShield);
-
-    const lowerShield = upperShield.clone();
-    lowerShield.position.y = -boreRadius - 20;
-    tunnel.add(lowerShield);
-
-    for (let light = 0; light < 7; light++) {
-      const lamp = new THREE.Mesh(
-        new THREE.BoxGeometry(1.2, 1.2, 2.2),
-        glowMaterial
-      );
-      lamp.position.set(sign * (boreRadius + 11), 0, -tunnelLength * 0.43 + light * (tunnelLength * 0.143));
-      tunnel.add(lamp);
-    }
-  }
-
-  const topRail = new THREE.Mesh(
-    new THREE.BoxGeometry(5, 4.5, tunnelLength + 4),
-    trimMaterial
-  );
-  topRail.position.y = boreRadius + 14;
-  tunnel.add(topRail);
-  const bottomRail = topRail.clone();
-  bottomRail.position.y = -boreRadius - 14;
-  tunnel.add(bottomRail);
-
-  return tunnel;
-}
-
 function buildBiomeObstacle(
   spec: ObstacleLogicSpec,
   spline: THREE.CatmullRomCurve3,
@@ -1223,50 +1015,69 @@ function buildBiomeObstacle(
       });
     }
   } else if (spec.kind === 'tunnel_shortcut_missile') {
-    // 2. Orbital pressure tunnel with an armored side bulkhead and a rocket shortcut.
+    // Open asteroid-scree detour: broken mineral fragments surround a navigable
+    // side channel. No enclosing cave, ring tunnel, bulkhead or arch is generated.
     const boreR = Math.max(7.6, spec.gapRadius);
-    const tunnelX = spec.offsetX;
-    const tunnelY = spec.offsetY;
-    const blockerSign = tunnelX >= 0 ? -1 : 1;
-    // Keep the opposite-flank ridge outside the central flight lane.
-    // Its world-space center matches the collision volume in obstaclePhysics.ts.
-    const blockerCenterX = blockerSign * 30 - tunnelX;
-    const blockerTopY = 13.5;
-
+    const routeSign = spec.offsetX >= 0 ? 1 : -1;
     const wallMat = techSurfaceMat;
     const caveGlowMat = spaceGlowMat;
+    const fragmentCount = 34;
+    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
 
-    // Opposite route is sealed by an armored orbital bulkhead, not a rock ridge.
-    const flank = new THREE.Mesh(
-      new THREE.BoxGeometry(30, 52, 22),
-      wallMat
-    );
-    flank.position.set(blockerCenterX, -tunnelY, 0);
-    group.add(flank);
-    for (let rib = 0; rib < 5; rib++) {
-      const panelRib = new THREE.Mesh(
-        new THREE.BoxGeometry(1.25, 45, 1.8),
-        caveGlowMat
+    for (let i = 0; i < fragmentCount; i++) {
+      const angle = i * goldenAngle + (spec.id % 5) * 0.31;
+      const radius = boreR + 1.15 + (i % 5) * 0.72;
+      const fragmentSize = 1.25 + ((i * 13 + spec.id * 7) % 17) * 0.13;
+      const geo = new THREE.IcosahedronGeometry(fragmentSize, 1);
+      const vertices = geo.getAttribute('position');
+      for (let vertex = 0; vertex < vertices.count; vertex++) {
+        const wave = 1 + Math.sin(vertex * 1.73 + i * 0.91) * 0.13 +
+          Math.cos(vertex * 0.63 + i * 1.27) * 0.07;
+        vertices.setXYZ(
+          vertex,
+          vertices.getX(vertex) * wave,
+          vertices.getY(vertex) * wave,
+          vertices.getZ(vertex) * wave
+        );
+      }
+      geo.computeVertexNormals();
+
+      const fragment = new THREE.Mesh(geo, i % 4 === 0 ? secondarySurfaceMat : wallMat);
+      fragment.position.set(
+        Math.cos(angle) * radius,
+        Math.sin(angle) * radius * 0.82,
+        ((i % 7) - 3) * 3.1 + Math.sin(angle * 2.4) * 2.5
       );
-      panelRib.position.set(blockerCenterX - 11 + rib * 5.5, -tunnelY, 11.6);
-      group.add(panelRib);
-    }
-    const bulkheadBeacon = new THREE.Mesh(
-      new THREE.SphereGeometry(2.8, 12, 10),
-      caveGlowMat
-    );
-    bulkheadBeacon.position.set(blockerCenterX, -tunnelY + 18, 12.2);
-    group.add(bulkheadBeacon);
+      fragment.rotation.set(angle * 0.23, angle * 0.51, angle * 0.37);
+      fragment.scale.set(1 + (i % 3) * 0.18, 0.72 + (i % 4) * 0.13, 0.8 + (i % 2) * 0.24);
+      group.add(fragment);
 
-    // Modular pressure tunnel with illuminated entry, four bulkheads, ribs and a clear exit.
-    const caveMassif = buildOrbitalTunnel(
-      boreR,
-      36,
-      wallMat,
-      caveGlowMat,
-      secondarySurfaceMat
-    );
-    group.add(caveMassif);
+      if (i % 4 === 0) {
+        const fracture = new THREE.Mesh(
+          new THREE.BoxGeometry(fragmentSize * 1.35, 0.12, 0.18),
+          caveGlowMat
+        );
+        fracture.position.copy(fragment.position);
+        fracture.rotation.copy(fragment.rotation);
+        group.add(fracture);
+      }
+    }
+
+    // Long fractured slabs create a broken, asymmetric debris silhouette.
+    for (let shard = 0; shard < 5; shard++) {
+      const side = shard % 2 === 0 ? 1 : -1;
+      const blade = new THREE.Mesh(
+        new THREE.BoxGeometry(1.6 + shard * 0.22, 8 + shard * 1.7, 2.2),
+        shard % 2 ? secondarySurfaceMat : wallMat
+      );
+      blade.position.set(side * (boreR + 5.2 + shard * 1.5), (shard - 2) * 2.6, (shard - 2) * 4.1);
+      blade.rotation.set(0.12 * shard, side * 0.18, side * (0.18 + shard * 0.035));
+      group.add(blade);
+    }
+
+    const routeBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(1.7, 1), caveGlowMat);
+    routeBeacon.position.set(routeSign * (boreR + 2.7), 2.4, -11.5);
+    group.add(routeBeacon);
 
     // Glowing +1 Rocket collectible visual hovering right inside cave belly
     const rocketVisual = new THREE.Group();
@@ -1463,45 +1274,49 @@ function buildBiomeObstacle(
     });
     group.add(slotGroup);
   } else if (spec.kind === 'closing_blast_doors') {
-    // 5. Heavy Chamfered Bunker Arch + Interlocking Trapezoidal Blast Jaws
+    // Independent side-mounted shutters: no portal frame or enclosing arch.
     const openHalfW = spec.gapRadius;
     doorBaseHalfGap = openHalfW;
-
-    const frameMat = mats.darkMat;
     const doorFaceMat = techSurfaceMat;
-    const housingFrame = buildNeonSquareFrame(openHalfW + 17.5, 2.6, 6.2, frameMat);
-    group.add(housingFrame);
+
+    for (const side of [-1, 1] as const) {
+      const pylon = new THREE.Mesh(new THREE.BoxGeometry(7.5, 39, 9.5), mats.darkMat);
+      pylon.position.set(side * (openHalfW + 18), 0, 0);
+      group.add(pylon);
+
+      const guide = new THREE.Mesh(new THREE.BoxGeometry(2.2, 34, 11), secondarySurfaceMat);
+      guide.position.set(side * (openHalfW + 12.6), 0, 0);
+      group.add(guide);
+
+      for (let rail = 0; rail < 3; rail++) {
+        const indicator = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.1, 7.2), spaceGlowMat);
+        indicator.position.set(side * (openHalfW + 13.8), 12 - rail * 10, 0.8);
+        group.add(indicator);
+      }
+    }
 
     const buildJaw = (side: -1 | 1) => {
       const jaw = new THREE.Group();
       const jawShape = new THREE.Shape();
-      // Interlocking beveled chevron blade shape (NOT a flat cube!)
       jawShape.moveTo(0, -15);
       jawShape.lineTo(side * 15, -15);
       jawShape.lineTo(side * 15, 15);
       jawShape.lineTo(0, 15);
-      jawShape.lineTo(-side * 4.2, 0); // biting chevron edge pointing inward!
+      jawShape.lineTo(-side * 4.2, 0);
       jawShape.closePath();
 
       const jawGeo = new THREE.ExtrudeGeometry(jawShape, {
-        depth: 4.4,
-        bevelEnabled: true,
-        bevelThickness: 0.8,
-        bevelSize: 0.6,
-        bevelSegments: 2,
+        depth: 4.4, bevelEnabled: true, bevelThickness: 0.8,
+        bevelSize: 0.6, bevelSegments: 2,
       });
       jawGeo.translate(0, 0, -2.2);
       normalizeExtrudeUvs(jawGeo, 75);
       jaw.add(new THREE.Mesh(jawGeo, doorFaceMat));
 
-      const edgeTop = new THREE.Mesh(new THREE.BoxGeometry(1.1, 15.8, 5.2), hazardMat);
-      edgeTop.position.set(-side * 2.1, 7.5, 0);
-      edgeTop.rotation.z = side * 0.27;
-      const edgeBot = new THREE.Mesh(new THREE.BoxGeometry(1.1, 15.8, 5.2), hazardMat);
-      edgeBot.position.set(-side * 2.1, -7.5, 0);
-      edgeBot.rotation.z = -side * 0.27;
-      jaw.add(edgeTop, edgeBot);
-
+      const warningEdge = new THREE.Mesh(new THREE.BoxGeometry(1.1, 28, 5.2), hazardMat);
+      warningEdge.position.set(-side * 2.1, 0, 0);
+      warningEdge.rotation.z = side * 0.12;
+      jaw.add(warningEdge);
       jaw.position.set(side * (openHalfW + 8), 0, 0);
       return jaw;
     };
@@ -1510,56 +1325,45 @@ function buildBiomeObstacle(
     doorRight = buildJaw(1);
     group.add(doorLeft, doorRight);
   } else if (spec.kind === 'bridge_underpass_skim') {
-    // 6. Orbital transit truss with a clear lower fly-through aperture.
+    // A straight elevated transit deck on isolated side pylons. The lower flight
+    // lane is open; no curved underside, enclosed tunnel or arch-shaped supports.
     const deckHalfW = Math.max(15, spec.gapRadius);
     const deckH = Math.max(2.3, spec.pillarRadius) * 2;
+    const deckUndersideY = deckH * 0.85;
     const deckMat = techSurfaceMat;
 
-    // Sweeping armored transit arch spans the route; the lower pressure lane remains clear.
-    const bridgeShape = new THREE.Shape();
-    bridgeShape.moveTo(-deckHalfW - 18, -46);
-    bridgeShape.lineTo(-deckHalfW - 14, deckH * 0.85);
-    bridgeShape.lineTo(deckHalfW + 14, deckH * 0.85);
-    bridgeShape.lineTo(deckHalfW + 18, -46);
-    bridgeShape.lineTo(deckHalfW - 1.5, -46);
-    bridgeShape.quadraticCurveTo(deckHalfW - 2.0, -deckH * 0.5, 0, -deckH * 0.48);
-    bridgeShape.quadraticCurveTo(-deckHalfW + 2.0, -deckH * 0.5, -deckHalfW + 1.5, -46);
-    bridgeShape.closePath();
-
-    const bridgeGeo = new THREE.ExtrudeGeometry(bridgeShape, {
-      depth: 16,
-      bevelEnabled: true,
-      bevelThickness: 1.1,
-      bevelSize: 0.9,
-      bevelSegments: 2,
-      curveSegments: 16,
-    });
-    bridgeGeo.translate(0, 0, -8);
-    normalizeExtrudeUvs(bridgeGeo, 105);
-    group.add(new THREE.Mesh(bridgeGeo, deckMat));
-
-    // High-visibility ion rail sits above the lower fly-through opening.
-    const trimBar = new THREE.Mesh(
-      new THREE.BoxGeometry(deckHalfW * 2 + 26, 0.9, 17.8),
-      hazardYellowMat
+    const deck = new THREE.Mesh(
+      new THREE.BoxGeometry((deckHalfW + 13) * 2, 4, 17.8),
+      deckMat
     );
-    trimBar.position.set(0, deckH * 0.85 + 0.65, 0);
-    group.add(trimBar);
+    deck.position.set(0, deckUndersideY + 2, 0);
+    group.add(deck);
 
-    // Directional holographic markers indicate the lower route under the orbital truss.
+    const topArmor = new THREE.Mesh(
+      new THREE.BoxGeometry((deckHalfW + 13) * 2.04, 0.9, 18.6),
+      secondarySurfaceMat
+    );
+    topArmor.position.set(0, deckUndersideY + 4.3, 0);
+    group.add(topArmor);
+
+    for (const side of [-1, 1] as const) {
+      const support = new THREE.Mesh(new THREE.BoxGeometry(4.5, 47, 7.5), techSurfaceMat);
+      support.position.set(side * (deckHalfW + 8), deckUndersideY - 23.5, 0);
+      group.add(support);
+
+      const supportBeacon = new THREE.Mesh(new THREE.BoxGeometry(4.9, 0.8, 8.1), hazardYellowMat);
+      supportBeacon.position.set(side * (deckHalfW + 8), deckUndersideY - 3, 0);
+      group.add(supportBeacon);
+    }
+
     for (let ai = 0; ai < 2; ai++) {
       const arrow = createTranslucentArrowMesh(0xfbbf24, 'down', 2.05, 0.86);
-      const baseY = -deckH * 0.5 - 3.6 - ai * 3.4;
+      const baseY = deckUndersideY - 7.2 - ai * 3.4;
       arrow.group.position.set(0, baseY, -9);
       group.add(arrow.group);
       animatedArrows.push({
-        obj: arrow.group,
-        mat: arrow.mat,
-        axis: 'y',
-        dir: -1,
-        basePos: baseY,
-        phase: ai * 0.8 + spec.id,
-        baseOpacity: 0.86,
+        obj: arrow.group, mat: arrow.mat, axis: 'y', dir: -1,
+        basePos: baseY, phase: ai * 0.8 + spec.id, baseOpacity: 0.86,
       });
     }
   } else if (spec.kind === 'aa_flak_curtain') {
