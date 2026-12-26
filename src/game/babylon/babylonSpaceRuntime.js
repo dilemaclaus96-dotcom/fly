@@ -1915,7 +1915,6 @@ export class BabylonSpaceRuntime {
     const planetMeshSet = new Set(planetMeshes);
     const spaceMeshSet = new Set(spaceMeshes);
     const stationMeshSet = new Set(stationMeshes);
-    const asteroidMeshSet = new Set(asteroidMeshes);
     const environmentMeshes = this.scene.meshes.filter(
       (mesh) =>
         !aircraftMeshSet.has(mesh) &&
@@ -1937,7 +1936,7 @@ export class BabylonSpaceRuntime {
     // Aircraft and distant celestial layers ignore global fog to retain crisp silhouettes.
     for (const mesh of aircraftMeshes.concat(spaceMeshes).concat(planetMeshes)) mesh.applyFog = false;
 
-    const worldAndCourseMeshes = environmentMeshes.concat(courseMeshes);
+    const worldAndCourseMeshes = environmentMeshes.concat(stationMeshes, asteroidMeshes, courseMeshes);
     sun.includedOnlyMeshes = worldAndCourseMeshes;
     fill.includedOnlyMeshes = worldAndCourseMeshes;
     rim.includedOnlyMeshes = worldAndCourseMeshes;
@@ -1974,7 +1973,8 @@ export class BabylonSpaceRuntime {
         mesh.name.includes('pagoda-') ||
         mesh.name.includes('lumen-') ||
         mesh.name.includes('ashen-moon-') ||
-        mesh.name.includes('astra-shipyard-')
+        mesh.name.includes('astra-shipyard-') ||
+        mesh.name.includes('highway-')
       ),
     ];
     for (const mesh of solidShadowCasters.slice(0, 220)) {
