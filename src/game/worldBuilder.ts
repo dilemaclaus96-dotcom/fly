@@ -590,6 +590,8 @@ function createStartFinishGantry(
   tangent: THREE.Vector3,
   isFinish: boolean,
   accentHex: number,
+  orbitalTexture: THREE.Texture | null,
+  bumpTexture: THREE.Texture,
   lang: 'ru' | 'en' = 'ru'
 ): { group: THREE.Group; lights: THREE.MeshBasicMaterial[] } {
   const group = new THREE.Group();
@@ -600,15 +602,21 @@ function createStartFinishGantry(
   const lights: THREE.MeshBasicMaterial[] = [];
   const hull = new THREE.MeshPhysicalMaterial({
     color: 0x18263a,
-    metalness: 0.92,
-    roughness: 0.2,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.18,
+    map: orbitalTexture,
+    bumpMap: bumpTexture,
+    bumpScale: 0.12,
+    metalness: 0.94,
+    roughness: 0.19,
+    clearcoat: 0.9,
+    clearcoatRoughness: 0.14,
   });
   const titanium = new THREE.MeshStandardMaterial({
     color: 0x72869d,
-    metalness: 0.88,
-    roughness: 0.24,
+    map: orbitalTexture,
+    bumpMap: bumpTexture,
+    bumpScale: 0.07,
+    metalness: 0.9,
+    roughness: 0.23,
   });
   const accent = new THREE.MeshBasicMaterial({ color: accentHex });
   const warm = new THREE.MeshBasicMaterial({ color: isFinish ? 0xff8a54 : 0x6cecff });
@@ -2708,12 +2716,12 @@ export function buildRaceWorld(
   // 6. Start & Finish Gantries
   const startPt = spline.getPointAt(0.014);
   const startTan = spline.getTangentAt(0.014).normalize();
-  const startGantry = createStartFinishGantry(startPt, startTan, false, p.ringAccent, lang);
+  const startGantry = createStartFinishGantry(startPt, startTan, false, p.ringAccent, textures.orbitalGateHull ?? textures.obsOrbital, textures.bumpTex, lang);
   worldGroup.add(startGantry.group);
 
   const finishPt = spline.getPointAt(0.992);
   const finishTan = spline.getTangentAt(0.992).normalize();
-  const finishGantry = createStartFinishGantry(finishPt, finishTan, true, 0xff5a1f, lang);
+  const finishGantry = createStartFinishGantry(finishPt, finishTan, true, 0xff5a1f, textures.orbitalGateHull ?? textures.obsOrbital, textures.bumpTex, lang);
   worldGroup.add(finishGantry.group);
 
   // Shared soft additive radial glow textures positioned BEHIND pickups (never slicing across or covering!)
