@@ -1131,8 +1131,8 @@ export class BabylonSpaceRuntime {
     this.scene.fogDensity = clamp(palette.fogDensity * 1.6, 0.00008, 0.0007);
     this.scene.fogColor = fog.scale(0.32);
     this.scene.imageProcessingConfiguration.toneMappingEnabled = true;
-    this.scene.imageProcessingConfiguration.exposure = 1.16;
-    this.scene.imageProcessingConfiguration.contrast = 1.14;
+    this.scene.imageProcessingConfiguration.exposure = 1.24;
+    this.scene.imageProcessingConfiguration.contrast = 1.08;
 
     this.camera = new FreeCamera('flight-follow-camera', new Vector3(0, 24, -26), this.scene);
     this.camera.minZ = 0.15;
@@ -1144,9 +1144,9 @@ export class BabylonSpaceRuntime {
     sun.intensity = clamp(palette.sunIntensity * 0.68, 0.8, 2.2);
     sun.diffuse = hexColor(palette.sunColor);
     const fill = new HemisphericLight('map-' + this.mapDef.id + '-planet-bounce', new Vector3(0, 1, 0), this.scene);
-    fill.intensity = 0.68;
+    fill.intensity = 0.86;
     fill.diffuse = hexColor(palette.hemiSky);
-    fill.groundColor = hexColor(palette.hemiGround);
+    fill.groundColor = hexColor(palette.hemiGround).scale(1.12);
     const rim = new PointLight('map-' + this.mapDef.id + '-cyan-rim', new Vector3(-28, 28, 48), this.scene);
     rim.diffuse = hexColor(palette.ringColor);
     rim.intensity = 88;
@@ -1199,6 +1199,29 @@ export class BabylonSpaceRuntime {
 
     this.shipRoot = createAircraft(this.scene, this.planeDef);
     this.shipRoot.position.set(samples[0].x, samples[0].y + 1.2, -9);
+
+    // Aircraft-only lighting: these local lights illuminate the airframe, not the world.
+    const aircraftMeshes = this.shipRoot.getChildMeshes(false);
+    const aircraftKey = new PointLight('aircraft-' + this.planeDef.id + '-cool-key', new Vector3(-9, 7, -5), this.scene);
+    aircraftKey.diffuse = new Color3(0.78, 0.9, 1.0);
+    aircraftKey.intensity = 24;
+    aircraftKey.range = 68;
+    aircraftKey.parent = this.shipRoot;
+    aircraftKey.includeOnlyMeshes = aircraftMeshes;
+
+    const aircraftFill = new PointLight('aircraft-' + this.planeDef.id + '-warm-fill', new Vector3(9, 2, 1), this.scene);
+    aircraftFill.diffuse = new Color3(1.0, 0.66, 0.38);
+    aircraftFill.intensity = 13;
+    aircraftFill.range = 48;
+    aircraftFill.parent = this.shipRoot;
+    aircraftFill.includeOnlyMeshes = aircraftMeshes;
+
+    const aircraftRim = new PointLight('aircraft-' + this.planeDef.id + '-ion-rim', new Vector3(0, 5, 14), this.scene);
+    aircraftRim.diffuse = hexColor(this.mapDef.palette.ringColor);
+    aircraftRim.intensity = 28;
+    aircraftRim.range = 58;
+    aircraftRim.parent = this.shipRoot;
+    aircraftRim.includeOnlyMeshes = aircraftMeshes;
     this.planeMass = this.shipRoot.metadata.spec.mass;
     this.planeBody = this.world.createRigidBody(
       this.rapier.RigidBodyDesc.dynamic()
