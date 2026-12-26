@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MAPS } from './airCatalog';
-import { evaluateObstacleInteraction } from './obstaclePhysics';
+import { evaluateObstacleInteraction, getDynamicObstacleOffsets } from './obstaclePhysics';
 import {
   buildInterleavedEncounterSequence,
   buildMapEncounterSpecs,
@@ -18,6 +18,28 @@ test('Aurora Drift uses the unique crystal shear weave route with a clear center
   assert.equal(weave.length, 8);
   assert.ok(weave.every((spec) => spec.gapRadius >= 8 && spec.pillarTopY === 36));
   assert.ok(weave.some((spec) => spec.motionType === 'oscillate_x'), 'Some aurora fins should shift across the route');
+
+  const obstacle = weave.find((spec) => spec.motionType === 'oscillate_x') ?? weave[0];
+  const elapsedSec = 0.73;
+  const lane = getDynamicObstacleOffsets(obstacle, elapsedSec);
+  const clean = evaluateObstacleInteraction(
+    obstacle.t, obstacle.t - 0.01, lane.offsetX, lane.offsetY, obstacle, elapsedSec
+  );
+  assert.equal(clean.outcome, 'clean_pass');
+  assert.equal(clean.rewardKind, 'aurora_weave');
+
+  const near = evaluateObstacleInteraction(
+    obstacle.t, obstacle.t - 0.01,
+    lane.offsetX + obstacle.gapRadius, lane.offsetY, obstacle, elapsedSec
+  );
+  assert.equal(near.outcome, 'near_miss');
+
+  const hit = evaluateObstacleInteraction(
+    obstacle.t, obstacle.t - 0.01,
+    lane.offsetX + obstacle.gapRadius + 4.5, lane.offsetY, obstacle, elapsedSec
+  );
+  assert.equal(hit.outcome, 'hit');
+  assert.ok(hit.damage > 0);
 });
 
 test('Obsidian Canyon, Crimson Pagoda and Iron Fortress use bespoke route geometry and collision rewards', () => {
