@@ -1411,7 +1411,7 @@ export function buildSpaceEnvironment(
 
   const skyTexture = createSkyTexture(map, textures.skyOrbital, worldGroup);
   const skyMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(Math.max(26000, splineLength * 2.8), 64, 40),
+    new THREE.SphereGeometry(9000, 64, 40),
     new THREE.MeshBasicMaterial({
       map: skyTexture,
       color: 0xffffff,
