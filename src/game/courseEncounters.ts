@@ -6,6 +6,7 @@ export type EncounterMechanicKind =
   | 'tunnel_shortcut_missile'
   | 'roller_crest_hills'
   | 'razor_canyon_slot'
+  | 'aurora_shear_weave'
   | 'closing_blast_doors'
   | 'bridge_underpass_skim'
   | 'aa_flak_curtain'
@@ -17,6 +18,7 @@ export const SET_PIECE_CATALOG_10 = [
   'tunnel_shortcut_missile',
   'roller_crest_hills',
   'razor_canyon_slot',
+  'aurora_shear_weave',
   'closing_blast_doors',
   'bridge_underpass_skim',
   'aa_flak_curtain',
@@ -130,7 +132,9 @@ const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
     gapScale: 0.95,
   },
   aurora_drift: {
-    counts: { razor_canyon_slot: 8, wall_boost_bank: 7, jetstream_slingshot: 6 },
+    // Aurora Drift: moving vertical crystal shear fins, banked ion walls and jetstream releases.
+    // The new weave replaces another repeated canyon-slot set piece with its own route geometry.
+    counts: { aurora_shear_weave: 8, wall_boost_bank: 7, jetstream_slingshot: 6 },
     motionProbability: 0.55,
     gapScale: 0.94,
   },
@@ -401,6 +405,28 @@ export function buildMapEncounterSpecs(
         motionSpeed: 1.0 + tier * 0.05,
         motionPhase: seedPhase,
         damageMultiplier: damageScale * 0.92,
+        lethal: false,
+        resolved: false,
+      });
+    } else if (kind === 'aurora_shear_weave') {
+      // A sequence of vertical aurora fins leaves a moving, readable flight corridor.
+      const safeHalfWidth = Number(Math.max(8.2, 10.8 * mix.gapScale - tier * 0.1).toFixed(2));
+      const motionType: ObstacleMotionType = canMove ? 'oscillate_x' : 'static';
+      specs.push({
+        id: i + 1,
+        kind: 'aurora_shear_weave',
+        variant: (i + map.index) % 4,
+        t,
+        offsetX: Math.round(sideSign * maxLat * 0.34 * waveFrac),
+        offsetY: Number((Math.sin(seedPhase) * 1.8).toFixed(2)),
+        gapRadius: safeHalfWidth,
+        pillarRadius: 2.2,
+        pillarTopY: 36,
+        motionType,
+        motionAmp: motionType === 'oscillate_x' ? 2.2 + tier * 0.12 : 0,
+        motionSpeed: 0.85 + tier * 0.04,
+        motionPhase: seedPhase,
+        damageMultiplier: damageScale * 0.9,
         lethal: false,
         resolved: false,
       });
