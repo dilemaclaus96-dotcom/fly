@@ -68,7 +68,10 @@ export interface UpcomingRouteHint {
     | 'under_bridge'
     | 'wall_boost'
     | 'knife_edge'
-    | 'aurora_weave';
+    | 'aurora_weave'
+    | 'reef_slalom'
+    | 'lantern_switchback'
+    | 'fortress_shield';
   dir: 'up' | 'down' | 'left' | 'right';
   label: string;
   tone: 'cyan' | 'red' | 'gold';
@@ -3067,6 +3070,15 @@ export class AirRaceEngine {
         } else if (res.rewardKind === 'chevron') {
           this.audio.playRingPass();
           this.showBanner(t.chevronBoost, 'cyan', 1.15);
+        } else if (res.rewardKind === 'reef_slalom') {
+          this.audio.playLaserClear();
+          this.showBanner(t.reefSlalomClear, 'cyan', 1.3);
+        } else if (res.rewardKind === 'lantern_switchback') {
+          this.audio.playRingPass();
+          this.showBanner(t.lanternSwitchbackClear, 'gold', 1.3);
+        } else if (res.rewardKind === 'fortress_shield') {
+          this.audio.playLaserClear();
+          this.showBanner(t.fortressShieldClear, 'cyan', 1.3);
         } else {
           this.audio.playRingPass();
           this.showBanner(t.cleanPass, 'cyan', 1.15);
@@ -3086,6 +3098,15 @@ export class AirRaceEngine {
         } else if (res.rewardKind === 'thermal' || res.rewardKind === 'jetstream') {
           this.audio.playThermalUpdraft();
           this.showBanner(t.jetstreamBoost, 'cyan', 1.05);
+        } else if (res.rewardKind === 'reef_slalom') {
+          this.audio.playLaserClear();
+          this.showBanner(t.reefSlalomNear, 'cyan', 1.05);
+        } else if (res.rewardKind === 'lantern_switchback') {
+          this.audio.playRingPass();
+          this.showBanner(t.lanternSwitchbackNear, 'gold', 1.05);
+        } else if (res.rewardKind === 'fortress_shield') {
+          this.audio.playLaserClear();
+          this.showBanner(t.fortressShieldNear, 'cyan', 1.05);
         } else {
           this.showBanner(t.nearMiss, 'cyan', 0.95);
         }
@@ -3929,6 +3950,30 @@ export class AirRaceEngine {
           kind: 'aurora_weave',
           dir: o.spec.offsetX >= 0 ? 'right' : 'left',
           label: str.hintAuroraWeave,
+          tone: 'cyan',
+        };
+      }
+      if (o.spec.kind === 'obsidian_reef_slalom') {
+        return {
+          kind: 'reef_slalom',
+          dir: o.spec.offsetX >= 0 ? 'right' : 'left',
+          label: str.hintReefSlalom,
+          tone: 'cyan',
+        };
+      }
+      if (o.spec.kind === 'pagoda_lantern_switchback') {
+        return {
+          kind: 'lantern_switchback',
+          dir: o.spec.offsetX >= 0 ? 'right' : 'left',
+          label: str.hintLanternSwitchback,
+          tone: 'gold',
+        };
+      }
+      if (o.spec.kind === 'fortress_shield_sweep') {
+        return {
+          kind: 'fortress_shield',
+          dir: o.spec.offsetX >= 0 ? 'right' : 'left',
+          label: str.hintFortressShield,
           tone: 'cyan',
         };
       }
