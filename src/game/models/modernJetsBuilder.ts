@@ -630,10 +630,29 @@ function buildSokolGoldRig(visibleMissiles: number, isSoftwareGl: boolean): Airc
     root.add(vtEdges);
   }
 
-  // 6. Flat Stealth Exhaust Slot Nozzles + Dorsal Anti-Collision Beacon
+  // 6. Flat Galactic Plasma Exhaust Slot Nozzles + Glowing Omega Energy Strips
+  const omegaGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xffd66e,
+    toneMapped: false,
+  });
+  const omegaSpine = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.042, 2.55), omegaGlowMat);
+  omegaSpine.position.set(0, 0.72, -0.05);
+  omegaSpine.rotation.x = 0.07;
+  root.add(omegaSpine);
+  for (const side of [-1, 1]) {
+    const omegaWingStrip = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.036, 0.11), omegaGlowMat);
+    omegaWingStrip.position.set(side * 2.55, -0.01, 0.85);
+    omegaWingStrip.rotation.y = side * -0.72;
+    root.add(omegaWingStrip);
+    const intakeGlow = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.035, 0.04), omegaGlowMat);
+    intakeGlow.position.set(side * 0.9, 0.04, -1.42);
+    root.add(intakeGlow);
+  }
+
   const afterburners: THREE.Mesh[] = [];
+  const omegaFlameHex = getPlaneById('sokol_x_gold').flameColor;
   for (const nx of [-0.46, 0.46]) {
-    const noz = createJetExhaustNozzle(nx, -0.04, 3.28, 0.32, 0xff6b2b, true);
+    const noz = createJetExhaustNozzle(nx, -0.04, 3.28, 0.32, omegaFlameHex, true);
     root.add(noz.group);
     afterburners.push(noz.flame);
   }
