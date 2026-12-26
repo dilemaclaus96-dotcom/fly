@@ -4,6 +4,17 @@ import type { MapDef } from './airCatalog';
 export type CelestialBodyKind = 'rocky' | 'ice' | 'gas' | 'crystal' | 'blackhole' | 'star';
 export type SpaceStructureKind = 'shipyard' | 'ring_station' | 'crystal_reef' | 'citadel' | 'solar_array' | 'chrono' | 'ark' | 'wreckage' | 'magnetar' | 'crown';
 
+export interface SpaceEnvironmentTextures {
+  skyOrbital: THREE.Texture | null;
+  orbitalGateHull: THREE.Texture | null;
+  satelliteSolarGold: THREE.Texture | null;
+  earthOrbit: THREE.Texture | null;
+  obsFuturistic: THREE.Texture | null;
+  obsSolarBronze: THREE.Texture | null;
+  obsHydroSteel: THREE.Texture | null;
+  bumpTex: THREE.Texture;
+}
+
 export interface SpaceWorldProfile {
   name: string;
   archetype: string;
@@ -67,7 +78,79 @@ function hex(value: number): string {
   return `#${value.toString(16).padStart(6, '0')}`;
 }
 
-function createSkyTexture(map: MapDef): THREE.CanvasTexture {
+function registerSpaceTexture(worldGroup: THREE.Group, texture: THREE.Texture): THREE.Texture {
+  const resources = (worldGroup.userData.spaceGeneratedTextures as THREE.Texture[] | undefined) ?? [];
+  resources.push(texture);
+  worldGroup.userData.spaceGeneratedTextures = resources;
+  return texture;
+}
+
+type NoiseLayer = { width: number; height: number; values: Float32Array };
+
+function makeNoiseLayers(seed: number): NoiseLayer[] {
+  const random = seededRandom(seed);
+  return [4, 8, 16, 32, 64, 128].map((width) => {
+    const height = Math.max(2, Math.floor(width / 2));
+    const values = new Float32Array(width * height);
+    for (let i = 0; i < values.length; i++) values[i] = random();
+    return { width, height, values };
+  });
+}
+
+function smooth01(value: number): number {
+  const x = THREE.MathUtils.clamp(value, 0, 1);
+  return x * x * (3 - 2 * x);
+}
+
+function sampleNoise(layer: NoiseLayer, u: number, v: number): number {
+  const x = (u - Math.floor(u)) * layer.width;
+  const y = THREE.MathUtils.clamp(v, 0, 0.999999) * (layer.height - 1);
+  const x0 = Math.floor(x) % layer.width;
+  const x1 = (x0 + 1) % layer.width;
+  const y0 = Math.floor(y);
+  const y1 = Math.min(layer.height - 1, y0 + 1);
+  const tx = smooth01(x - Math.floor(x));
+  const ty = smooth01(y - y0);
+  const a = layer.values[y0 * layer.width + x0];
+  const b = layer.values[y0 * layer.width + x1];
+  const c = layer.values[y1 * layer.width + x0];
+  const d = layer.values[y1 * layer.width + x1];
+  const top = THREE.MathUtils.lerp(a, b, tx);
+  const bottom = THREE.MathUtils.lerp(c, d, tx);
+  return THREE.MathUtils.lerp(top, bottom, ty);
+}
+
+function fractalNoise(layers: NoiseLayer[], u: number, v: number): number {
+  const weights = [0.42, 0.25, 0.15, 0.09, 0.055, 0.035];
+  let total = 0;
+  let weightTotal = 0;
+  for (let i = 0; i < layers.length; i++) {
+    const weight = weights[i] ?? 0.02;
+    total += sampleNoise(layers[i], u, v) * weight;
+    weightTotal += weight;
+  }
+  return total / weightTotal;
+}
+
+function rgba(color: THREE.Color, alpha: number): [number, number, number, number] {
+  return [
+    Math.round(THREE.MathUtils.clamp(color.r, 0, 1) * 255),
+    Math.round(THREE.MathUtils.clamp(color.g, 0, 1) * 255),
+    Math.round(THREE.MathUtils.clamp(color.b, 0, 1) * 255),
+    Math.round(THREE.MathUtils.clamp(alpha, 0, 1) * 255),
+  ];
+}
+
+function createSkyTexture(map: MapDef, source: THREE.Texture | null, worldGroup: THREE.Group): THREE.Texture {
+  if (source) {
+    source.colorSpace = THREE.SRGBColorSpace;
+    source.wrapS = THREE.RepeatWrapping;
+    source.wrapT = THREE.ClampToEdgeWrapping;
+    source.anisotropy = Math.max(source.anisotropy, 4);
+    source.needsUpdate = true;
+    return source;
+  }
+
   const size = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = size * 2;
@@ -76,160 +159,444 @@ function createSkyTexture(map: MapDef): THREE.CanvasTexture {
   if (!ctx) throw new Error('Canvas 2D context is unavailable for the space sky.');
   const profile = getSpaceWorldProfile(map.index);
   const random = seededRandom(map.index * 701 + 19);
+  const layers = makeNoiseLayers(map.index * 73 + 29);
   const base = new THREE.Color(profile.secondary);
   const nebula = new THREE.Color(profile.accent);
-  const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-  gradient.addColorStop(0, hex(base.clone().multiplyScalar(0.38).getHex()));
-  gradient.addColorStop(0.52, hex(base.getHex()));
-  gradient.addColorStop(1, '#02040c');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const image = ctx.createImageData(canvas.width, canvas.height);
 
-  for (let i = 0; i < 38; i++) {
-    const x = random() * canvas.width;
-    const y = random() * canvas.height;
-    const radius = 65 + random() * 210;
-    const tint = i % 3 === 0 ? nebula : new THREE.Color(profile.atmosphere);
-    const glow = ctx.createRadialGradient(x, y, 0, x, y, radius);
-    glow.addColorStop(0, `rgba(${Math.round(tint.r * 255)},${Math.round(tint.g * 255)},${Math.round(tint.b * 255)},0.15)`);
-    glow.addColorStop(0.5, `rgba(${Math.round(tint.r * 255)},${Math.round(tint.g * 255)},${Math.round(tint.b * 255)},0.055)`);
-    glow.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  for (let y = 0; y < canvas.height; y++) {
+    for (let x = 0; x < canvas.width; x++) {
+      const u = x / canvas.width;
+      const v = y / canvas.height;
+      const cloud = fractalNoise(layers, u, v);
+      const density = smooth01((cloud - 0.47) * 3.2);
+      const starNoise = random();
+      const color = base.clone().lerp(nebula, density * 0.5).multiplyScalar(0.35 + density * 0.85);
+      const i = (y * canvas.width + x) * 4;
+      const pixel = rgba(color, 1);
+      image.data.set(pixel, i);
+      if (starNoise > 0.9997) {
+        image.data[i] = 220;
+        image.data[i + 1] = 235;
+        image.data[i + 2] = 255;
+      }
+    }
   }
-
-  for (let i = 0; i < 900; i++) {
-    const x = random() * canvas.width;
-    const y = random() * canvas.height;
-    const r = random() < 0.96 ? 0.45 + random() * 0.9 : 1.3 + random() * 1.8;
-    const warm = random() > 0.82;
-    ctx.fillStyle = warm ? 'rgba(255,218,170,0.9)' : 'rgba(220,241,255,0.92)';
-    ctx.globalAlpha = 0.35 + random() * 0.65;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-
+  ctx.putImageData(image, 0, 0);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.mapping = THREE.EquirectangularReflectionMapping;
-  texture.needsUpdate = true;
-  return texture;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.anisotropy = 8;
+  return registerSpaceTexture(worldGroup, texture);
 }
 
-function createNebulaTexture(map: MapDef, layer: number): THREE.CanvasTexture {
+function createNebulaTexture(map: MapDef, layer: number, worldGroup: THREE.Group): THREE.CanvasTexture {
+  const width = 768;
+  const height = 384;
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 320;
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D context is unavailable for nebula clouds.');
+
   const profile = getSpaceWorldProfile(map.index);
-  const random = seededRandom(map.index * 997 + layer * 137 + 5);
-  for (let i = 0; i < 46; i++) {
-    const x = random() * canvas.width;
-    const y = random() * canvas.height;
-    const radius = 18 + random() * 118;
-    const color = i % 2 === 0 ? new THREE.Color(profile.accent) : new THREE.Color(profile.atmosphere);
-    const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
-    g.addColorStop(0, `rgba(${Math.round(color.r * 255)},${Math.round(color.g * 255)},${Math.round(color.b * 255)},0.16)`);
-    g.addColorStop(0.55, `rgba(${Math.round(color.r * 255)},${Math.round(color.g * 255)},${Math.round(color.b * 255)},0.05)`);
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  const noise = makeNoiseLayers(map.index * 997 + layer * 137 + 5);
+  const secondary = new THREE.Color(profile.atmosphere);
+  const accent = new THREE.Color(profile.accent);
+  const image = ctx.createImageData(width, height);
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const u = x / width;
+      const v = y / height;
+      const broad = fractalNoise(noise, u, v);
+      const warpX = u + (sampleNoise(noise[2], u * 0.8, v * 0.8) - 0.5) * 0.16;
+      const warpY = v + (sampleNoise(noise[1], u * 0.7, v * 0.7) - 0.5) * 0.12;
+      const detail = fractalNoise(noise, warpX * 1.7 + layer * 0.13, warpY * 1.7);
+      const cloud = broad * 0.62 + detail * 0.38;
+      const filament = 1 - Math.abs(cloud * 2 - 1);
+      const alpha = smooth01((cloud - 0.48) * 3.6) * (0.32 + filament * 0.55);
+      const color = secondary.clone().lerp(accent, smooth01((detail - 0.28) * 1.6));
+      const pixel = rgba(color, alpha * 0.9);
+      image.data.set(pixel, (y * width + x) * 4);
+    }
+  }
+
+  ctx.putImageData(image, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.anisotropy = 4;
+  return registerSpaceTexture(worldGroup, texture) as THREE.CanvasTexture;
+}
+
+interface PlanetSurfaceTextures {
+  surface: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
+  clouds: THREE.CanvasTexture;
+}
+
+function createPlanetSurfaceTextures(
+  profile: SpaceWorldProfile,
+  mapIndex: number,
+  worldGroup: THREE.Group
+): PlanetSurfaceTextures {
+  const width = 1024;
+  const height = 512;
+  const surfaceCanvas = document.createElement('canvas');
+  const bumpCanvas = document.createElement('canvas');
+  const cloudCanvas = document.createElement('canvas');
+  surfaceCanvas.width = bumpCanvas.width = cloudCanvas.width = width;
+  surfaceCanvas.height = bumpCanvas.height = cloudCanvas.height = height;
+  const surfaceCtx = surfaceCanvas.getContext('2d');
+  const bumpCtx = bumpCanvas.getContext('2d');
+  const cloudCtx = cloudCanvas.getContext('2d');
+  if (!surfaceCtx || !bumpCtx || !cloudCtx) throw new Error('Canvas 2D context is unavailable for planetary surfaces.');
+
+  const layers = makeNoiseLayers(mapIndex * 317 + 41);
+  const detailLayers = makeNoiseLayers(mapIndex * 911 + 83);
+  const low = new THREE.Color(profile.secondary);
+  const mid = new THREE.Color(profile.primary);
+  const high = new THREE.Color(profile.atmosphere);
+  const accent = new THREE.Color(profile.accent);
+  const surfaceImage = surfaceCtx.createImageData(width, height);
+  const bumpImage = bumpCtx.createImageData(width, height);
+  const cloudImage = cloudCtx.createImageData(width, height);
+
+  for (let y = 0; y < height; y++) {
+    const v = y / height;
+    for (let x = 0; x < width; x++) {
+      const u = x / width;
+      const broad = fractalNoise(layers, u, v);
+      const detail = fractalNoise(detailLayers, u * 2.4, v * 2.1);
+      const heightValue = THREE.MathUtils.clamp(broad * 0.78 + detail * 0.22, 0, 1);
+      let color = low.clone();
+
+      if (profile.body === 'gas') {
+        const turbulence = Math.sin(v * 88 + (broad - 0.5) * 19 + Math.sin(u * 18) * 1.7);
+        const bands = smooth01((turbulence + 1) * 0.5);
+        color = low.clone().lerp(mid, bands * 0.74).lerp(high, Math.max(0, bands - 0.72) * 0.8);
+        const stormDx = (u - (mapIndex % 2 === 0 ? 0.68 : 0.32)) * 1.0;
+        const stormDy = (v - 0.52) * 2.4;
+        const storm = 1 - Math.min(1, Math.sqrt(stormDx * stormDx + stormDy * stormDy) * 5.2);
+        if (storm > 0) color.lerp(accent, storm * 0.85);
+      } else if (profile.body === 'ice') {
+        color = low.clone().lerp(mid, smooth01((heightValue - 0.2) * 1.2)).lerp(high, smooth01((heightValue - 0.56) * 1.5) * 0.8);
+        const crack = 1 - Math.abs(detail - 0.48);
+        if (crack > 0.91) color.lerp(new THREE.Color(0xc8f8ff), 0.88);
+      } else if (profile.body === 'crystal') {
+        color = low.clone().lerp(mid, smooth01(heightValue * 1.15)).lerp(accent, smooth01((detail - 0.57) * 3.0) * 0.62);
+        const vein = smooth01((1 - Math.abs(detail - 0.51) * 16) * 1.3);
+        color.lerp(new THREE.Color(0xd8faff), vein * 0.58);
+      } else {
+        const land = smooth01((heightValue - 0.35) * 2.7);
+        color = new THREE.Color(0x061423).lerp(low, 0.65).lerp(mid, land * 0.9);
+        if (heightValue > 0.68) color.lerp(high, smooth01((heightValue - 0.68) * 3.1) * 0.62);
+        const fissure = 1 - Math.abs(detail - 0.5);
+        if ((mapIndex === 2 || mapIndex === 19 || mapIndex === 29) && fissure > 0.91) {
+          color.lerp(accent, 0.9);
+        }
+      }
+
+      if (profile.body === 'star') {
+        const granulation = 0.72 + detail * 0.46;
+        color = new THREE.Color(profile.accent).multiplyScalar(granulation).lerp(new THREE.Color(0xfff0cc), smooth01((detail - 0.68) * 2.8) * 0.45);
+      }
+
+      const i = (y * width + x) * 4;
+      const rgbaColor = rgba(color, 1);
+      surfaceImage.data.set(rgbaColor, i);
+      const bump = Math.round(52 + heightValue * 176);
+      bumpImage.data[i] = bump;
+      bumpImage.data[i + 1] = bump;
+      bumpImage.data[i + 2] = bump;
+      bumpImage.data[i + 3] = 255;
+
+      const cloudNoise = fractalNoise(detailLayers, u * 1.1 + 0.31, v * 1.1 + 0.19);
+      const cloudAlpha = profile.body === 'star' || profile.body === 'blackhole'
+        ? 0
+        : smooth01((cloudNoise - 0.57) * 5.0) * (0.18 + broad * 0.45);
+      cloudImage.data[i] = 236;
+      cloudImage.data[i + 1] = 246;
+      cloudImage.data[i + 2] = 255;
+      cloudImage.data[i + 3] = Math.round(cloudAlpha * 255);
+    }
+  }
+
+  surfaceCtx.putImageData(surfaceImage, 0, 0);
+  bumpCtx.putImageData(bumpImage, 0, 0);
+  cloudCtx.putImageData(cloudImage, 0, 0);
+
+  const surface = new THREE.CanvasTexture(surfaceCanvas);
+  surface.colorSpace = THREE.SRGBColorSpace;
+  surface.wrapS = THREE.RepeatWrapping;
+  surface.wrapT = THREE.ClampToEdgeWrapping;
+  surface.anisotropy = 8;
+  const bump = new THREE.CanvasTexture(bumpCanvas);
+  bump.wrapS = THREE.RepeatWrapping;
+  bump.wrapT = THREE.ClampToEdgeWrapping;
+  const clouds = new THREE.CanvasTexture(cloudCanvas);
+  clouds.colorSpace = THREE.SRGBColorSpace;
+  clouds.wrapS = THREE.RepeatWrapping;
+  clouds.wrapT = THREE.ClampToEdgeWrapping;
+
+  return {
+    surface: registerSpaceTexture(worldGroup, surface) as THREE.CanvasTexture,
+    bump: registerSpaceTexture(worldGroup, bump) as THREE.CanvasTexture,
+    clouds: registerSpaceTexture(worldGroup, clouds) as THREE.CanvasTexture,
+  };
+}
+
+function createAccretionTexture(profile: SpaceWorldProfile, mapIndex: number, worldGroup: THREE.Group): THREE.CanvasTexture {
+  const width = 768;
+  const height = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context is unavailable for the accretion disk.');
+  const random = seededRandom(mapIndex * 199 + 71);
+  const gradient = ctx.createLinearGradient(0, 0, 0, height);
+  gradient.addColorStop(0, 'rgba(0,0,0,0)');
+  gradient.addColorStop(0.15, 'rgba(255,255,255,0.12)');
+  gradient.addColorStop(0.38, 'rgba(255,255,255,0.92)');
+  gradient.addColorStop(0.5, 'rgba(255,235,195,0.98)');
+  gradient.addColorStop(0.66, 'rgba(255,125,65,0.72)');
+  gradient.addColorStop(0.9, 'rgba(120,50,210,0.22)');
+  gradient.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, width, height);
+  for (let i = 0; i < 260; i++) {
+    const y = random() * height;
+    const x = random() * width;
+    ctx.fillStyle = `rgba(255,255,255,${0.03 + random() * 0.15})`;
+    ctx.fillRect(x, y, 2 + random() * 18, 1 + random() * 2);
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  return registerSpaceTexture(worldGroup, texture) as THREE.CanvasTexture;
+}
+
+function createPlanetRingTexture(profile: SpaceWorldProfile, mapIndex: number, worldGroup: THREE.Group): THREE.CanvasTexture {
+  const width = 64;
+  const height = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context is unavailable for planetary rings.');
+  const random = seededRandom(mapIndex * 41 + 17);
+  for (let y = 0; y < height; y++) {
+    const band = Math.sin(y * 0.13 + mapIndex) * 0.5 + 0.5;
+    const alpha = (0.12 + band * 0.42) * (random() > 0.91 ? 0.08 : 1);
+    ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+    ctx.fillRect(0, y, width, 1);
+  }
+  ctx.fillStyle = `#${profile.accent.toString(16).padStart(6, '0')}`;
+  ctx.globalAlpha = 0.13;
+  ctx.fillRect(0, 180, width, 5);
+  ctx.globalAlpha = 1;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  return registerSpaceTexture(worldGroup, texture) as THREE.CanvasTexture;
 }
 
 function createPlanetGeometry(radius: number, kind: CelestialBodyKind, seed: number): THREE.BufferGeometry {
-  const geometry = new THREE.SphereGeometry(radius, 96, 64);
+  const geometry = new THREE.SphereGeometry(radius, 128, 80);
   if (kind === 'blackhole' || kind === 'star') return geometry;
   const positions = geometry.attributes.position;
-  const colors = new Float32Array(positions.count * 3);
-  const low = new THREE.Color(kind === 'ice' ? 0x254f72 : kind === 'gas' ? 0x75445e : kind === 'crystal' ? 0x352a79 : 0x3b342c);
-  const high = new THREE.Color(kind === 'ice' ? 0x9be8f6 : kind === 'gas' ? 0xe2a878 : kind === 'crystal' ? 0xb6a3ff : 0x9b805f);
+  const noise = makeNoiseLayers(seed);
+  const v = new THREE.Vector3();
   for (let i = 0; i < positions.count; i++) {
-    const x = positions.getX(i) / radius;
-    const y = positions.getY(i) / radius;
-    const z = positions.getZ(i) / radius;
-    const n = Math.sin(x * 13 + seed) * Math.cos(z * 11 - seed * 0.7) + Math.sin(y * 17 + z * 5 + seed * 0.4) * 0.48;
-    const band = kind === 'gas' ? Math.sin(y * 38 + Math.sin(x * 9 + seed) * 2.5) * 0.5 + 0.5 : (n + 1.5) / 3;
-    const color = low.clone().lerp(high, Math.max(0, Math.min(1, band)));
-    colors[i * 3] = color.r;
-    colors[i * 3 + 1] = color.g;
-    colors[i * 3 + 2] = color.b;
+    v.set(positions.getX(i) / radius, positions.getY(i) / radius, positions.getZ(i) / radius).normalize();
+    const u = (Math.atan2(v.z, v.x) / (Math.PI * 2) + 1) % 1;
+    const latitude = Math.asin(THREE.MathUtils.clamp(v.y, -1, 1)) / Math.PI + 0.5;
+    const broad = fractalNoise(noise, u, latitude);
+    const relief = kind === 'crystal' ? 0.048 : kind === 'ice' ? 0.026 : 0.032;
+    const displacement = (broad - 0.5) * relief;
+    positions.setXYZ(i, v.x * radius * (1 + displacement), v.y * radius * (1 + displacement), v.z * radius * (1 + displacement));
   }
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  positions.needsUpdate = true;
+  geometry.computeVertexNormals();
   return geometry;
 }
 
-function addCelestialBody(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup: THREE.Group): void {
+function addCelestialBody(
+  map: MapDef,
+  spline: THREE.CatmullRomCurve3,
+  worldGroup: THREE.Group,
+  textures: SpaceEnvironmentTextures
+): void {
   const profile = getSpaceWorldProfile(map.index);
   const anchor = spline.getPointAt(0.44);
   const tangent = spline.getTangentAt(0.44).normalize();
   const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
-  const radius = profile.body === 'blackhole' ? 630 : profile.body === 'star' ? 1180 : 1020 + (map.index % 4) * 105;
-  const center = anchor.clone().addScaledVector(right, (map.index % 2 === 0 ? 1 : -1) * (2450 + (map.index % 3) * 280));
-  center.y += 820 + (map.index % 5) * 110;
+  const radius = profile.body === 'blackhole' ? 690 : profile.body === 'star' ? 1240 : 1080 + (map.index % 4) * 110;
+  const center = anchor.clone().addScaledVector(right, (map.index % 2 === 0 ? 1 : -1) * (2300 + (map.index % 3) * 340));
+  center.y += 760 + (map.index % 5) * 125;
   const group = new THREE.Group();
   group.name = `space-body-${map.index}`;
   group.position.copy(center);
+  group.userData.spinRate = profile.body === 'gas' ? 0.008 : 0.0035;
 
   if (profile.body === 'blackhole') {
+    const diskTexture = createAccretionTexture(profile, map.index, worldGroup);
+    const disk = new THREE.Mesh(
+      new THREE.RingGeometry(radius * 0.76, radius * 2.45, 192, 3),
+      new THREE.MeshBasicMaterial({
+        map: diskTexture,
+        color: profile.accent,
+        transparent: true,
+        opacity: 0.94,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    disk.rotation.x = Math.PI * 0.445;
+    group.add(disk);
+
     const core = new THREE.Mesh(
-      new THREE.SphereGeometry(radius * 0.64, 64, 48),
+      new THREE.SphereGeometry(radius * 0.61, 96, 64),
       new THREE.MeshBasicMaterial({ color: 0x010106 })
     );
     group.add(core);
-    const disk = new THREE.Mesh(
-      new THREE.TorusGeometry(radius * 1.06, radius * 0.24, 18, 128),
-      new THREE.MeshBasicMaterial({ color: profile.accent, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
-    );
-    disk.rotation.x = Math.PI * 0.46;
-    group.add(disk);
+
     const photonRing = new THREE.Mesh(
-      new THREE.TorusGeometry(radius * 0.78, radius * 0.035, 12, 144),
-      new THREE.MeshBasicMaterial({ color: 0xffe0b0, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false })
+      new THREE.TorusGeometry(radius * 0.72, radius * 0.045, 18, 180),
+      new THREE.MeshBasicMaterial({
+        color: 0xffe6c6,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
     );
-    photonRing.rotation.x = Math.PI * 0.46;
+    photonRing.rotation.x = Math.PI * 0.445;
     group.add(photonRing);
+
+    const outerHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(radius * 1.13, radius * 0.018, 10, 160),
+      new THREE.MeshBasicMaterial({
+        color: profile.atmosphere,
+        transparent: true,
+        opacity: 0.56,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    outerHalo.rotation.x = Math.PI * 0.445;
+    group.add(outerHalo);
   } else {
+    const surfaces = createPlanetSurfaceTextures(profile, map.index, worldGroup);
     const material = new THREE.MeshStandardMaterial({
-      vertexColors: profile.body !== 'star',
-      color: profile.body === 'star' ? profile.accent : 0xffffff,
-      emissive: profile.body === 'star' ? profile.accent : 0x000000,
-      emissiveIntensity: profile.body === 'star' ? 1.7 : 0.08,
-      roughness: profile.body === 'gas' ? 0.72 : 0.9,
-      metalness: profile.body === 'crystal' ? 0.22 : 0.04,
+      map: surfaces.surface,
+      bumpMap: surfaces.bump,
+      bumpScale: profile.body === 'ice' ? 26 : profile.body === 'crystal' ? 18 : 12,
+      color: profile.body === 'star' ? 0xffffff : 0xffffff,
+      emissive: profile.body === 'star' ? profile.accent : profile.body === 'crystal' ? profile.accent : 0x000000,
+      emissiveIntensity: profile.body === 'star' ? 1.9 : profile.body === 'crystal' ? 0.08 : 0,
+      roughness: profile.body === 'gas' ? 0.68 : profile.body === 'crystal' ? 0.22 : 0.88,
+      metalness: profile.body === 'crystal' ? 0.22 : 0.035,
     });
     const body = new THREE.Mesh(createPlanetGeometry(radius, profile.body, map.index * 13), material);
+    body.name = `planet-surface-${map.index}`;
     group.add(body);
 
+    if (profile.body !== 'star') {
+      const cloudLayer = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.012, 96, 64),
+        new THREE.MeshBasicMaterial({
+          map: surfaces.clouds,
+          color: 0xd7f4ff,
+          transparent: true,
+          opacity: profile.body === 'gas' ? 0.34 : 0.25,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        })
+      );
+      cloudLayer.name = `planet-clouds-${map.index}`;
+      cloudLayer.userData.spinRate = 0.0045;
+      group.add(cloudLayer);
+    } else {
+      const corona = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.11, 64, 40),
+        new THREE.MeshBasicMaterial({
+          color: profile.accent,
+          transparent: true,
+          opacity: 0.18,
+          side: THREE.BackSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      group.add(corona);
+      const innerCorona = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.045, 64, 40),
+        new THREE.MeshBasicMaterial({
+          color: 0xffe3ad,
+          transparent: true,
+          opacity: 0.15,
+          side: THREE.BackSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      group.add(innerCorona);
+    }
+
     const atmosphere = new THREE.Mesh(
-      new THREE.SphereGeometry(radius * 1.055, 64, 48),
-      new THREE.MeshBasicMaterial({ color: profile.atmosphere, transparent: true, opacity: 0.14, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false })
+      new THREE.SphereGeometry(radius * 1.065, 72, 48),
+      new THREE.MeshBasicMaterial({
+        color: profile.atmosphere,
+        transparent: true,
+        opacity: profile.body === 'star' ? 0.08 : 0.18,
+        side: THREE.BackSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
     );
     group.add(atmosphere);
 
     if (profile.body === 'gas' || profile.rings) {
-      for (let i = 0; i < (profile.body === 'gas' ? 3 : 2); i++) {
+      const ringTexture = createPlanetRingTexture(profile, map.index, worldGroup);
+      const ringCount = profile.body === 'gas' ? 4 : 3;
+      for (let i = 0; i < ringCount; i++) {
+        const inner = radius * (1.34 + i * 0.11);
+        const outer = radius * (1.43 + i * 0.11);
         const ring = new THREE.Mesh(
-          new THREE.RingGeometry(radius * (1.25 + i * 0.16), radius * (1.34 + i * 0.16), 128),
-          new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? profile.accent : profile.atmosphere, transparent: true, opacity: 0.28 + i * 0.08, side: THREE.DoubleSide, depthWrite: false })
+          new THREE.RingGeometry(inner, outer, 192),
+          new THREE.MeshBasicMaterial({
+            map: ringTexture,
+            color: i % 2 === 0 ? profile.accent : profile.atmosphere,
+            transparent: true,
+            opacity: 0.36 + i * 0.055,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          })
         );
-        ring.rotation.x = Math.PI / 2.35;
+        ring.rotation.x = Math.PI / 2.28;
+        ring.rotation.z = (i - 1) * 0.025;
         group.add(ring);
       }
     }
   }
 
+  const planetLight = new THREE.PointLight(profile.accent, profile.body === 'star' ? 7.5 : 1.8, radius * 5.5, 1.8);
+  planetLight.position.set(radius * 0.45, radius * 0.28, radius * 0.65);
+  group.add(planetLight);
+
   group.rotation.set(0.14 * map.index, 0.23 * map.index, -0.07 * map.index);
   worldGroup.add(group);
 }
 
-function addSignatureStructure(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup: THREE.Group): void {
+function addSignatureStructure(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup: THREE.Group, textures: SpaceEnvironmentTextures): void {
   const profile = getSpaceWorldProfile(map.index);
   const t = 0.56;
   const point = spline.getPointAt(t);
@@ -240,8 +607,37 @@ function addSignatureStructure(map: MapDef, spline: THREE.CatmullRomCurve3, worl
   group.position.copy(point).addScaledVector(right, map.index % 2 === 0 ? 520 : -520);
   group.position.y += 300 + (map.index % 4) * 95;
   group.rotation.y = Math.atan2(tangent.x, tangent.z);
-  const hull = new THREE.MeshStandardMaterial({ color: profile.primary, metalness: 0.84, roughness: 0.28 });
-  const trim = new THREE.MeshStandardMaterial({ color: profile.secondary, metalness: 0.78, roughness: 0.32 });
+  const hullTexture = textures.orbitalGateHull ?? textures.obsFuturistic;
+  const trimTexture = textures.obsHydroSteel ?? textures.obsSolarBronze;
+  const solarTexture = textures.satelliteSolarGold ?? textures.obsSolarBronze;
+  const hull = new THREE.MeshStandardMaterial({
+    color: profile.primary,
+    map: hullTexture,
+    bumpMap: textures.bumpTex,
+    bumpScale: 0.12,
+    metalness: 0.88,
+    roughness: 0.22,
+    emissive: profile.secondary,
+    emissiveIntensity: 0.12,
+  });
+  const trim = new THREE.MeshStandardMaterial({
+    color: profile.secondary,
+    map: trimTexture,
+    bumpMap: textures.bumpTex,
+    bumpScale: 0.08,
+    metalness: 0.82,
+    roughness: 0.28,
+  });
+  const solar = new THREE.MeshStandardMaterial({
+    color: profile.primary,
+    map: solarTexture,
+    bumpMap: textures.bumpTex,
+    bumpScale: 0.035,
+    metalness: 0.76,
+    roughness: 0.18,
+    emissive: profile.accent,
+    emissiveIntensity: 0.04,
+  });
   const glow = new THREE.MeshBasicMaterial({ color: profile.accent });
 
   const addBox = (w: number, h: number, d: number, x: number, y: number, z: number, material: THREE.Material = hull) => {
@@ -315,7 +711,7 @@ function addSignatureStructure(map: MapDef, spline: THREE.CatmullRomCurve3, worl
       for (const x of [-1, 1]) {
         const beam = addBox(340, 12, 8, x * 220, 0, 0, trim);
         beam.rotation.z = x * 0.1;
-        const panel = addBox(250, 6, 170, x * 400, 0, 0, hull);
+        const panel = addBox(250, 6, 170, x * 400, 0, 0, solar);
         panel.rotation.y = x * 0.18;
         for (let i = -3; i <= 3; i++) addBox(2, 8, 170, x * 400 + i * 34, 0, 0, glow);
       }
@@ -385,16 +781,75 @@ function addSignatureStructure(map: MapDef, spline: THREE.CatmullRomCurve3, worl
       break;
     }
   }
+  // Fine mechanical detail makes the landmark read as a built spacecraft structure,
+  // not a few primitive shapes: illuminated bays, service spines, antennae and thruster pods.
+  const windowMat = new THREE.MeshBasicMaterial({ color: profile.accent });
+  const warningMat = new THREE.MeshBasicMaterial({ color: 0xffb45e });
+  for (let side = -1; side <= 1; side += 2) {
+    for (let row = 0; row < 5; row++) {
+      const windowStrip = new THREE.Mesh(
+        new THREE.BoxGeometry(18, 2.4, 5.2),
+        windowMat
+      );
+      windowStrip.position.set(side * (115 + (row % 2) * 8), 18 + row * 9, 54);
+      windowStrip.rotation.z = side * 0.025;
+      group.add(windowStrip);
+    }
+    const serviceSpine = new THREE.Mesh(
+      new THREE.BoxGeometry(8, 8, 190),
+      trim
+    );
+    serviceSpine.position.set(side * 220, -18, 4);
+    group.add(serviceSpine);
+
+    const thruster = new THREE.Mesh(
+      new THREE.CylinderGeometry(11, 16, 34, 12),
+      trim
+    );
+    thruster.rotation.x = Math.PI / 2;
+    thruster.position.set(side * 145, -30, -94);
+    group.add(thruster);
+    const exhaust = new THREE.Mesh(
+      new THREE.ConeGeometry(9, 24, 12),
+      glow
+    );
+    exhaust.rotation.x = -Math.PI / 2;
+    exhaust.position.set(side * 145, -30, -120);
+    group.add(exhaust);
+
+    const hazard = new THREE.Mesh(
+      new THREE.BoxGeometry(54, 2.4, 2.4),
+      warningMat
+    );
+    hazard.position.set(side * 178, -10, 58);
+    group.add(hazard);
+  }
+
+  for (let antenna = 0; antenna < 3; antenna++) {
+    const mast = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.4, 2.2, 48 + antenna * 7, 8),
+      trim
+    );
+    mast.position.set((antenna - 1) * 72, 42, -24);
+    group.add(mast);
+    const beacon = new THREE.Mesh(
+      new THREE.SphereGeometry(3.2, 10, 8),
+      antenna % 2 === 0 ? glow : windowMat
+    );
+    beacon.position.set((antenna - 1) * 72, 67 + antenna * 7, -24);
+    group.add(beacon);
+  }
+
   worldGroup.add(group);
 }
 
-function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup: THREE.Group): void {
+function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup: THREE.Group, textures: SpaceEnvironmentTextures): void {
   const profile = getSpaceWorldProfile(map.index);
   if (!profile.debris) return;
   const random = seededRandom(map.index * 173 + 61);
   const count = 88;
   const geometry = new THREE.DodecahedronGeometry(1, 1);
-  const material = new THREE.MeshStandardMaterial({ color: profile.primary, roughness: 0.94, metalness: 0.16, flatShading: true });
+  const material = new THREE.MeshStandardMaterial({ color: profile.primary, map: textures.orbitalGateHull ?? textures.obsFuturistic, bumpMap: textures.bumpTex, bumpScale: 0.3, roughness: 0.82, metalness: 0.24, flatShading: true });
   const mesh = new THREE.InstancedMesh(geometry, material, count);
   const matrix = new THREE.Matrix4();
   const position = new THREE.Vector3();
@@ -428,77 +883,171 @@ export function buildSpaceEnvironment(
   map: MapDef,
   spline: THREE.CatmullRomCurve3,
   splineLength: number,
-  worldGroup: THREE.Group
+  worldGroup: THREE.Group,
+  textures: SpaceEnvironmentTextures
 ): { skyMesh: THREE.Mesh; ambientParticles: THREE.Points } {
   const profile = getSpaceWorldProfile(map.index);
-  const skyTexture = createSkyTexture(map);
+  worldGroup.userData.spaceGeneratedTextures = [];
+
+  const skyTexture = createSkyTexture(map, textures.skyOrbital, worldGroup);
   const skyMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(Math.max(18000, splineLength * 1.75), 48, 32),
-    new THREE.MeshBasicMaterial({ map: skyTexture, side: THREE.BackSide, fog: false, depthWrite: false })
+    new THREE.SphereGeometry(Math.max(26000, splineLength * 2.8), 64, 40),
+    new THREE.MeshBasicMaterial({
+      map: skyTexture,
+      color: 0xffffff,
+      side: THREE.BackSide,
+      fog: false,
+      depthWrite: false,
+    })
   );
   skyMesh.position.copy(spline.getPointAt(0.5));
   skyMesh.name = `deep-space-sky-${map.index}`;
+  skyMesh.frustumCulled = false;
   worldGroup.add(skyMesh);
 
   const random = seededRandom(map.index * 409 + 7);
-  const starCount = 5200;
-  const starPositions = new Float32Array(starCount * 3);
-  const starColors = new Float32Array(starCount * 3);
-  const starPalette = [new THREE.Color(0xffffff), new THREE.Color(0xb9dcff), new THREE.Color(0xffd4a3), new THREE.Color(profile.accent)];
-  for (let i = 0; i < starCount; i++) {
-    const t = random() * 0.98 + 0.01;
-    const point = spline.getPointAt(t);
-    const tangent = spline.getTangentAt(t).normalize();
-    const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
-    const side = (random() > 0.5 ? 1 : -1) * (900 + random() * 7600);
-    const up = (random() - 0.5) * 5200;
-    const depth = (random() - 0.5) * 1200;
-    const pos = point.clone().addScaledVector(right, side).add(new THREE.Vector3(0, up, depth));
-    starPositions.set([pos.x, pos.y, pos.z], i * 3);
-    const c = starPalette[Math.floor(random() * starPalette.length)];
-    starColors.set([c.r, c.g, c.b], i * 3);
-  }
-  const starGeometry = new THREE.BufferGeometry();
-  starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-  starGeometry.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
-  const starMaterial = new THREE.PointsMaterial({ size: 5.2, sizeAttenuation: true, vertexColors: true, transparent: true, opacity: 0.96, depthWrite: false, fog: false });
-  const ambientParticles = new THREE.Points(starGeometry, starMaterial);
-  ambientParticles.name = `deep-space-starfield-${map.index}`;
-  worldGroup.add(ambientParticles);
+  const starLayers = [
+    { count: 2600, radius: 9800, size: 2.2, opacity: 0.72 },
+    { count: 3400, radius: 7400, size: 3.4, opacity: 0.88 },
+    { count: 1800, radius: 5400, size: 5.4, opacity: 0.96 },
+  ];
+  let ambientParticles: THREE.Points | null = null;
 
-  for (let i = 0; i < 5; i++) {
-    const t = 0.12 + i * 0.18;
+  starLayers.forEach((layer, layerIndex) => {
+    const positions = new Float32Array(layer.count * 3);
+    const colors = new Float32Array(layer.count * 3);
+    const palette = [
+      new THREE.Color(0xffffff),
+      new THREE.Color(0xb9dcff),
+      new THREE.Color(0xffd4a3),
+      new THREE.Color(profile.accent),
+      new THREE.Color(profile.atmosphere),
+    ];
+    for (let i = 0; i < layer.count; i++) {
+      const t = random() * 0.98 + 0.01;
+      const point = spline.getPointAt(t);
+      const tangent = spline.getTangentAt(t).normalize();
+      const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
+      const side = (random() > 0.5 ? 1 : -1) * (900 + random() * layer.radius);
+      const up = (random() - 0.5) * layer.radius * 1.35;
+      const depth = (random() - 0.5) * layer.radius * 0.72;
+      const pos = point.clone().addScaledVector(right, side).add(new THREE.Vector3(0, up, depth));
+      positions.set([pos.x, pos.y, pos.z], i * 3);
+      const color = palette[Math.floor(random() * palette.length)];
+      const brightness = 0.55 + random() * 0.75;
+      colors.set([color.r * brightness, color.g * brightness, color.b * brightness], i * 3);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const material = new THREE.PointsMaterial({
+      size: layer.size,
+      sizeAttenuation: true,
+      vertexColors: true,
+      transparent: true,
+      opacity: layer.opacity,
+      depthWrite: false,
+      fog: false,
+    });
+    const stars = new THREE.Points(geometry, material);
+    stars.name = `deep-space-star-layer-${map.index}-${layerIndex}`;
+    worldGroup.add(stars);
+    if (layerIndex === 1) ambientParticles = stars;
+  });
+
+  // Long filament clouds have transparent, multi-octave turbulence instead of blurred circles.
+  for (let i = 0; i < 8; i++) {
+    const t = 0.07 + i * 0.122;
     const point = spline.getPointAt(t);
     const tangent = spline.getTangentAt(t).normalize();
     const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
-    const side = (i % 2 === 0 ? 1 : -1) * (1650 + (i % 3) * 260);
+    const sign = i % 2 === 0 ? 1 : -1;
     const cloud = new THREE.Mesh(
-      new THREE.PlaneGeometry(2300 + (i % 2) * 700, 1250 + (i % 3) * 180),
-      new THREE.MeshBasicMaterial({ map: createNebulaTexture(map, i), color: 0xffffff, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })
+      new THREE.PlaneGeometry(2600 + (i % 3) * 850, 1500 + (i % 2) * 460),
+      new THREE.MeshBasicMaterial({
+        map: createNebulaTexture(map, i, worldGroup),
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.86,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        fog: false,
+      })
     );
-    cloud.position.copy(point).addScaledVector(right, side);
-    cloud.position.y += 250 + (i % 3) * 180;
+    cloud.position.copy(point).addScaledVector(right, sign * (1500 + (i % 3) * 520));
+    cloud.position.y += 260 + (i % 4) * 180;
     cloud.rotation.y = Math.atan2(tangent.x, tangent.z);
-    cloud.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.18;
-    cloud.name = `nebula-cloud-${map.index}-${i}`;
+    cloud.rotation.z = sign * (0.16 + (i % 3) * 0.07);
+    cloud.name = `nebula-filament-${map.index}-${i}`;
     worldGroup.add(cloud);
   }
 
-  addCelestialBody(map, spline, worldGroup);
-  addSignatureStructure(map, spline, worldGroup);
-  addAsteroidBelt(map, spline, worldGroup);
+  // A distant spiral galaxy gives the sky a readable focal point and scale.
+  const galaxyCount = 1900;
+  const galaxyPositions = new Float32Array(galaxyCount * 3);
+  const galaxyColors = new Float32Array(galaxyCount * 3);
+  const galaxyCenter = spline.getPointAt(0.64).add(new THREE.Vector3(
+    (map.index % 2 === 0 ? 1 : -1) * 6300,
+    2550 + (map.index % 4) * 210,
+    -splineLength * 0.12
+  ));
+  const galaxyHue = new THREE.Color(profile.accent);
+  for (let i = 0; i < galaxyCount; i++) {
+    const arm = i % 5;
+    const along = random() * 1700;
+    const angle = along * 0.004 + arm * (Math.PI * 2 / 5) + random() * 0.42;
+    const radius = 30 + random() * 820;
+    const p = new THREE.Vector3(
+      Math.cos(angle) * radius,
+      (random() - 0.5) * (120 + radius * 0.08),
+      Math.sin(angle) * radius
+    );
+    p.add(galaxyCenter);
+    galaxyPositions.set([p.x, p.y, p.z], i * 3);
+    const color = galaxyHue.clone().lerp(new THREE.Color(0xe4efff), random() * 0.7).multiplyScalar(0.48 + random() * 0.75);
+    galaxyColors.set([color.r, color.g, color.b], i * 3);
+  }
+  const galaxyGeometry = new THREE.BufferGeometry();
+  galaxyGeometry.setAttribute('position', new THREE.BufferAttribute(galaxyPositions, 3));
+  galaxyGeometry.setAttribute('color', new THREE.BufferAttribute(galaxyColors, 3));
+  const galaxy = new THREE.Points(
+    galaxyGeometry,
+    new THREE.PointsMaterial({
+      size: 4.1,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.84,
+      sizeAttenuation: true,
+      depthWrite: false,
+      fog: false,
+    })
+  );
+  galaxy.name = `distant-spiral-galaxy-${map.index}`;
+  worldGroup.add(galaxy);
+
+  addCelestialBody(map, spline, worldGroup, textures);
+  addSignatureStructure(map, spline, worldGroup, textures);
+  addAsteroidBelt(map, spline, worldGroup, textures);
 
   const smallMoon = new THREE.Mesh(
-    new THREE.SphereGeometry(130 + (map.index % 3) * 30, 32, 20),
-    new THREE.MeshStandardMaterial({ color: profile.secondary, roughness: 0.92, metalness: 0.06 })
+    new THREE.SphereGeometry(150 + (map.index % 3) * 38, 48, 32),
+    new THREE.MeshStandardMaterial({
+      color: profile.secondary,
+      roughness: 0.92,
+      metalness: 0.06,
+      bumpMap: textures.bumpTex,
+      bumpScale: 0.42,
+    })
   );
   const moonPoint = spline.getPointAt(0.72);
   const moonTangent = spline.getTangentAt(0.72).normalize();
   const moonRight = new THREE.Vector3().crossVectors(moonTangent, new THREE.Vector3(0, 1, 0)).normalize();
-  smallMoon.position.copy(moonPoint).addScaledVector(moonRight, map.index % 2 === 0 ? -3100 : 3100);
-  smallMoon.position.y += 1250 + (map.index % 4) * 140;
+  smallMoon.position.copy(moonPoint).addScaledVector(moonRight, map.index % 2 === 0 ? -3300 : 3300);
+  smallMoon.position.y += 1380 + (map.index % 4) * 155;
   smallMoon.name = `orbital-moon-${map.index}`;
   worldGroup.add(smallMoon);
 
-  return { skyMesh, ambientParticles };
+  return { skyMesh, ambientParticles: ambientParticles ?? new THREE.Points() };
 }
+
