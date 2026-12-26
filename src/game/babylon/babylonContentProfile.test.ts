@@ -64,11 +64,37 @@ test('three priority Babylon maps have different collision-and-geometry layouts'
     BABYLON_MAP_HAZARD_LAYOUTS.crimson_pagoda!,
     BABYLON_MAP_HAZARD_LAYOUTS.iron_fortress!,
     BABYLON_MAP_HAZARD_LAYOUTS.cyber_grid!,
+    BABYLON_MAP_HAZARD_LAYOUTS.pine_avalanche!,
+    BABYLON_MAP_HAZARD_LAYOUTS.aurora_drift!,
+    BABYLON_MAP_HAZARD_LAYOUTS.mirage_dunes!,
+    BABYLON_MAP_HAZARD_LAYOUTS.maelstrom_dive!,
+    BABYLON_MAP_HAZARD_LAYOUTS.magma_ridge!,
+    BABYLON_MAP_HAZARD_LAYOUTS.solar_ring!,
+    BABYLON_MAP_HAZARD_LAYOUTS.bunker_gauntlet!,
+    BABYLON_MAP_HAZARD_LAYOUTS.thunder_peaks!,
   ];
-  assert.equal(new Set(layouts.map((layout) => layout.pattern)).size, 4);
+  assert.equal(new Set(layouts.map((layout) => layout.pattern)).size, 12);
   assert.ok(layouts.every((layout) => layout.count >= 8));
   assert.ok(layouts.every((layout) => layout.safeHalfWidth > 5));
   assert.ok(layouts.every((layout) => layout.colliderHalfWidth > 0 && layout.colliderHalfDepth > 0));
+});
+
+test('eight new Babylon worlds have independent exposure, light and camera grades', () => {
+  const ids = [
+    'pine_avalanche', 'aurora_drift', 'mirage_dunes', 'maelstrom_dive',
+    'magma_ridge', 'solar_ring', 'bunker_gauntlet', 'thunder_peaks',
+  ] as const;
+  const grades = ids.map((id) => MAP_WORLD_PROFILES[id].lighting);
+  assert.ok(grades.every(Boolean));
+  assert.equal(new Set(grades.map((grade) => JSON.stringify(grade))).size, ids.length);
+  for (const grade of grades) {
+    assert.ok(grade!.spaceExposure >= 0.95 && grade!.spaceExposure <= 1.2);
+    assert.ok(grade!.planetExposure >= 0.95 && grade!.planetExposure <= 1.2);
+    assert.ok(grade!.environmentExposure >= 0.95 && grade!.environmentExposure <= 1.2);
+    assert.ok(grade!.courseExposure >= 0.95 && grade!.courseExposure <= 1.2);
+    assert.ok(grade!.cameraFov >= 0.74 && grade!.cameraFov <= 0.95);
+    assert.ok(grade!.sunScale > 0 && grade!.fillScale > 0 && grade!.rimScale > 0);
+  }
 });
 
 test('performance tiers increase toward the flagship', () => {

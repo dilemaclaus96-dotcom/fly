@@ -1,8 +1,27 @@
 import type { MapId, PlaneId } from '../airCatalog';
 
+export interface MapLightingProfile {
+  spaceExposure: number;
+  spaceContrast: number;
+  planetExposure: number;
+  planetContrast: number;
+  environmentExposure: number;
+  environmentContrast: number;
+  courseExposure: number;
+  courseContrast: number;
+  sunScale: number;
+  fillScale: number;
+  rimScale: number;
+  planetKeyScale: number;
+  planetFillScale: number;
+  planetRimScale: number;
+  cameraFov: number;
+}
+
 export interface MapWorldProfile {
   worldType: string;
   signature: string;
+  lighting?: MapLightingProfile;
 }
 
 export interface AircraftRoleProfile {
@@ -24,17 +43,89 @@ export const MAP_WORLD_PROFILES: Record<MapId, MapWorldProfile> = {
   stratosphere: { worldType: 'Врата Гелиоса', signature: 'Солнечные коллекторы и многослойные орбитальные врата' },
   red_mesa_rally: { worldType: 'Обсидиановый разлом', signature: 'Чёрное стекло и фиолетовые тектонические трещины' },
   iron_fortress: { worldType: 'Железная крепость в шторме газового гиганта', signature: 'Бронированные бастионы, разнесённые щиты и индукционные молниевые башни' },
-  pine_avalanche: { worldType: 'Титановая цитадель', signature: 'Бастионы, бронещиты и внутренние боевые пролёты' },
-  aurora_drift: { worldType: 'Призматическая пустыня', signature: 'Кристаллические поля и мосты-преломители' },
+  pine_avalanche: {
+    worldType: 'Титановая цитадель',
+    signature: 'Бастионы, бронещиты, сдвоенные роторные лопасти и внутренние боевые пролёты',
+    lighting: {
+      spaceExposure: 1.05, spaceContrast: 1.11, planetExposure: 1.02, planetContrast: 1.16,
+      environmentExposure: 1.08, environmentContrast: 1.14, courseExposure: 1.12, courseContrast: 1.16,
+      sunScale: 1.02, fillScale: 1.04, rimScale: 1.08, planetKeyScale: 1.04, planetFillScale: 1.03, planetRimScale: 1.06,
+      cameraFov: 0.79,
+    },
+  },
+  aurora_drift: {
+    worldType: 'Призматическая пустыня',
+    signature: 'Многогранные призмы, разделённые световые спектры и зеркальные каньоны',
+    lighting: {
+      spaceExposure: 1.12, spaceContrast: 1.08, planetExposure: 1.04, planetContrast: 1.13,
+      environmentExposure: 1.1, environmentContrast: 1.12, courseExposure: 1.15, courseContrast: 1.15,
+      sunScale: 1.08, fillScale: 1.02, rimScale: 1.14, planetKeyScale: 1.08, planetFillScale: 1.05, planetRimScale: 1.1,
+      cameraFov: 0.84,
+    },
+  },
   crimson_pagoda: { worldType: 'Багровый небесный храм', signature: 'Разнесённые террасы, многоярусные красные крыши и золотые фонари' },
-  mirage_dunes: { worldType: 'Кольцевая станция Веспер', signature: 'Гигантское вращающееся кольцо и радиальные спицы' },
+  mirage_dunes: {
+    worldType: 'Кольцевая станция Веспер',
+    signature: 'Бронекорпус орбитальной станции, разнесённые радиальные спицы и ремонтные доки',
+    lighting: {
+      spaceExposure: 1.07, spaceContrast: 1.12, planetExposure: 1.0, planetContrast: 1.16,
+      environmentExposure: 1.04, environmentContrast: 1.16, courseExposure: 1.13, courseContrast: 1.18,
+      sunScale: 0.98, fillScale: 1.08, rimScale: 1.12, planetKeyScale: 0.98, planetFillScale: 1.06, planetRimScale: 1.08,
+      cameraFov: 0.81,
+    },
+  },
   cyber_grid: { worldType: 'Мицелиевые пещеры', signature: 'Грибные кроны, споровые облака и ветвящиеся корневые колонны' },
-  maelstrom_dive: { worldType: 'Шрам Новой', signature: 'Разрушенная луна, обломки корпуса и разорванные солнечные паруса' },
-  magma_ridge: { worldType: 'Базар затмения', signature: 'Парящие торговые террасы и каналы жидкой лавы' },
-  solar_ring: { worldType: 'Горизонт событий', signature: 'Чёрная дыра, аккреционный диск и фотонное кольцо' },
+  maelstrom_dive: {
+    worldType: 'Шрам Новой',
+    signature: 'Разрушенные модули, рваные солнечные паруса и раскалённые фрагменты вспышки',
+    lighting: {
+      spaceExposure: 1.1, spaceContrast: 1.08, planetExposure: 1.0, planetContrast: 1.13,
+      environmentExposure: 1.05, environmentContrast: 1.1, courseExposure: 1.1, courseContrast: 1.14,
+      sunScale: 1.1, fillScale: 0.98, rimScale: 1.12, planetKeyScale: 1.08, planetFillScale: 0.96, planetRimScale: 1.14,
+      cameraFov: 0.86,
+    },
+  },
+  magma_ridge: {
+    worldType: 'Базар затмения',
+    signature: 'Подвесные торговые платформы, ступенчатые павильоны и лавовые каналы',
+    lighting: {
+      spaceExposure: 1.08, spaceContrast: 1.1, planetExposure: 1.02, planetContrast: 1.17,
+      environmentExposure: 1.12, environmentContrast: 1.14, courseExposure: 1.15, courseContrast: 1.17,
+      sunScale: 1.12, fillScale: 1.03, rimScale: 1.06, planetKeyScale: 1.1, planetFillScale: 1.02, planetRimScale: 1.08,
+      cameraFov: 0.82,
+    },
+  },
+  solar_ring: {
+    worldType: 'Горизонт событий',
+    signature: 'Чёрная дыра, аккреционный диск и разнесённые линзирующие обломки света',
+    lighting: {
+      spaceExposure: 1.1, spaceContrast: 1.1, planetExposure: 0.98, planetContrast: 1.16,
+      environmentExposure: 1.1, environmentContrast: 1.12, courseExposure: 1.18, courseContrast: 1.2,
+      sunScale: 0.92, fillScale: 1.12, rimScale: 1.18, planetKeyScale: 0.92, planetFillScale: 1.1, planetRimScale: 1.16,
+      cameraFov: 0.88,
+    },
+  },
   obsidian_canyon: { worldType: 'Обсидиановый каньон', signature: 'Чёрные стеклянные утёсы, фиолетовые разломы и плавающие минеральные клинки' },
-  bunker_gauntlet: { worldType: 'Массив Хроноса', signature: 'Синхронные шестерни, зубчатые платформы и кольцевые проходы' },
-  thunder_peaks: { worldType: 'Призрачная туманность', signature: 'Полупрозрачные облака и силуэты заброшенных кораблей' },
+  bunker_gauntlet: {
+    worldType: 'Массив Хроноса',
+    signature: 'Сегментированные зубчатые плоскости, синхронные приводные валы и хроноплатформы',
+    lighting: {
+      spaceExposure: 1.04, spaceContrast: 1.14, planetExposure: 1.0, planetContrast: 1.16,
+      environmentExposure: 1.05, environmentContrast: 1.17, courseExposure: 1.1, courseContrast: 1.2,
+      sunScale: 0.96, fillScale: 1.06, rimScale: 1.12, planetKeyScale: 0.95, planetFillScale: 1.08, planetRimScale: 1.1,
+      cameraFov: 0.8,
+    },
+  },
+  thunder_peaks: {
+    worldType: 'Призрачная туманность',
+    signature: 'Полупрозрачные обломки, триангуляция навигационных маяков и призрачные корпуса',
+    lighting: {
+      spaceExposure: 1.14, spaceContrast: 1.06, planetExposure: 1.02, planetContrast: 1.12,
+      environmentExposure: 1.08, environmentContrast: 1.08, courseExposure: 1.12, courseContrast: 1.12,
+      sunScale: 0.94, fillScale: 1.1, rimScale: 1.2, planetKeyScale: 0.92, planetFillScale: 1.1, planetRimScale: 1.18,
+      cameraFov: 0.9,
+    },
+  },
   frostbite_chasm: { worldType: 'Кладбище левиафанов', signature: 'Окаменевшие рёбра древних космических существ' },
   amber_metropolis: { worldType: 'Солнечная печь', signature: 'Близкая звезда, корона и экранированные коллекторы' },
   sirocco_sprint: { worldType: 'Изломанное измерение', signature: 'Разделённые платформы, разрывы и фазовые ворота' },
