@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getSpaceHeroLandmarkName, getSpaceWorldProfile, SPACE_SKY_DOME_RADIUS } from './spaceEnvironment';
+import {
+  getSpaceHeroLandmarkName,
+  getSpaceWorldProfile,
+  PLANET_SURFACE_TEXTURE_HEIGHT,
+  PLANET_SURFACE_TEXTURE_WIDTH,
+  SPACE_SKY_DOME_RADIUS,
+} from './spaceEnvironment';
 
 test('all 30 production maps have unique deep-space locations', () => {
   const profiles = Array.from({ length: 30 }, (_, index) => getSpaceWorldProfile(index + 1));
@@ -27,4 +33,11 @@ test('all 30 production maps have their own hero landmark identity', () => {
 test('deep-space sky dome remains inside the production camera far plane', () => {
   assert.ok(SPACE_SKY_DOME_RADIUS < 9500);
   assert.ok(SPACE_SKY_DOME_RADIUS > 8000);
+});
+
+
+test('planet surface maps use a 2:1 equirectangular layout with higher detail', () => {
+  assert.equal(PLANET_SURFACE_TEXTURE_WIDTH / PLANET_SURFACE_TEXTURE_HEIGHT, 2);
+  assert.ok(PLANET_SURFACE_TEXTURE_WIDTH >= 1536);
+  assert.ok(PLANET_SURFACE_TEXTURE_HEIGHT >= 768);
 });
