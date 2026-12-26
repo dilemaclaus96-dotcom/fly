@@ -161,19 +161,19 @@ export const MAP_CARD_ART: Record<MapId, string> = {
   storm_sea: spaceCardEuropa,
   volcano: spaceCardShardbelt,
   stratosphere: spaceCardHelios,
-  // Chapter 2 (11..20)
-  red_mesa_rally: spaceCardObsidianRift,
-  iron_fortress: spaceCardTempestCrown,
-  pine_avalanche: spaceCardTitaniumCitadel,
-  aurora_drift: spaceCardPrismExpanse,
-  crimson_pagoda: spaceCardGravitasWell,
-  mirage_dunes: spaceCardVesperRingworks,
-  cyber_grid: spaceCardMyceliumDeep,
-  maelstrom_dive: spaceCardNovaScar,
-  magma_ridge: spaceCardEclipseBazaar,
-  solar_ring: spaceCardEventHorizon,
+  // Chapter 2 (11..20): use the full-resolution authored map paintings, not schematic SVG placeholders.
+  red_mesa_rally: mapCardRedMesa,
+  iron_fortress: mapCardIronFortress,
+  pine_avalanche: mapCardPineAvalanche,
+  aurora_drift: mapCardAuroraDrift,
+  crimson_pagoda: mapCardCrimsonPagoda,
+  mirage_dunes: mapCardMirageDunes,
+  cyber_grid: mapCardCyberGrid,
+  maelstrom_dive: mapCardMaelstromDive,
+  magma_ridge: mapCardMagmaRidge,
+  solar_ring: mapCardSolarRing,
   // Chapter 3 (21..30)
-  obsidian_canyon: spaceCardQuantumReef,
+  obsidian_canyon: mapCardObsidianCanyon,
   bunker_gauntlet: spaceCardChronosArray,
   thunder_peaks: spaceCardPhantomNebula,
   frostbite_chasm: spaceCardLeviathanGraveyard,
@@ -182,7 +182,7 @@ export const MAP_CARD_ART: Record<MapId, string> = {
   midnight_overdrive: spaceCardAncientArk,
   kraken_trench: spaceCardMagnetarPassage,
   inferno_core: spaceCardSilentSingularity,
-  zenith_orbit: spaceCardGalacticCrown,
+  zenith_orbit: mapCardZenithOrbit,
 };
 
 export function getMapCardArt(map: Pick<MapDef, 'id' | 'theme'>): string {
