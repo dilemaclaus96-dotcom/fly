@@ -320,10 +320,6 @@ export function simulateRace(
         const passOffX =
           obs.kind === 'wall_boost_bank'
             ? obs.offsetX - Math.sign(obs.offsetX) * 6.0
-            : obs.kind === 'obsidian_reef_slalom' ||
-              obs.kind === 'pagoda_lantern_switchback' ||
-              obs.kind === 'fortress_shield_sweep'
-            ? obs.offsetX + obs.gapRadius
             : obs.offsetX;
         const passOffY =
           obs.kind === 'blocked_climb_ridge'
