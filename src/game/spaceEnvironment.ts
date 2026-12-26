@@ -515,7 +515,7 @@ function createPlanetGeometry(radius: number, kind: CelestialBodyKind, mapIndex:
   const v = new THREE.Vector3();
   for (let i = 0; i < positions.count; i++) {
     v.set(positions.getX(i) / radius, positions.getY(i) / radius, positions.getZ(i) / radius).normalize();
-    const u = (Math.atan2(v.z, v.x) / (Math.PI * 2) + 1) % 1;
+    const u = (Math.atan2(v.z, -v.x) / (Math.PI * 2) + 1) % 1;
     const latitude = Math.asin(THREE.MathUtils.clamp(v.y, -1, 1)) / Math.PI + 0.5;
     const broad = fractalNoise(layers, u, latitude);
     const detail = fractalNoise(detailLayers, u * 2.4, latitude * 2.1);
