@@ -402,29 +402,6 @@ test('all 30 maps target crisp 45 to 70 second race durations with scaled course
   }
 });
 
-test('rock arch fly-through awards clean pass while clipping frame deals damage and nudges back', () => {
-  const arch: ObstacleLogicSpec = {
-    id: 1,
-    kind: 'arch',
-    t: 0.25,
-    offsetX: 6,
-    offsetY: 2,
-    gapRadius: 17,
-    pillarRadius: 0,
-    pillarTopY: 0,
-    resolved: false,
-  };
-
-  const clean = evaluateObstacleInteraction(0.251, 0.247, 8, 3, arch);
-  assert.equal(clean.outcome, 'clean_pass');
-  assert.equal(clean.damage, 0);
-
-  const clip = evaluateObstacleInteraction(0.251, 0.247, 29, 2, arch);
-  assert.equal(clip.outcome, 'hit');
-  assert.ok(clip.damage > 0);
-  assert.ok(clip.pushX < 0, 'Should push player back toward opening center');
-});
-
 test('Aurora shear weave rewards the clear moving corridor and damages crystal-fin collisions', () => {
   const weave: ObstacleLogicSpec = {
     id: 21,
@@ -780,21 +757,21 @@ test('falling rock motion plunges dynamically and lethal Map 9 lava kills immedi
   const yLater = getDynamicObstacleOffsets(boulder, 1.0).offsetY;
   assert.ok(yLater < yStart, 'Falling boulder should drop downward over elapsed time');
 
-  const lavaRing: ObstacleLogicSpec = {
+  const lethalEnergyBeam: ObstacleLogicSpec = {
     id: 99,
-    kind: 'arch',
+    kind: 'beam',
     t: 0.5,
     offsetX: 0,
     offsetY: 0,
     gapRadius: 10,
-    pillarRadius: 0,
+    pillarRadius: 4,
     pillarTopY: 0,
     lethal: true,
     resolved: false,
   };
-  const lavaHit = evaluateObstacleInteraction(0.501, 0.498, 22, 0, lavaRing);
-  assert.equal(lavaHit.outcome, 'hit');
-  assert.equal(lavaHit.damage, 999);
+  const lethalBeamHit = evaluateObstacleInteraction(0.501, 0.498, 22, 0, lethalEnergyBeam);
+  assert.equal(lethalBeamHit.outcome, 'hit');
+  assert.equal(lethalBeamHit.damage, 999);
 });
 
 test('loadPilotSave sanitizes malformed localStorage fields instead of crashing UI render', () => {
@@ -880,9 +857,9 @@ test('tilted slit and tilted skybridge beam rotate safe corridors and push vecto
 });
 
 test('surpriseShift obstacle motion stays bounded while adding non-uniform harmonic weave', () => {
-  const harmonicGate: ObstacleLogicSpec = {
+  const harmonicObstacle: ObstacleLogicSpec = {
     id: 103,
-    kind: 'arch',
+    kind: 'pillar',
     variant: 2,
     t: 0.6,
     offsetX: 3,
@@ -898,7 +875,7 @@ test('surpriseShift obstacle motion stays bounded while adding non-uniform harmo
     resolved: false,
   };
   const samples = [0, 0.5, 1.2, 2.3, 4.7, 8.1];
-  const values = samples.map((sec) => getDynamicObstacleOffsets(harmonicGate, sec));
+  const values = samples.map((sec) => getDynamicObstacleOffsets(harmonicObstacle, sec));
   const distinctX = new Set(values.map((v) => v.offsetX.toFixed(3)));
   assert.ok(distinctX.size >= 5, 'Dynamic harmonic obstacle should vary smoothly across timestamps');
   for (const v of values) {

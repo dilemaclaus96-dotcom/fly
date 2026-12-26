@@ -709,13 +709,17 @@ function createStartFinishGantry(
     group.add(lamp);
   }
 
-  const finishCrown = new THREE.Mesh(
-    new THREE.TorusGeometry(12, 0.85, 8, 48, Math.PI),
-    isFinish ? warm : accent
-  );
-  finishCrown.position.set(0, 52, 0);
-  finishCrown.rotation.z = Math.PI;
-  group.add(finishCrown);
+  // Open segmented finish marker: three independent light bars, no arch or ring.
+  const finishBeamMat = isFinish ? warm : accent;
+  lights.push(finishBeamMat);
+  for (const [segment, x] of [-1, 0, 1].map((side) => [side, side * 8.4] as const)) {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.95, 1.35), finishBeamMat);
+    beam.position.set(x, 52, 0);
+    group.add(beam);
+  }
+  const finishDiamond = new THREE.Mesh(new THREE.OctahedronGeometry(1.45, 0), finishBeamMat);
+  finishDiamond.position.set(0, 50.2, 0);
+  group.add(finishDiamond);
 
   return { group, lights };
 }

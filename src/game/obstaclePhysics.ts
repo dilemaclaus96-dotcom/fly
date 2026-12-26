@@ -1,5 +1,4 @@
 export type ObstacleKind =
-  | 'arch'
   | 'pillar'
   | 'slit'
   | 'beam'
@@ -28,9 +27,9 @@ export interface ObstacleLogicSpec {
   kind: ObstacleKind;
   variant?: number; // 0..3 distinct visual & structural archetype per biome
   t: number; // normalized spline position 0..1
-  offsetX: number; // lateral offset of opening (arch/slit) or center (pillar/encounter)
-  offsetY: number; // vertical offset of opening (arch) or center (beam/pillar/encounter)
-  gapRadius: number; // safe opening radius ('arch'/'chevron_gate'/'thermal_vortex') or half-width ('slit'/'laser_beacons'/'convoy_skim')
+  offsetX: number; // lateral offset of a safe lane or obstacle center
+  offsetY: number; // vertical offset of a safe lane or obstacle center
+  gapRadius: number; // safe radius or half-width of the route corridor
   pillarRadius: number; // solid collision radius ('pillar'/'drone_wave'), half-height ('beam'/'laser_beacons'), or skim height ('convoy_skim')
   pillarTopY: number; // max offsetY where pillar blocks the corridor
   pillarBottomY?: number; // optional min offsetY for suspended sky obstacles (defaults to -Infinity)
@@ -579,29 +578,6 @@ export function evaluateObstacleInteraction(
 
   const dmgScale = obs.damageMultiplier ?? 1;
   const dyn = getDynamicObstacleOffsets(obs, elapsedSec);
-
-  if (obs.kind === 'arch') {
-    const dx = playerOffX - dyn.offsetX;
-    const dy = playerOffY - dyn.offsetY;
-    const dist = Math.hypot(dx, dy);
-
-    if (dist <= obs.gapRadius) {
-      return {
-        outcome: 'clean_pass',
-        pushX: 0,
-        pushY: 0,
-        damage: 0,
-      };
-    }
-
-    const safeLen = Math.max(0.001, dist);
-    return {
-      outcome: 'hit',
-      pushX: (-dx / safeLen) * 14,
-      pushY: (-dy / safeLen) * 8,
-      damage: obs.lethal ? 999 : Math.round(24 * dmgScale),
-    };
-  }
 
   if (obs.kind === 'slit') {
     const dx = playerOffX - dyn.offsetX;
