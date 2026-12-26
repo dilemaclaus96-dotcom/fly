@@ -1127,20 +1127,10 @@ function buildBiomeObstacle(
   const variant = spec.variant ?? 0;
 
   const spaceProfile = getSpaceWorldProfile(map.index);
-  const techSurfaceMat = new THREE.MeshStandardMaterial({
-    color: spaceProfile.primary,
-    metalness: 0.88,
-    roughness: 0.24,
-    emissive: spaceProfile.secondary,
-    emissiveIntensity: 0.13,
-  });
-  const secondarySurfaceMat = new THREE.MeshStandardMaterial({
-    color: spaceProfile.secondary,
-    metalness: 0.82,
-    roughness: 0.28,
-    emissive: spaceProfile.accent,
-    emissiveIntensity: 0.09,
-  });
+  // Reuse loaded studio PBR maps: orbital carbon hull for primary panels and
+  // hologrid / hydro-steel composite for secondary ribs and exposed machinery.
+  const techSurfaceMat = mats.orbitalHullMat;
+  const secondarySurfaceMat = mats.futuristicMat;
   const spaceGlowMat = new THREE.MeshBasicMaterial({ color: spaceProfile.accent });
 
   const addHoverPod = (parent: THREE.Object3D, x: number, y: number, z: number, colorHex: number, scale = 1) => {
