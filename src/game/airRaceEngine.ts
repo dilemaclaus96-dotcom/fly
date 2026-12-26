@@ -1924,6 +1924,20 @@ export class AirRaceEngine {
     e.preventDefault();
   };
 
+  private animateSpaceWorld(dt: number): void {
+    if (!this.worldGroup.visible || dt <= 0) return;
+    this.worldGroup.traverse((object) => {
+      const spinRate = object.userData.spinRate;
+      if (typeof spinRate === 'number' && spinRate !== 0) {
+        object.rotation.y += spinRate * dt;
+      }
+      const driftRate = object.userData.driftRate;
+      if (typeof driftRate === 'number' && driftRate !== 0) {
+        object.position.x += driftRate * dt;
+      }
+    });
+  }
+
   private renderFrame(): void {
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
@@ -1981,6 +1995,7 @@ export class AirRaceEngine {
     this.lastMs = now;
 
     this.update(rawDt);
+    this.animateSpaceWorld(rawDt);
     this.renderFrame();
     this.scheduleNextTick();
   }
