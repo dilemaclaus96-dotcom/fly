@@ -425,6 +425,36 @@ test('rock arch fly-through awards clean pass while clipping frame deals damage 
   assert.ok(clip.pushX < 0, 'Should push player back toward opening center');
 });
 
+test('Aurora shear weave rewards the clear moving corridor and damages crystal-fin collisions', () => {
+  const weave: ObstacleLogicSpec = {
+    id: 21,
+    kind: 'aurora_shear_weave',
+    t: 0.72,
+    offsetX: 6,
+    offsetY: 1,
+    gapRadius: 9,
+    pillarRadius: 2.2,
+    pillarTopY: 36,
+    motionType: 'oscillate_x',
+    motionAmp: 2.8,
+    motionSpeed: 1.2,
+    motionPhase: 0,
+    resolved: false,
+  };
+
+  const clear = evaluateObstacleInteraction(0.721, 0.717, 6, 1, weave, 0.2);
+  assert.equal(clear.outcome, 'clean_pass');
+  assert.equal(clear.rewardKind, 'aurora_weave');
+  assert.equal(clear.damage, 0);
+
+  const edge = evaluateObstacleInteraction(0.721, 0.717, 15, 1, weave, 0.2);
+  assert.equal(edge.outcome, 'hit');
+  assert.ok(edge.damage > 0);
+
+  const highBypass = evaluateObstacleInteraction(0.721, 0.717, 20, 25, weave, 0.2);
+  assert.equal(highBypass.outcome, 'none');
+});
+
 test('slalom rock spire detects direct hit, near-miss bonus, and safe wide bypass', () => {
   const spire: ObstacleLogicSpec = {
     id: 2,
