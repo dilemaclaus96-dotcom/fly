@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { AIR_ASSETS } from './airAssets';
 import { AirAudioEngine } from './airAudio';
 import {
@@ -353,6 +357,8 @@ function createGoldenAuraTexture(): THREE.CanvasTexture {
 export class AirRaceEngine {
   private container: HTMLElement;
   private renderer: THREE.WebGLRenderer;
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private audio: AirAudioEngine;
@@ -561,6 +567,16 @@ export class AirRaceEngine {
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(58, 16 / 9, 0.4, 9500);
+
+    // High-performance devices get a restrained HDR bloom pass for stars, plasma and emissive hulls.
+    // Software-rendered / fallback GPUs keep the direct renderer path to avoid stutter.
+    if (!this.isSoftwareGl) {
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.88, 0.62, 0.19);
+      this.composer.addPass(this.bloomPass);
+      this.composer.addPass(new OutputPass());
+    }
 
     // Mandatory studio environment reflection via RoomEnvironment (graceful on low-memory contexts)
     try {
@@ -815,7 +831,7 @@ export class AirRaceEngine {
     ];
 
     const worldSpecs: Array<{
-      themes: string[];
+      themes: string[] | 'all';
       url: string;
       repeat: boolean;
       assign: (t: THREE.Texture) => void;
@@ -986,7 +1002,7 @@ export class AirRaceEngine {
         },
       },
       {
-        themes: ['stratosphere'],
+        themes: 'all',
         url: AIR_ASSETS.skyOrbitalSpace,
         repeat: false,
         assign: (t) => {
@@ -995,7 +1011,7 @@ export class AirRaceEngine {
         },
       },
       {
-        themes: ['stratosphere'],
+        themes: 'all',
         url: AIR_ASSETS.obsOrbitalCarbonGold,
         repeat: true,
         assign: (t) => {
@@ -1003,7 +1019,7 @@ export class AirRaceEngine {
         },
       },
       {
-        themes: ['neon_city', 'stratosphere', 'glacier', 'emerald_bay', 'canyon'],
+        themes: 'all',
         url: AIR_ASSETS.obsFuturisticGatePanel,
         repeat: true,
         assign: (t) => {
@@ -1011,7 +1027,7 @@ export class AirRaceEngine {
         },
       },
       {
-        themes: ['canyon', 'sahara'],
+        themes: 'all',
         url: AIR_ASSETS.obsSolarBronzePanel,
         repeat: true,
         assign: (t) => {
@@ -1019,7 +1035,7 @@ export class AirRaceEngine {
         },
       },
       {
-        themes: ['storm_sea', 'emerald_bay', 'alpine'],
+        themes: 'all',
         url: AIR_ASSETS.obsHydroTurbineSteel,
         repeat: true,
         assign: (t) => {
@@ -1035,7 +1051,7 @@ export class AirRaceEngine {
         },
       },
       {
-        themes: ['stratosphere'],
+        themes: 'all',
         url: AIR_ASSETS.texEarthOrbitWrap,
         repeat: false,
         assign: (t) => {
@@ -1043,7 +1059,7 @@ export class AirRaceEngine {
         },
       },
       {
-        themes: ['stratosphere'],
+        themes: 'all',
         url: AIR_ASSETS.texSatelliteSolarGold,
         repeat: true,
         assign: (t) => {
@@ -1059,7 +1075,7 @@ export class AirRaceEngine {
         },
       },
       {
-        themes: ['stratosphere', 'neon_city', 'city_night'],
+        themes: 'all',
         url: AIR_ASSETS.texOrbitalGateHull,
         repeat: true,
         assign: (t) => {
@@ -1101,6 +1117,11 @@ export class AirRaceEngine {
   }
 
   private clearGroup(group: THREE.Group): void {
+    const generatedTextures = group.userData.spaceGeneratedTextures as THREE.Texture[] | undefined;
+    if (generatedTextures) {
+      generatedTextures.forEach((texture) => texture.dispose());
+      delete group.userData.spaceGeneratedTextures;
+    }
     while (group.children.length > 0) {
       const child = group.children[0];
       group.remove(child);
@@ -1120,7 +1141,14 @@ export class AirRaceEngine {
     this.clearGroup(this.cloudGroup);
     const p = map.palette;
     this.scene.background = new THREE.Color(p.fogColor);
-    this.scene.fog = new THREE.FogExp2(p.fogColor, p.fogDensity);
+    this.scene.fog = new THREE.FogExp2(p.fogColor, 0.000045);
+    if (this.bloomPass) {
+      this.bloomPass.strength = [15, 20, 29].includes(map.index) ? 1.18
+        : [10, 25, 30].includes(map.index) ? 0.98
+        : 0.82;
+      this.bloomPass.radius = 0.72;
+      this.bloomPass.threshold = 0.16;
+    }
     this.sunLight.color.setHex(p.sunColor);
     this.sunLight.intensity = p.sunIntensity;
     this.hemiLight.color.setHex(p.hemiSky);
@@ -1552,7 +1580,7 @@ export class AirRaceEngine {
     }
     // Snap camera immediately into cockpit/chase rig so frame 1 is NEVER stuck back at Hangar!
     this.snapFlightCamera();
-    this.renderer.render(this.scene, this.camera);
+    this.renderFrame();
 
     this.audio.setAircraftProfile(this.planeDef.id, this.planeDef.silhouette, this.planeDef.index);
     this.audio.startEngine();
@@ -1896,6 +1924,11 @@ export class AirRaceEngine {
     e.preventDefault();
   };
 
+  private renderFrame(): void {
+    if (this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
+  }
+
   private handleResize(): void {
     const rect = this.container.getBoundingClientRect();
     const w = Math.max(1, Math.round(rect.width || window.innerWidth));
@@ -1903,7 +1936,8 @@ export class AirRaceEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
-    this.renderer.render(this.scene, this.camera);
+    this.composer?.setSize(w, h);
+    this.renderFrame();
   }
 
   private scheduleNextTick(): void {
@@ -1947,7 +1981,7 @@ export class AirRaceEngine {
     this.lastMs = now;
 
     this.update(rawDt);
-    this.renderer.render(this.scene, this.camera);
+    this.renderFrame();
     this.scheduleNextTick();
   }
 
@@ -3998,6 +4032,9 @@ export class AirRaceEngine {
     this.worldTextures.bumpTex.dispose();
     this.aircraftTextures.metalPanels?.dispose();
     this.aircraftTextures.stealthCarbon?.dispose();
+    this.composer?.dispose();
+    this.composer = null;
+    this.bloomPass = null;
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);
