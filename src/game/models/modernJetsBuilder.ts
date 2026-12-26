@@ -779,27 +779,34 @@ export function buildModernJetRig(
   const isSu47 = id === 'valkyrie_gt';
   const isFlanker = isSu35 || isSu47;
 
+  const planeColorDef = getPlaneById(id);
   const hullMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: skins.hull,
     bumpMap: skins.bump,
     bumpScale: 0.018,
-    roughness: isStealth ? 0.42 : isSu47 ? 0.52 : 0.46,
-    metalness: isStealth ? 0.56 : isMig31 ? 0.58 : 0.42,
+    roughness: isStealth ? 0.28 : 0.32,
+    metalness: isStealth ? 0.62 : 0.52,
+    emissive: planeColorDef.accentColor,
+    emissiveIntensity: 0.06,
   });
   const wingMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: skins.wing,
     bumpMap: skins.bump,
     bumpScale: 0.016,
-    roughness: isStealth ? 0.42 : isSu47 ? 0.52 : 0.46,
-    metalness: isStealth ? 0.56 : isMig31 ? 0.58 : 0.42,
+    roughness: isStealth ? 0.28 : 0.32,
+    metalness: isStealth ? 0.62 : 0.52,
+    emissive: planeColorDef.accentColor,
+    emissiveIntensity: 0.05,
   });
   const tailMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: skins.tail,
-    roughness: isStealth ? 0.44 : 0.5,
-    metalness: isStealth ? 0.54 : 0.4,
+    roughness: 0.34,
+    metalness: 0.5,
+    emissive: planeColorDef.accentColor,
+    emissiveIntensity: 0.05,
   });
   const darkMetalMat = new THREE.MeshStandardMaterial({
     color: 0x181c24,
@@ -1614,25 +1621,45 @@ export function buildModernJetRig(
   }
 
   // =========================================================================
-  // 7. VISIBLE MOUNTED UNDERWING MISSILES (Plane-matched custom ordnance bays)
+  // 7. VISIBLE MOUNTED MISSILES + FUTURISTIC NEON ENERGY STRIPS
+  //    - Planes #1 (strizh_1) & #2 (korsar_2): 1 centerline missile UNDER THE FUSELAGE (not on wings!)
+  //    - Planes #3..#10: wing-mounted hardpoints matching catalog capacity
   // =========================================================================
-  const missileMeshes: THREE.Object3D[] = [];
-  const hardpoints: [number, number, number][] = [
-    [-1.68, wingY - 0.3, 0.48],
-    [1.68, wingY - 0.3, 0.48],
-    [-2.32, wingY - 0.3, 0.78],
-    [2.32, wingY - 0.3, 0.78],
-    [-2.96, wingY - 0.3, 1.05],
-    [2.96, wingY - 0.3, 1.05],
-  ];
   const planeDef = getPlaneById(id);
+  const neonStripMat = new THREE.MeshBasicMaterial({
+    color: planeDef.accentColor,
+    toneMapped: false,
+  });
+  // Sleek glowing sci-fi wing leading-edge strips & dorsal energy spine (reference-inspired!)
+  for (const side of [-1, 1]) {
+    const wingStrip = new THREE.Mesh(new THREE.BoxGeometry(spanHalf * 0.62, 0.042, 0.14), neonStripMat);
+    wingStrip.position.set(side * spanHalf * 0.48, wingY + 0.06, 0.55);
+    wingStrip.rotation.y = side * -0.26;
+    root.add(wingStrip);
+  }
+  const dorsalStrip = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.045, 2.35), neonStripMat);
+  dorsalStrip.position.set(0, 0.48, 1.05);
+  root.add(dorsalStrip);
+
+  const missileMeshes: THREE.Object3D[] = [];
+  const isCenterlineSingle = isStrizh || isKorsar;
+  const hardpoints: [number, number, number][] = isCenterlineSingle
+    ? [[0, -0.52, 0.35]]
+    : [
+        [-1.68, wingY - 0.3, 0.48],
+        [1.68, wingY - 0.3, 0.48],
+        [-2.32, wingY - 0.3, 0.78],
+        [2.32, wingY - 0.3, 0.78],
+        [-2.96, wingY - 0.3, 1.05],
+        [2.96, wingY - 0.3, 1.05],
+      ];
   const baySlots = planeDef.hasMissiles ? Math.min(hardpoints.length, Math.max(planeDef.baseMissileCapacity, visibleMissiles)) : 0;
   for (let i = 0; i < baySlots; i++) {
     const [hx, hy, hz] = hardpoints[i];
-    const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.88), titaniumMat);
+    const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.22, 0.96), titaniumMat);
     pylon.position.set(hx, hy + 0.16, hz + 0.04);
     root.add(pylon);
-    const m = createPlaneMatchedMissile(id, 1.04);
+    const m = createPlaneMatchedMissile(id, isCenterlineSingle ? 1.12 : 1.04);
     m.position.set(hx, hy, hz);
     m.visible = i < visibleMissiles;
     root.add(m);

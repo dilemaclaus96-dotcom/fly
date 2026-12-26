@@ -112,8 +112,10 @@ test('catalog defines 10 planes (first 3 free, 4-10 mission-only) and 30 mission
     freePlanes.map((p) => p.id),
     ['strizh_1', 'korsar_2', 'typhoon_s']
   );
-  assert.equal(PLANES[0].salvoSize, 0);
-  assert.equal(PLANES[1].salvoSize, 0);
+  assert.equal(PLANES[0].hasMissiles, true);
+  assert.equal(PLANES[0].salvoSize, 1);
+  assert.equal(PLANES[1].hasMissiles, true);
+  assert.equal(PLANES[1].salvoSize, 1);
   assert.equal(PLANES[2].hasMissiles, true);
   assert.equal(PLANES[2].salvoSize, 1);
 
@@ -141,12 +143,12 @@ test('catalog defines 10 planes (first 3 free, 4-10 mission-only) and 30 mission
   assert.ok(topArmor - starterArmor <= 50, `Expected base armor spread <= 50, got ${topArmor - starterArmor}`);
   assert.deepEqual(
     PLANES.map((p) => p.baseMissileCapacity),
-    [0, 0, 2, 2, 4, 2, 4, 4, 2, 4],
-    'Exact missile wing loadouts per plane (#3..#10)'
+    [1, 1, 2, 2, 4, 2, 4, 4, 2, 4],
+    'Exact missile loadouts per plane (#1-#2 single centerline under-fuselage, #3..#10 under-wing)'
   );
   assert.deepEqual(
     PLANES.map((p) => p.maxMissileCapacity),
-    [0, 0, 2, 2, 4, 2, 4, 4, 2, 4]
+    [1, 1, 2, 2, 4, 2, 4, 4, 2, 4]
   );
 
   assert.equal(PLANES[8].name, 'Страйкер');
@@ -257,7 +259,8 @@ test('first 3 aircraft start owned, planes #4-#10 cannot be bought with Flys and
 
 test('missile stock caps at native bay on Plane #3 and unlocks buying up to 10 starting from Plane #4', () => {
   assert.equal(MAX_MISSILE_STOCK, 10);
-  assert.equal(getMaxMissileStockForPlane('strizh_1'), 0);
+  assert.equal(getMaxMissileStockForPlane('strizh_1'), 1);
+  assert.equal(getMaxMissileStockForPlane('korsar_2'), 1);
   assert.equal(getMaxMissileStockForPlane('typhoon_s'), 2);
   assert.equal(getMaxMissileStockForPlane('yastreb_m'), 10);
 
@@ -1538,22 +1541,22 @@ test('all 30 maps keep three distinct challenge mechanics and Chapter III tighte
   }
 });
 
-test('hull damage FX trails smoke when armor breaks and triggers fire strictly below 20% HP', () => {
+test('hull damage FX trails smoke when armor breaks and triggers fire at or below 50% HP', () => {
   const intact = computeHullDamageFxPlan(40, 100, 100, 12.0, 17);
   assert.equal(intact.armorBroken, false);
   assert.equal(intact.emitSmoke, false);
   assert.equal(intact.fireEligible, false);
   assert.equal(intact.fireActive, false);
 
-  const damagedButAboveFireThreshold = computeHullDamageFxPlan(0, 50, 100, 12.0, 17);
-  assert.equal(damagedButAboveFireThreshold.emitSmoke, true, 'Broken armor should trail smoke while the aircraft is alive');
-  assert.equal(damagedButAboveFireThreshold.fireEligible, false, 'Fire must not begin at 50% HP');
+  const damagedAt50 = computeHullDamageFxPlan(0, 50, 100, 12.0, 17);
+  assert.equal(damagedAt50.emitSmoke, true, 'Broken armor should trail smoke while the aircraft is alive');
+  assert.equal(damagedAt50.fireEligible, true, 'Fire must begin at 50% HP');
 
-  const exactFireThreshold = computeHullDamageFxPlan(0, 20, 100, 12.0, 17);
-  assert.equal(exactFireThreshold.fireEligible, false, 'Fire must not begin at exactly 20% HP');
+  const justAboveFireThreshold = computeHullDamageFxPlan(0, 52, 100, 12.0, 17);
+  assert.equal(justAboveFireThreshold.fireEligible, false, 'Fire must not begin above 50% HP');
 
-  const justBelowFireThreshold = computeHullDamageFxPlan(0, 19, 100, 12.0, 17);
-  assert.equal(justBelowFireThreshold.fireEligible, true, 'Fire should become eligible strictly below 20% HP');
+  const wellBelowFireThreshold = computeHullDamageFxPlan(0, 19, 100, 12.0, 17);
+  assert.equal(wellBelowFireThreshold.fireEligible, true, 'Fire should remain active below 50% HP');
 
   const armorBrokenOnly = computeHullDamageFxPlan(0, 72, 100, 12.0, 17);
   assert.equal(armorBrokenOnly.armorBroken, true);

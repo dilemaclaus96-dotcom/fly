@@ -572,7 +572,7 @@ export class AirRaceEngine {
     }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.18;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -590,7 +590,7 @@ export class AirRaceEngine {
     if (!this.isSoftwareGl) {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.24, 0.38, 0.68);
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.3, 0.38, 0.78);
       this.composer.addPass(this.bloomPass);
       this.composer.addPass(new OutputPass());
     }
@@ -1159,28 +1159,35 @@ export class AirRaceEngine {
     const spaceProfile = getSpaceWorldProfile(map.index);
     const stellarWorld = spaceProfile.body === 'star';
     const blackHoleWorld = spaceProfile.body === 'blackhole';
+    // Calibrated per-world exposure & crisp cosmic contrast (no dark crush, no milky wash)
+    this.renderer.toneMappingExposure = blackHoleWorld ? 1.22 : stellarWorld ? 1.14 : 1.18;
     if (this.bloomPass) {
-      this.bloomPass.strength = blackHoleWorld ? 0.42
+      this.bloomPass.strength = blackHoleWorld ? 0.38
         : stellarWorld ? 0.34
-        : 0.22;
-      this.bloomPass.radius = 0.36;
-      this.bloomPass.threshold = 0.72;
+        : 0.28;
+      this.bloomPass.radius = 0.38;
+      this.bloomPass.threshold = 0.78;
     }
 
-    // Rebuild the old biome light rig as a deep-space key / fill / rim arrangement.
-    this.sunLight.color.setHex(stellarWorld ? spaceProfile.accent : 0xc8dcff);
-    this.sunLight.intensity = stellarWorld ? 1.85 : blackHoleWorld ? 1.32 : 1.62;
+    // Balanced high-contrast cosmic 3-point key / hemisphere bounce / silhouette rim light rig
+    const keyColor = new THREE.Color(stellarWorld ? spaceProfile.accent : 0xeef5ff).lerp(new THREE.Color(0xffffff), 0.35);
+    const skyFillColor = new THREE.Color(spaceProfile.atmosphere).lerp(new THREE.Color(0x9ad0ff), 0.35);
+    const bounceColor = new THREE.Color(spaceProfile.primary).lerp(new THREE.Color(0x2b4266), 0.45);
+    const rimColor = new THREE.Color(spaceProfile.accent).lerp(new THREE.Color(0xffffff), 0.25);
+    this.sunLight.color.copy(keyColor);
+    this.sunLight.intensity = stellarWorld ? 2.55 : blackHoleWorld ? 2.15 : 2.35;
     this.sunLight.position.set(
       260 + (map.index % 3) * 55,
       340 + (map.index % 4) * 24,
       210 - (map.index % 5) * 38
     );
-    this.hemiLight.color.setHex(spaceProfile.atmosphere);
-    this.hemiLight.groundColor.setHex(spaceProfile.secondary);
-    this.hemiLight.intensity = 0.84;
-    this.rimLight.color.setHex(spaceProfile.accent);
-    this.rimLight.intensity = 0.9;
+    this.hemiLight.color.copy(skyFillColor);
+    this.hemiLight.groundColor.copy(bounceColor);
+    this.hemiLight.intensity = 1.05;
+    this.rimLight.color.copy(rimColor);
+    this.rimLight.intensity = 1.25;
     this.rimLight.position.set(-210, 135, -280);
+    this.scene.environmentIntensity = 1.15;
     this.world = buildRaceWorld(map, this.worldTextures, this.worldGroup, this.cloudGroup, this.lang);
     const skyMaterial = this.world.skyMesh.material as THREE.MeshBasicMaterial;
     const skyTexture = skyMaterial.map;
@@ -3191,8 +3198,12 @@ export class AirRaceEngine {
         this.offsetY = THREE.MathUtils.clamp(this.offsetY + res.pushY * 0.35, -17, 23);
         this.velX += res.pushX * 1.4;
         this.velY += res.pushY;
-        this.flowBonusKmh *= 0.35;
-        this.speedKmh = Math.max(240, this.speedKmh * 0.78);
+        // Keep forward flight momentum on hit — subtle speed dip & crisp wobble instead of stalling!
+        this.flowBonusKmh *= 0.65;
+        this.speedKmh = Math.max(this.stats.topSpeedKmh * 0.88, this.speedKmh * 0.94);
+        this.hitWobbleTime = 0;
+        this.hitWobbleStrength = 0.165;
+        this.hitWobbleDirection = res.pushX >= 0 ? 1 : -1;
 
         const prevObsArmor = this.armor;
         const dmgRes = applyIncomingDamage(this.armor, this.hp, res.damage);
@@ -3530,20 +3541,23 @@ export class AirRaceEngine {
     // Impact feedback deliberately does not modify speedKmh, velX/velY or playerWorldVel.
     // Enemy rocket hits may briefly time-dilate, but never zero or reset the aircraft's momentum.
     this.hitWobbleTime = 0;
-    this.hitWobbleStrength = heavy ? 0.145 : 0.082;
+    this.hitWobbleStrength = heavy ? 0.18 : 0.105;
     this.hitWobbleDirection = pan >= 0 ? -1 : 1;
     this.hitFlash = res.armorLost > 0 ? 'armor' : 'hull';
-    this.hitFlashTimer = heavy ? 0.34 : 0.24;
-    this.cameraTrauma = Math.min(1, this.cameraTrauma + (heavy ? 0.6 : 0.36));
+    this.hitFlashTimer = heavy ? 0.38 : 0.26;
+    this.cameraTrauma = Math.min(1, this.cameraTrauma + (heavy ? 0.65 : 0.4));
     this.audio.playArmorHit(res.nextArmor > 0, pan, heavy);
     if (heavy) {
       // Enemy homing missile strike: brief impact time-dilation and a dedicated
       // close, directional pressure/metal tearing sound. This is not a kill-cam.
       this.audio.playIncomingMissileImpact(pan);
-      this.slowMoTimer = Math.max(this.slowMoTimer, 0.52);
+      this.slowMoTimer = Math.max(this.slowMoTimer, 0.42);
       this.slowMoTargetRival = null;
       this.slowMoFocus.copy(pPos);
       this.spawnExplosion(pPos, false);
+    } else {
+      // Crisp plasma spark/fire burst on light hits so every impact looks visceral without stopping the jet
+      this.spawnFireBurstPuff(pPos, 0.75, _v2.set(pan * 10, 2, 18));
     }
 
     const t = getEngineStrings(this.lang);

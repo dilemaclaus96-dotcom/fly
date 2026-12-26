@@ -601,62 +601,48 @@ function createStartFinishGantry(
 
   const lights: THREE.MeshBasicMaterial[] = [];
   const hull = new THREE.MeshPhysicalMaterial({
-    color: 0x18263a,
+    color: 0x6c88a8,
     map: orbitalTexture,
     bumpMap: bumpTexture,
     bumpScale: 0.12,
-    metalness: 0.94,
-    roughness: 0.19,
-    clearcoat: 0.9,
-    clearcoatRoughness: 0.14,
+    metalness: 0.62,
+    roughness: 0.24,
+    clearcoat: 0.75,
+    clearcoatRoughness: 0.18,
+    emissive: 0x162b47,
+    emissiveIntensity: 0.25,
   });
   const titanium = new THREE.MeshStandardMaterial({
-    color: 0x72869d,
+    color: 0x9ab0c7,
     map: orbitalTexture,
     bumpMap: bumpTexture,
     bumpScale: 0.07,
-    metalness: 0.9,
-    roughness: 0.23,
+    metalness: 0.6,
+    roughness: 0.24,
   });
-  const accent = new THREE.MeshBasicMaterial({ color: accentHex });
-  const warm = new THREE.MeshBasicMaterial({ color: isFinish ? 0xff8a54 : 0x6cecff });
+  const accent = new THREE.MeshBasicMaterial({ color: accentHex, toneMapped: false });
+  const warm = new THREE.MeshBasicMaterial({ color: isFinish ? 0xff8a54 : 0x6cecff, toneMapped: false });
 
-  // Twin pressure hull rings and a thin ion-glow aperture define a true orbital gate.
-  const outer = new THREE.Mesh(new THREE.TorusGeometry(39, 2.6, 16, 160), hull);
-  const mid = new THREE.Mesh(new THREE.TorusGeometry(35.2, 0.9, 10, 160), titanium);
-  const inner = new THREE.Mesh(new THREE.TorusGeometry(31.8, 0.42, 8, 160), accent);
-  group.add(outer, mid, inner);
+  // Open twin vertical orbital pylons (NO arches or enclosing rings!) with luminous guide beacons.
+  for (const side of [-1, 1]) {
+    const pylon = new THREE.Mesh(new THREE.BoxGeometry(5.2, 68, 5.2), hull);
+    pylon.position.set(side * 38, 6, 0);
+    group.add(pylon);
 
-  const innerField = new THREE.Mesh(
-    new THREE.CircleGeometry(31.2, 96),
-    new THREE.MeshBasicMaterial({
-      color: accentHex,
-      transparent: true,
-      opacity: 0.055,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
-  innerField.position.z = -1.2;
-  group.add(innerField);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(1.1, 62, 1.4), accent);
+    rail.position.set(side * 34.8, 6, 2.2);
+    group.add(rail);
 
-  // Radial trusses, segment lights, and docking pods give the gate scale and mechanical depth.
-  for (let i = 0; i < 16; i++) {
-    const angle = (i / 16) * Math.PI * 2;
-    const brace = new THREE.Mesh(new THREE.BoxGeometry(1.2, 8.6, 2.6), titanium);
-    brace.position.set(Math.cos(angle) * 35.2, Math.sin(angle) * 35.2, 0);
-    brace.rotation.z = angle + Math.PI / 2;
-    group.add(brace);
+    const rearRail = rail.clone();
+    rearRail.position.z = -2.2;
+    group.add(rearRail);
 
-    const lampMat = i % 4 === 0 ? warm : accent;
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.15, 10, 8), lampMat);
-    lamp.position.set(Math.cos(angle) * 39, Math.sin(angle) * 39, 2.2);
-    group.add(lamp);
-
-    const rearLamp = new THREE.Mesh(new THREE.SphereGeometry(0.72, 8, 6), lampMat);
-    rearLamp.position.set(Math.cos(angle) * 39, Math.sin(angle) * 39, -2.2);
-    group.add(rearLamp);
+    for (let k = -2; k <= 2; k++) {
+      const chevron = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.1, 1.4), k === 0 ? warm : accent);
+      chevron.position.set(side * 32.5, 6 + k * 11, 0);
+      chevron.rotation.z = side * -0.32;
+      group.add(chevron);
+    }
   }
 
   for (const side of [-1, 1]) {
@@ -2921,7 +2907,42 @@ export function buildRaceWorld(
     });
   }
 
-  // 6. Start & Finish Gantries
+  // 6. Start & Finish Gantries + Illuminated Sci-Fi Space Highway Guide Rails
+  const highwaySamples = 140;
+  const deckHalfW = 24;
+  const deckDropY = -17.5;
+  const leftRailPts: THREE.Vector3[] = [];
+  const rightRailPts: THREE.Vector3[] = [];
+  const centerRailPts: THREE.Vector3[] = [];
+  for (let s = 0; s <= highwaySamples; s++) {
+    const t = s / highwaySamples;
+    const pt = spline.getPointAt(t);
+    const tan = spline.getTangentAt(t).normalize();
+    const right = new THREE.Vector3().crossVectors(tan, WORLD_UP).normalize();
+    const up = new THREE.Vector3().crossVectors(right, tan).normalize();
+    const base = pt.clone().addScaledVector(up, deckDropY);
+    leftRailPts.push(base.clone().addScaledVector(right, -deckHalfW));
+    rightRailPts.push(base.clone().addScaledVector(right, deckHalfW));
+    centerRailPts.push(base);
+  }
+  const railGlowMat = new THREE.MeshBasicMaterial({
+    color: p.ringAccent,
+    transparent: true,
+    opacity: 0.88,
+    toneMapped: false,
+  });
+  const centerGlowMat = new THREE.MeshBasicMaterial({
+    color: p.ringColor,
+    transparent: true,
+    opacity: 0.42,
+    toneMapped: false,
+  });
+  worldGroup.add(
+    new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(leftRailPts), 160, 0.45, 6, false), railGlowMat),
+    new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rightRailPts), 160, 0.45, 6, false), railGlowMat),
+    new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(centerRailPts), 140, 0.24, 5, false), centerGlowMat)
+  );
+
   const startPt = spline.getPointAt(0.014);
   const startTan = spline.getTangentAt(0.014).normalize();
   const startGantry = createStartFinishGantry(startPt, startTan, false, p.ringAccent, textures.orbitalGateHull ?? textures.obsOrbital, textures.bumpTex, lang);

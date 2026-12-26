@@ -1551,8 +1551,8 @@ export function computeCombatIntensityProfile(
   );
   const tierDamageMul = Number(
     Math.max(
-      0.74,
-      Math.min(1.68, 0.9 + (mIdx - 1) * 0.018 + overmatch * 0.078 - advantage * 0.032)
+      0.76,
+      Math.min(1.72, 0.93 + (mIdx - 1) * 0.019 + overmatch * 0.078 - advantage * 0.03)
     ).toFixed(3)
   );
 
@@ -1762,7 +1762,8 @@ export function computeHullDamageFxPlan(
   const safeMaxHp = Math.max(1, maxHp);
   const hpFrac = Math.max(0, Math.min(1, hp / safeMaxHp));
   const armorBroken = armor <= 0;
-  const fireEligible = hp < safeMaxHp * 0.2;
+  // Aircraft catches fire as soon as hull HP drops to or below 50%
+  const fireEligible = hp <= safeMaxHp * 0.5;
 
   const smokeIntervalSec = armorBroken
     ? Math.max(0.045, 0.115 - (1 - hpFrac) * 0.065)
@@ -1781,8 +1782,8 @@ export function computeHullDamageFxPlan(
     };
   }
 
-  // Damage severity grows smoothly from 0 (just below 20% HP) to 1 (near 0% HP)
-  const severity = Math.max(0.08, Math.min(1, (0.2 - hpFrac) / 0.2));
+  // Damage severity grows smoothly from 0 (at 50% HP) to 1 (near 0% HP)
+  const severity = Math.max(0.14, Math.min(1, (0.5 - hpFrac) / 0.5));
   const periodSec = 0.85 + ((fireSeed * 0.6180339) % 1) * 1.15;
   const waveIdx = Math.floor((elapsedSec + fireSeed * 0.37) / periodSec);
   const phaseFrac = ((elapsedSec + fireSeed * 0.37) / periodSec) - waveIdx;

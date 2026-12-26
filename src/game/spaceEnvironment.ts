@@ -163,19 +163,21 @@ function createSkyTexture(map: MapDef, source: THREE.Texture | null, worldGroup:
   const hasSourceImage = !!sourceImage;
 
   if (hasSourceImage) {
-    // Use the real orbital panorama as a photographic base, then tint and enrich it per map.
+    // Keep rich, deep cosmic sapphire contrast while lifting crushed blacks so space pops like concept art.
     ctx.drawImage(sourceImage, 0, 0, canvas.width, canvas.height);
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.globalAlpha = 0.22;
-    ctx.fillStyle = `#${base.clone().lerp(new THREE.Color(0x020611), 0.28).getHexString()}`;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'screen';
+    const liftGrad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+    liftGrad.addColorStop(0, `rgba(${Math.round(atmosphere.r * 255)},${Math.round(atmosphere.g * 255)},${Math.round(atmosphere.b * 255)},0.09)`);
+    liftGrad.addColorStop(0.5, `rgba(${Math.round(nebula.r * 255)},${Math.round(nebula.g * 255)},${Math.round(nebula.b * 255)},0.07)`);
+    liftGrad.addColorStop(1, `rgba(${Math.round(atmosphere.r * 255)},${Math.round(atmosphere.g * 255)},${Math.round(atmosphere.b * 255)},0.08)`);
+    ctx.fillStyle = liftGrad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
   } else {
+    const liftedBase = base.clone().lerp(new THREE.Color(0x0d1b3e), 0.45);
     const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-    gradient.addColorStop(0, `#${base.clone().multiplyScalar(0.38).getHexString()}`);
-    gradient.addColorStop(0.52, `#${base.getHexString()}`);
-    gradient.addColorStop(1, '#02040c');
+    gradient.addColorStop(0, `#${liftedBase.clone().multiplyScalar(0.65).getHexString()}`);
+    gradient.addColorStop(0.52, `#${liftedBase.getHexString()}`);
+    gradient.addColorStop(1, '#070f26');
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -185,8 +187,8 @@ function createSkyTexture(map: MapDef, source: THREE.Texture | null, worldGroup:
         const u = x / canvas.width;
         const v = y / canvas.height;
         const cloud = fractalNoise(layers, u, v);
-        const density = smooth01((cloud - 0.47) * 3.2);
-        const color = base.clone().lerp(nebula, density * 0.5).multiplyScalar(0.35 + density * 0.85);
+        const density = smooth01((cloud - 0.46) * 3.1);
+        const color = liftedBase.clone().lerp(nebula, density * 0.52).multiplyScalar(0.42 + density * 0.78);
         const pixel = rgba(color, 1);
         image.data.set(pixel, (y * canvas.width + x) * 4);
       }
@@ -195,19 +197,19 @@ function createSkyTexture(map: MapDef, source: THREE.Texture | null, worldGroup:
     ctx.globalCompositeOperation = 'screen';
   }
 
-  // Every map gets a deterministic, distinct nebula composition over the shared deep-space base.
-  for (let i = 0; i < 46; i++) {
+  // Distinct localized nebula pockets over deep sapphire space (rich contrast, zero milky wash).
+  for (let i = 0; i < 42; i++) {
     const x = random() * canvas.width;
     const y = random() * canvas.height;
-    const radius = 70 + random() * 260;
+    const radius = 80 + random() * 250;
     const tint = i % 3 === 0 ? nebula : i % 3 === 1 ? atmosphere : base;
     const r = Math.round(tint.r * 255);
     const g = Math.round(tint.g * 255);
     const b = Math.round(tint.b * 255);
-    const strength = 0.055 + random() * 0.11;
+    const strength = 0.065 + random() * 0.11;
     const cloud = ctx.createRadialGradient(x, y, 0, x, y, radius);
     cloud.addColorStop(0, `rgba(${r},${g},${b},${strength})`);
-    cloud.addColorStop(0.38, `rgba(${r},${g},${b},${strength * 0.42})`);
+    cloud.addColorStop(0.42, `rgba(${r},${g},${b},${strength * 0.42})`);
     cloud.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = cloud;
     ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
@@ -655,11 +657,11 @@ function addCelestialBody(
       normalScale: new THREE.Vector2(1.15, 1.15),
       roughnessMap: surfaces.roughness,
       bumpScale: profile.body === 'ice' ? 2.8 : profile.body === 'crystal' ? 2.4 : 1.8,
-      color: profile.body === 'star' ? 0xffffff : 0xffffff,
-      emissive: profile.body === 'star' ? profile.accent : profile.body === 'crystal' ? profile.accent : 0x000000,
-      emissiveIntensity: profile.body === 'star' ? 1.9 : profile.body === 'crystal' ? 0.08 : 0,
-      roughness: profile.body === 'gas' ? 0.68 : profile.body === 'crystal' ? 0.22 : 0.88,
-      metalness: profile.body === 'crystal' ? 0.22 : 0.035,
+      color: 0xffffff,
+      emissive: profile.body === 'star' ? profile.accent : profile.body === 'crystal' ? profile.accent : profile.atmosphere,
+      emissiveIntensity: profile.body === 'star' ? 2.1 : profile.body === 'crystal' ? 0.24 : 0.16,
+      roughness: profile.body === 'gas' ? 0.62 : profile.body === 'crystal' ? 0.22 : 0.78,
+      metalness: profile.body === 'crystal' ? 0.22 : 0.05,
     });
     const body = new THREE.Mesh(createPlanetGeometry(radius, profile.body, map.index), material);
     body.name = `planet-surface-${map.index}`;
@@ -708,14 +710,15 @@ function addCelestialBody(
     }
 
     const atmosphere = new THREE.Mesh(
-      new THREE.SphereGeometry(radius * 1.065, 96, 64),
+      new THREE.SphereGeometry(radius * 1.075, 96, 64),
       new THREE.MeshBasicMaterial({
         color: profile.atmosphere,
         transparent: true,
-        opacity: profile.body === 'star' ? 0.08 : 0.18,
+        opacity: profile.body === 'star' ? 0.14 : 0.3,
         side: THREE.BackSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
+        toneMapped: false,
       })
     );
     group.add(atmosphere);
@@ -767,35 +770,39 @@ function addSignatureStructure(map: MapDef, spline: THREE.CatmullRomCurve3, worl
   const hullTexture = textures.orbitalGateHull ?? textures.obsFuturistic;
   const trimTexture = textures.obsHydroSteel ?? textures.obsSolarBronze;
   const solarTexture = textures.satelliteSolarGold ?? textures.obsSolarBronze;
+  const liftedHull = new THREE.Color(profile.primary).lerp(new THREE.Color(0xc8dcf2), 0.44);
+  const liftedTrim = new THREE.Color(profile.secondary).lerp(new THREE.Color(0x527296), 0.48);
   const hull = new THREE.MeshStandardMaterial({
-    color: profile.primary,
+    color: liftedHull,
     map: hullTexture,
     bumpMap: textures.bumpTex,
     bumpScale: 0.12,
-    metalness: 0.88,
-    roughness: 0.22,
-    emissive: profile.secondary,
-    emissiveIntensity: 0.12,
+    metalness: 0.56,
+    roughness: 0.28,
+    emissive: profile.atmosphere,
+    emissiveIntensity: 0.16,
   });
   const trim = new THREE.MeshStandardMaterial({
-    color: profile.secondary,
+    color: liftedTrim,
     map: trimTexture,
     bumpMap: textures.bumpTex,
     bumpScale: 0.08,
-    metalness: 0.82,
-    roughness: 0.28,
+    metalness: 0.52,
+    roughness: 0.32,
+    emissive: profile.primary,
+    emissiveIntensity: 0.1,
   });
   const solar = new THREE.MeshStandardMaterial({
-    color: profile.primary,
+    color: liftedHull,
     map: solarTexture,
     bumpMap: textures.bumpTex,
     bumpScale: 0.035,
-    metalness: 0.76,
-    roughness: 0.18,
+    metalness: 0.62,
+    roughness: 0.22,
     emissive: profile.accent,
-    emissiveIntensity: 0.04,
+    emissiveIntensity: 0.16,
   });
-  const glow = new THREE.MeshBasicMaterial({ color: profile.accent });
+  const glow = new THREE.MeshBasicMaterial({ color: profile.accent, toneMapped: false });
 
   const addBox = (w: number, h: number, d: number, x: number, y: number, z: number, material: THREE.Material = hull) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
@@ -1689,6 +1696,7 @@ export function buildSpaceEnvironment(
       side: THREE.BackSide,
       fog: false,
       depthWrite: false,
+      toneMapped: false,
     })
   );
   skyMesh.position.copy(spline.getPointAt(0.5));
@@ -1759,7 +1767,7 @@ export function buildSpaceEnvironment(
         map: createNebulaTexture(map, i, worldGroup),
         color: 0xffffff,
         transparent: true,
-        opacity: 0.86,
+        opacity: 0.42,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
