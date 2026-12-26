@@ -12,6 +12,7 @@ export type ObstacleKind =
   | 'tunnel_shortcut_missile'
   | 'roller_crest_hills'
   | 'razor_canyon_slot'
+  | 'aurora_shear_weave'
   | 'closing_blast_doors'
   | 'bridge_underpass_skim'
   | 'aa_flak_curtain'
@@ -1028,6 +1029,51 @@ export function evaluateObstacleInteraction(
     }
 
     return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+  }
+
+  if (obs.kind === 'aurora_shear_weave') {
+    const dx = playerOffX - dyn.offsetX;
+    const dy = playerOffY - dyn.offsetY;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+    const safeHalfWidth = Math.max(7.8, obs.gapRadius);
+    const fieldHalfWidth = Math.max(34, obs.pillarTopY);
+    const fieldHalfHeight = 18.5;
+
+    if (absX > fieldHalfWidth || absY > fieldHalfHeight + 2) {
+      return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+    }
+
+    if (absX <= safeHalfWidth - 1.5) {
+      return {
+        outcome: 'clean_pass',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'jetstream',
+        nitroBonus: 17,
+        speedImpulseKmh: 30,
+      };
+    }
+
+    if (absX <= safeHalfWidth + 2.6) {
+      return {
+        outcome: 'near_miss',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'jetstream',
+        nitroBonus: 9,
+        speedImpulseKmh: 14,
+      };
+    }
+
+    return {
+      outcome: 'hit',
+      pushX: (dx >= 0 ? -1 : 1) * 17,
+      pushY: (dy >= 0 ? -1 : 1) * 3.5,
+      damage: obs.lethal ? 999 : Math.max(11, Math.round(17 * dmgScale)),
+    };
   }
 
   if (obs.kind === 'closing_blast_doors') {
