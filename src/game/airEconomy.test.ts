@@ -1702,7 +1702,7 @@ test('all 30 maps deploy max 3 non-circular set-piece mechanics from 10 core typ
   ]);
   const chCounts: Record<1 | 2 | 3, number[]> = { 1: [], 2: [], 3: [] };
 
-  assert.equal(SET_PIECE_CATALOG_10.length, 15);
+  assert.equal(SET_PIECE_CATALOG_10.length, 16);
 
   for (const map of MAPS) {
     const mix = getMapEncounterMix(map);

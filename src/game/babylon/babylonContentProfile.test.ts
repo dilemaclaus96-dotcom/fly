@@ -63,8 +63,9 @@ test('three priority Babylon maps have different collision-and-geometry layouts'
     BABYLON_MAP_HAZARD_LAYOUTS.obsidian_canyon!,
     BABYLON_MAP_HAZARD_LAYOUTS.crimson_pagoda!,
     BABYLON_MAP_HAZARD_LAYOUTS.iron_fortress!,
+    BABYLON_MAP_HAZARD_LAYOUTS.cyber_grid!,
   ];
-  assert.equal(new Set(layouts.map((layout) => layout.pattern)).size, 3);
+  assert.equal(new Set(layouts.map((layout) => layout.pattern)).size, 4);
   assert.ok(layouts.every((layout) => layout.count >= 8));
   assert.ok(layouts.every((layout) => layout.safeHalfWidth > 5));
   assert.ok(layouts.every((layout) => layout.colliderHalfWidth > 0 && layout.colliderHalfDepth > 0));

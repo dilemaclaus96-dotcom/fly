@@ -71,7 +71,8 @@ export interface UpcomingRouteHint {
     | 'aurora_weave'
     | 'reef_slalom'
     | 'lantern_switchback'
-    | 'fortress_shield';
+    | 'fortress_shield'
+    | 'root_weave';
   dir: 'up' | 'down' | 'left' | 'right';
   label: string;
   tone: 'cyan' | 'red' | 'gold';
@@ -3079,6 +3080,9 @@ export class AirRaceEngine {
         } else if (res.rewardKind === 'fortress_shield') {
           this.audio.playLaserClear();
           this.showBanner(t.fortressShieldClear, 'cyan', 1.3);
+        } else if (res.rewardKind === 'root_weave') {
+          this.audio.playThermalUpdraft();
+          this.showBanner(t.rootWeaveClear, 'green', 1.25);
         } else {
           this.audio.playRingPass();
           this.showBanner(t.cleanPass, 'cyan', 1.15);
@@ -3107,6 +3111,9 @@ export class AirRaceEngine {
         } else if (res.rewardKind === 'fortress_shield') {
           this.audio.playLaserClear();
           this.showBanner(t.fortressShieldNear, 'cyan', 1.05);
+        } else if (res.rewardKind === 'root_weave') {
+          this.audio.playThermalUpdraft();
+          this.showBanner(t.rootWeaveNear, 'green', 1.0);
         } else {
           this.showBanner(t.nearMiss, 'cyan', 0.95);
         }
@@ -3975,6 +3982,14 @@ export class AirRaceEngine {
           dir: o.spec.offsetX >= 0 ? 'right' : 'left',
           label: str.hintFortressShield,
           tone: 'cyan',
+        };
+      }
+      if (o.spec.kind === 'mycelial_root_weave') {
+        return {
+          kind: 'root_weave',
+          dir: o.spec.offsetX >= 0 ? 'right' : 'left',
+          label: str.hintRootWeave,
+          tone: 'green',
         };
       }
       if (o.spec.kind === 'wall_boost_bank') {

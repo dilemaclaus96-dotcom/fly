@@ -10,6 +10,7 @@ export type EncounterMechanicKind =
   | 'obsidian_reef_slalom'
   | 'pagoda_lantern_switchback'
   | 'fortress_shield_sweep'
+  | 'mycelial_root_weave'
   | 'closing_blast_doors'
   | 'bridge_underpass_skim'
   | 'aa_flak_curtain'
@@ -25,6 +26,7 @@ export const SET_PIECE_CATALOG_13 = [
   'obsidian_reef_slalom',
   'pagoda_lantern_switchback',
   'fortress_shield_sweep',
+  'mycelial_root_weave',
   'closing_blast_doors',
   'bridge_underpass_skim',
   'aa_flak_curtain',
@@ -35,7 +37,8 @@ export const SET_PIECE_CATALOG_13 = [
 ] as const;
 
 // Backwards-compatible export for older UI/test imports.
-export const SET_PIECE_CATALOG_10 = SET_PIECE_CATALOG_13;
+export const SET_PIECE_CATALOG_14 = SET_PIECE_CATALOG_13;
+export const SET_PIECE_CATALOG_10 = SET_PIECE_CATALOG_14;
 
 export type SurfaceDangerKind = 'none' | 'water' | 'lava';
 
@@ -160,7 +163,8 @@ const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
     gapScale: 0.93,
   },
   cyber_grid: {
-    counts: { closing_blast_doors: 8, wall_boost_bank: 7, tunnel_shortcut_missile: 7 },
+    // Mycelial Depths: branching living roots form a serpentine corridor beneath giant caps.
+    counts: { mycelial_root_weave: 8, wall_boost_bank: 7, jetstream_slingshot: 7 },
     motionProbability: 0.62,
     gapScale: 0.92,
   },
@@ -473,6 +477,26 @@ export function buildMapEncounterSpecs(
         offsetY: Number((Math.sin(seedPhase) * 2.2).toFixed(2)),
         gapRadius: safeHalfWidth, pillarRadius: 2.6, pillarTopY: 17, pillarBottomY: -17,
         motionType: 'static', damageMultiplier: damageScale * 0.98, lethal: false, resolved: false,
+      });
+    } else if (kind === 'mycelial_root_weave') {
+      // Thick living roots reach inward from both sides; a gently shifting central lane remains open.
+      const safeHalfWidth = Number(Math.max(7.0, 8.8 * mix.gapScale - tier * 0.08).toFixed(2));
+      const laneOffsetX = Number((sideSign * Math.min(3.6, maxLat * 0.2) + Math.sin(seedPhase) * 1.1).toFixed(2));
+      specs.push({
+        id: i + 1,
+        kind: 'mycelial_root_weave',
+        variant: (i + map.index) % 4,
+        t,
+        offsetX: laneOffsetX,
+        offsetY: Number((Math.cos(seedPhase * 0.8) * 1.8).toFixed(2)),
+        gapRadius: safeHalfWidth,
+        pillarRadius: 2.8,
+        pillarTopY: 13.5,
+        pillarBottomY: -13.5,
+        motionType: 'static',
+        damageMultiplier: damageScale * 0.92,
+        lethal: false,
+        resolved: false,
       });
     } else if (kind === 'closing_blast_doors') {
       // Synchronized sliding heavy doors narrowing & opening rhythmically!

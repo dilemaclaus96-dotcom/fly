@@ -1481,6 +1481,58 @@ function buildBiomeObstacle(
       obj: sweepIndicator.group, mat: sweepIndicator.mat, axis: 'z', dir: 1,
       basePos: -7, phase: spec.id * 0.82, baseOpacity: 0.8,
     });
+  } else if (spec.kind === 'mycelial_root_weave') {
+    // Mycelial Depths: heavy living trunks and branching tendrils bite into the
+    // corridor from both sides. The center remains an open, readable S-curve.
+    const bark = new THREE.MeshStandardMaterial({
+      color: 0x34564d, roughness: 0.78, metalness: 0.08,
+      emissive: 0x0b201d, emissiveIntensity: 0.22,
+    });
+    const sporeGlow = new THREE.MeshBasicMaterial({
+      color: 0x8df5c7, transparent: true, opacity: 0.88,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const rootTube = (points: THREE.Vector3[], radius: number, material: THREE.Material) =>
+      new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 18, radius, 8, false),
+        material
+      );
+    for (const side of [-1, 1] as const) {
+      const rootBase = new THREE.Vector3(side * (spec.gapRadius + 6.2), -8, side * 0.8);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 2.8, 17, 9), bark);
+      trunk.position.copy(rootBase).add(new THREE.Vector3(0, 8.5, 0));
+      trunk.rotation.z = -side * 0.12;
+      group.add(trunk);
+
+      group.add(rootTube([
+        rootBase.clone().add(new THREE.Vector3(0, 1.5, -1)),
+        rootBase.clone().add(new THREE.Vector3(-side * 0.7, 6, 1.5)),
+        rootBase.clone().add(new THREE.Vector3(-side * 1.9, 10.5, 4.5)),
+        rootBase.clone().add(new THREE.Vector3(-side * 2.2, 13.5, 8)),
+      ], 0.92, bark));
+
+      group.add(rootTube([
+        rootBase.clone().add(new THREE.Vector3(0, -4, -2)),
+        rootBase.clone().add(new THREE.Vector3(-side * 1.9, -2.6, 1)),
+        rootBase.clone().add(new THREE.Vector3(-side * 2.6, 0.2, 4.2)),
+      ], 1.1, bark));
+
+      const spore = new THREE.Mesh(new THREE.OctahedronGeometry(1.35, 1), sporeGlow);
+      spore.position.copy(rootBase).add(new THREE.Vector3(-side * 1.8, 14.2, 8.4));
+      group.add(spore);
+
+      for (let branch = 0; branch < 3; branch++) {
+        const seed = rootBase.clone().add(new THREE.Vector3(-side * (2.1 + branch * 0.35), 2 + branch * 4.3, 5 + branch * 1.6));
+        group.add(rootTube([
+          seed,
+          seed.clone().add(new THREE.Vector3(-side * 1.2, 1.8 + branch * 0.4, 2)),
+          seed.clone().add(new THREE.Vector3(-side * (2.3 + branch * 0.3), 4.4, 4.6)),
+        ], 0.36 + branch * 0.07, branch === 1 ? sporeGlow : bark));
+      }
+    }
+    const routeMarker = new THREE.Mesh(new THREE.OctahedronGeometry(1.45, 1), sporeGlow);
+    routeMarker.position.set(spec.offsetX, spec.offsetY + 10, -5.2);
+    group.add(routeMarker);
   } else if (spec.kind === 'closing_blast_doors') {
     // Independent side-mounted shutters: no portal frame or enclosing arch.
     const openHalfW = spec.gapRadius;

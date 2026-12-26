@@ -1072,6 +1072,57 @@ function buildMapSpecificCollisionHazards(scene, mapDef, rapier, world, samples)
           rapier, world, rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, 0.9, layout.colliderHalfDepth),
           terrace.position.x, terrace.position.y, terrace.position.z
         );
+      } else if (layout.pattern === 'mycelial-root-tendrils') {
+        const trunkPosition = anchor.add(up.scale(layout.verticalOffset + layout.obstacleHeight * 0.46));
+        const trunk = MeshBuilder.CreateCylinder('mycelial-root-trunk-' + i + '-' + edge, {
+          height: layout.obstacleHeight, diameterTop: 1.7, diameterBottom: 4.2, tessellation: 9,
+        }, scene);
+        trunk.position.copyFrom(trunkPosition);
+        trunk.material = bodyMaterial;
+        trunk.isPickable = false;
+
+        const rootPath = [
+          anchor.add(up.scale(-6)),
+          anchor.add(up.scale(-1)).add(right.scale(-edge * 0.8)),
+          anchor.add(up.scale(4)).add(right.scale(-edge * 2.0)),
+          anchor.add(up.scale(7)).add(right.scale(-edge * 2.5)),
+        ];
+        const rootTube = MeshBuilder.CreateTube('mycelial-root-main-tendril-' + i + '-' + edge, {
+          path: rootPath, radius: 0.92, tessellation: 8,
+        }, scene);
+        rootTube.material = bodyMaterial;
+        rootTube.isPickable = false;
+
+        const branchPath = [
+          anchor.add(up.scale(-2)),
+          anchor.add(up.scale(1)).add(right.scale(-edge * 1.4)),
+          anchor.add(up.scale(5)).add(right.scale(-edge * 3.0)).add(new Vector3(0, 0, 2)),
+        ];
+        const branch = MeshBuilder.CreateTube('mycelial-root-branch-' + i + '-' + edge, {
+          path: branchPath, radius: 0.46, tessellation: 7,
+        }, scene);
+        branch.material = glowMaterial;
+        branch.isPickable = false;
+
+        const spore = MeshBuilder.CreateSphere('mycelial-root-spore-' + i + '-' + edge, {
+          diameter: 2.2, segments: 12,
+        }, scene);
+        spore.position.copyFrom(trunkPosition.add(up.scale(layout.obstacleHeight * 0.5 + 1.4)));
+        spore.material = glowMaterial;
+        spore.isPickable = false;
+
+        addStaticCollider(
+          rapier, world,
+          rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, layout.obstacleHeight * 0.34, layout.colliderHalfDepth),
+          trunkPosition.x, trunkPosition.y, trunkPosition.z
+        );
+        addStaticCollider(
+          rapier, world,
+          rapier.ColliderDesc.cuboid(layout.colliderHalfWidth * 0.75, 2.1, layout.colliderHalfDepth * 0.8),
+          anchor.x - edge * layout.safeHalfWidth * 0.32,
+          anchor.y + 3.2,
+          anchor.z + 3.2
+        );
       } else {
         const shieldHeight = layout.obstacleHeight + (i % 2) * 2.2;
         const shield = MeshBuilder.CreateBox('iron-fortress-moving-shield-' + i + '-' + edge, {

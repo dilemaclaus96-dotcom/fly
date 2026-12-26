@@ -3,7 +3,8 @@ import type { MapId } from '../airCatalog';
 export type BabylonMapHazardPattern =
   | 'obsidian-reef-shards'
   | 'pagoda-terraces'
-  | 'fortress-shield-slabs';
+  | 'fortress-shield-slabs'
+  | 'mycelial-root-tendrils';
 
 export interface BabylonMapHazardLayout {
   pattern: BabylonMapHazardPattern;
@@ -45,5 +46,13 @@ export const BABYLON_MAP_HAZARD_LAYOUTS: Partial<Record<MapId, BabylonMapHazardL
     verticalOffset: 0, obstacleHeight: 18,
     colliderHalfWidth: 2.6, colliderHalfDepth: 3.7,
     bodyColor: '#435363', glowColor: '#ff7b45',
+  },
+  cyber_grid: {
+    pattern: 'mycelial-root-tendrils',
+    count: 8, startFraction: 0.13, spanFraction: 0.74,
+    safeHalfWidth: 7.1, laneDrift: 2.1, obstacleOffset: 3.8,
+    verticalOffset: 0, obstacleHeight: 17,
+    colliderHalfWidth: 1.8, colliderHalfDepth: 2.4,
+    bodyColor: '#34564d', glowColor: '#8df5c7',
   },
 };

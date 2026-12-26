@@ -15,6 +15,7 @@ export type ObstacleKind =
   | 'obsidian_reef_slalom'
   | 'pagoda_lantern_switchback'
   | 'fortress_shield_sweep'
+  | 'mycelial_root_weave'
   | 'closing_blast_doors'
   | 'bridge_underpass_skim'
   | 'aa_flak_curtain'
@@ -63,6 +64,7 @@ export type EncounterRewardKind =
   | 'reef_slalom'
   | 'lantern_switchback'
   | 'fortress_shield'
+  | 'root_weave'
   | 'wall_boost'
   | 'knife_edge';
 
@@ -1100,6 +1102,47 @@ export function evaluateObstacleInteraction(
       pushX: (dx >= 0 ? -1 : 1) * (obs.kind === 'fortress_shield_sweep' ? 18 : 15),
       pushY: (dy >= 0 ? -1 : 1) * 5,
       damage: obs.lethal ? 999 : Math.max(12, Math.round(18 * dmgScale)),
+    };
+  }
+
+  if (obs.kind === 'mycelial_root_weave') {
+    const dx = playerOffX - dyn.offsetX;
+    const dy = playerOffY - dyn.offsetY;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+    const safeHalfWidth = Math.max(6.6, obs.gapRadius);
+    const verticalHalfSpan = Math.max(9, obs.pillarTopY);
+
+    if (absY > verticalHalfSpan + 5 || absX > safeHalfWidth + 7.5) {
+      return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+    }
+    if (absX <= safeHalfWidth - 1.6 && absY <= verticalHalfSpan - 1.5) {
+      return {
+        outcome: 'clean_pass',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'root_weave',
+        nitroBonus: 15,
+        speedImpulseKmh: 22,
+      };
+    }
+    if (absX <= safeHalfWidth + 1.7 && absY <= verticalHalfSpan + 1.2) {
+      return {
+        outcome: 'near_miss',
+        pushX: 0,
+        pushY: 0,
+        damage: 0,
+        rewardKind: 'root_weave',
+        nitroBonus: 7,
+        speedImpulseKmh: 11,
+      };
+    }
+    return {
+      outcome: 'hit',
+      pushX: (dx >= 0 ? -1 : 1) * 14,
+      pushY: (dy >= 0 ? -1 : 1) * 6,
+      damage: obs.lethal ? 999 : Math.max(11, Math.round(16 * dmgScale)),
     };
   }
 
