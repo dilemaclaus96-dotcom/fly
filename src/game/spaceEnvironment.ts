@@ -192,8 +192,8 @@ function createSkyTexture(map: MapDef, source: THREE.Texture | null, worldGroup:
 }
 
 function createNebulaTexture(map: MapDef, layer: number, worldGroup: THREE.Group): THREE.CanvasTexture {
-  const width = 768;
-  const height = 384;
+  const width = 512;
+  const height = 256;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -243,8 +243,8 @@ function createPlanetSurfaceTextures(
   mapIndex: number,
   worldGroup: THREE.Group
 ): PlanetSurfaceTextures {
-  const width = 1024;
-  const height = 512;
+  const width = 768;
+  const height = 384;
   const surfaceCanvas = document.createElement('canvas');
   const bumpCanvas = document.createElement('canvas');
   const cloudCanvas = document.createElement('canvas');
@@ -261,6 +261,12 @@ function createPlanetSurfaceTextures(
   const mid = new THREE.Color(profile.primary);
   const high = new THREE.Color(profile.atmosphere);
   const accent = new THREE.Color(profile.accent);
+  const ocean = new THREE.Color(0x061423);
+  const iceHighlight = new THREE.Color(0xc8f8ff);
+  const crystalHighlight = new THREE.Color(0xd8faff);
+  const starCore = new THREE.Color(0xfff0cc);
+  const color = new THREE.Color();
+  const temp = new THREE.Color();
   const surfaceImage = surfaceCtx.createImageData(width, height);
   const bumpImage = bumpCtx.createImageData(width, height);
   const cloudImage = cloudCtx.createImageData(width, height);
@@ -272,27 +278,26 @@ function createPlanetSurfaceTextures(
       const broad = fractalNoise(layers, u, v);
       const detail = fractalNoise(detailLayers, u * 2.4, v * 2.1);
       const heightValue = THREE.MathUtils.clamp(broad * 0.78 + detail * 0.22, 0, 1);
-      let color = low.clone();
 
       if (profile.body === 'gas') {
         const turbulence = Math.sin(v * 88 + (broad - 0.5) * 19 + Math.sin(u * 18) * 1.7);
         const bands = smooth01((turbulence + 1) * 0.5);
-        color = low.clone().lerp(mid, bands * 0.74).lerp(high, Math.max(0, bands - 0.72) * 0.8);
-        const stormDx = (u - (mapIndex % 2 === 0 ? 0.68 : 0.32)) * 1.0;
+        color.copy(low).lerp(mid, bands * 0.74).lerp(high, Math.max(0, bands - 0.72) * 0.8);
+        const stormDx = (u - (mapIndex % 2 === 0 ? 0.68 : 0.32));
         const stormDy = (v - 0.52) * 2.4;
         const storm = 1 - Math.min(1, Math.sqrt(stormDx * stormDx + stormDy * stormDy) * 5.2);
         if (storm > 0) color.lerp(accent, storm * 0.85);
       } else if (profile.body === 'ice') {
-        color = low.clone().lerp(mid, smooth01((heightValue - 0.2) * 1.2)).lerp(high, smooth01((heightValue - 0.56) * 1.5) * 0.8);
+        color.copy(low).lerp(mid, smooth01((heightValue - 0.2) * 1.2)).lerp(high, smooth01((heightValue - 0.56) * 1.5) * 0.8);
         const crack = 1 - Math.abs(detail - 0.48);
-        if (crack > 0.91) color.lerp(new THREE.Color(0xc8f8ff), 0.88);
+        if (crack > 0.91) color.lerp(iceHighlight, 0.88);
       } else if (profile.body === 'crystal') {
-        color = low.clone().lerp(mid, smooth01(heightValue * 1.15)).lerp(accent, smooth01((detail - 0.57) * 3.0) * 0.62);
+        color.copy(low).lerp(mid, smooth01(heightValue * 1.15)).lerp(accent, smooth01((detail - 0.57) * 3.0) * 0.62);
         const vein = smooth01((1 - Math.abs(detail - 0.51) * 16) * 1.3);
-        color.lerp(new THREE.Color(0xd8faff), vein * 0.58);
+        color.lerp(crystalHighlight, vein * 0.58);
       } else {
         const land = smooth01((heightValue - 0.35) * 2.7);
-        color = new THREE.Color(0x061423).lerp(low, 0.65).lerp(mid, land * 0.9);
+        color.copy(ocean).lerp(low, 0.65).lerp(mid, land * 0.9);
         if (heightValue > 0.68) color.lerp(high, smooth01((heightValue - 0.68) * 3.1) * 0.62);
         const fissure = 1 - Math.abs(detail - 0.5);
         if ((mapIndex === 2 || mapIndex === 19 || mapIndex === 29) && fissure > 0.91) {
@@ -302,19 +307,22 @@ function createPlanetSurfaceTextures(
 
       if (profile.body === 'star') {
         const granulation = 0.72 + detail * 0.46;
-        color = new THREE.Color(profile.accent).multiplyScalar(granulation).lerp(new THREE.Color(0xfff0cc), smooth01((detail - 0.68) * 2.8) * 0.45);
+        color.copy(accent).multiplyScalar(granulation).lerp(starCore, smooth01((detail - 0.68) * 2.8) * 0.45);
       }
 
       const i = (y * width + x) * 4;
-      const rgbaColor = rgba(color, 1);
-      surfaceImage.data.set(rgbaColor, i);
+      surfaceImage.data[i] = Math.round(THREE.MathUtils.clamp(color.r, 0, 1) * 255);
+      surfaceImage.data[i + 1] = Math.round(THREE.MathUtils.clamp(color.g, 0, 1) * 255);
+      surfaceImage.data[i + 2] = Math.round(THREE.MathUtils.clamp(color.b, 0, 1) * 255);
+      surfaceImage.data[i + 3] = 255;
+
       const bump = Math.round(52 + heightValue * 176);
       bumpImage.data[i] = bump;
       bumpImage.data[i + 1] = bump;
       bumpImage.data[i + 2] = bump;
       bumpImage.data[i + 3] = 255;
 
-      const cloudNoise = fractalNoise(detailLayers, u * 1.1 + 0.31, v * 1.1 + 0.19);
+      const cloudNoise = detail * 0.68 + broad * 0.32;
       const cloudAlpha = profile.body === 'star' || profile.body === 'blackhole'
         ? 0
         : smooth01((cloudNoise - 0.57) * 5.0) * (0.18 + broad * 0.45);
