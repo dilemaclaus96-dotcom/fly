@@ -1,18 +1,13 @@
 import * as THREE from 'three';
 import type { AircraftRig } from '../aircraftBuilder';
 import { getPlaneById, PlaneId } from '../airCatalog';
-import { PLANE_CARD_ART } from '../airAssets';
 import {
-  blendReferencePhotoDetail,
   createAileronPivot,
   createAngledSupersonicIntake,
   createCanopyGlassMaterial,
   createJetExhaustNozzle,
   createPlaneMatchedMissile,
   createSculptedPilot,
-  drawFrenchRoundel,
-  drawRedStar,
-  drawUsStarAndBar,
   FuselageStation,
   loftAirfoilWing,
   loftFuselage,
@@ -92,6 +87,97 @@ function paintSplinterPatches(
   }
 }
 
+function paintFuturisticChevrons(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  accent: string,
+  secondary: string
+): void {
+  // Sleek sci-fi racing/interceptor diagonal energy stripes along fuselage flanks & dorsal spine
+  ctx.save();
+  ctx.fillStyle = accent;
+  for (const fy of [0.06, 0.25, 0.75, 0.94]) {
+    const cy = size * fy;
+    ctx.beginPath();
+    ctx.moveTo(size * 0.16, cy - 16);
+    ctx.lineTo(size * 0.42, cy - 10);
+    ctx.lineTo(size * 0.39, cy - 2);
+    ctx.lineTo(size * 0.13, cy - 8);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = secondary;
+    ctx.beginPath();
+    ctx.moveTo(size * 0.52, cy + 4);
+    ctx.lineTo(size * 0.78, cy + 4);
+    ctx.lineTo(size * 0.74, cy + 12);
+    ctx.lineTo(size * 0.48, cy + 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = accent;
+  }
+  ctx.restore();
+}
+
+function paintSciFiWingBands(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  accent: string,
+  trim: string,
+  secondary: string
+): void {
+  // Upper (0..size/2) and lower (size/2..size) futuristic energy bands & tech seams — zero military insignia
+  for (const baseY of [0, size * 0.5]) {
+    ctx.fillStyle = trim;
+    ctx.fillRect(0, baseY + size * 0.04, size, 18);
+    ctx.fillStyle = accent;
+    ctx.fillRect(size * 0.12, baseY + size * 0.08, size * 0.76, 12);
+    ctx.fillStyle = secondary;
+    ctx.fillRect(size * 0.56, baseY + size * 0.18, size * 0.26, 20);
+    ctx.fillStyle = accent;
+    ctx.fillRect(size * 0.78, baseY + size * 0.25, size * 0.14, 14);
+    // Clean geometric chevron near wingtip
+    ctx.beginPath();
+    ctx.moveTo(size * 0.72, baseY + size * 0.32);
+    ctx.lineTo(size * 0.88, baseY + size * 0.39);
+    ctx.lineTo(size * 0.72, baseY + size * 0.46);
+    ctx.lineTo(size * 0.77, baseY + size * 0.39);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+function paintSciFiTail(
+  ctx: CanvasRenderingContext2D,
+  tSize: number,
+  base: string,
+  panel: string,
+  accent: string,
+  glow: string
+): void {
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, tSize, tSize);
+  paintSplinterPatches(ctx, tSize, [panel, base], 91, 14, true);
+  // Dark leading/tip armored cap + bright luminous plasma stripe
+  ctx.fillStyle = panel;
+  ctx.fillRect(0, 0, tSize, tSize * 0.16);
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, tSize * 0.16, tSize, 22);
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, tSize * 0.22, tSize, 8);
+  // Angular tech chevron (no roundels, stars, or tail codes)
+  ctx.beginPath();
+  ctx.moveTo(tSize * 0.22, tSize * 0.68);
+  ctx.lineTo(tSize * 0.52, tSize * 0.42);
+  ctx.lineTo(tSize * 0.82, tSize * 0.68);
+  ctx.lineTo(tSize * 0.68, tSize * 0.68);
+  ctx.lineTo(tSize * 0.52, tSize * 0.53);
+  ctx.lineTo(tSize * 0.36, tSize * 0.68);
+  ctx.closePath();
+  ctx.fillStyle = accent;
+  ctx.fill();
+}
+
 function getJetSkins(id: JetPlaneId): JetSkinPack {
   const existing = skinCache.get(id);
   if (existing) return existing;
@@ -120,288 +206,158 @@ function getJetSkins(id: JetPlaneId): JetSkinPack {
   ba.fillStyle = '#808080';
   ba.fillRect(0, 0, 512, 512);
 
-  const paintFlankCode = (
-    text: string,
-    uFrac: number,
-    fill: string,
-    stroke: string | null,
-    fontPx = 82
-  ) => {
-    ha.font = `bold ${fontPx}px monospace`;
-    ha.textAlign = 'center';
-    ha.textBaseline = 'middle';
-    ha.fillStyle = fill;
-    if (stroke) {
-      ha.strokeStyle = stroke;
-      ha.lineWidth = 6;
+  // Clean futuristic starfighter liveries for all 10 ships (zero stars, roundels, or military tail codes).
+  const liveries: Record<
+    JetPlaneId,
+    {
+      base: string;
+      patches: string[];
+      radome: string;
+      accent: string;
+      secondary: string;
+      glow: string;
+      seed: number;
     }
-    // Port flank (v = 0.75 -> canvas y = 0.25): nose (-Z, u=0) is screen-left and +Y is canvas-up -> upright unflipped!
-    ha.save();
-    ha.translate(size * uFrac, size * 0.25);
-    if (stroke) ha.strokeText(text, 0, 0);
-    ha.fillText(text, 0, 0);
-    ha.restore();
-    // Starboard flank (v = 0.25 -> canvas y = 0.75): nose (-Z, u=0) is screen-right and +Y is canvas-down -> scale(-1, -1)!
-    ha.save();
-    ha.translate(size * uFrac, size * 0.75);
-    ha.scale(-1, -1);
-    if (stroke) ha.strokeText(text, 0, 0);
-    ha.fillText(text, 0, 0);
-    ha.restore();
+  > = {
+    strizh_1: {
+      // #1 Искра SP-01: Pearl-white / brushed titanium with electric cyan rails
+      base: '#e1ebf5',
+      patches: ['#f1f7fd', '#c2d3e6', '#2b3d54'],
+      radome: '#182436',
+      accent: '#38e8ff',
+      secondary: '#0ea5e9',
+      glow: '#a5f3fc',
+      seed: 181,
+    },
+    korsar_2: {
+      // #2 Корсар-X CR-02: Brushed titanium-silver with solar-amber armor bands
+      base: '#d2dce8',
+      patches: ['#e8f0f9', '#9eb1c7', '#2c3c52'],
+      radome: '#1e293b',
+      accent: '#ffb347',
+      secondary: '#f59e0b',
+      glow: '#fde68a',
+      seed: 193,
+    },
+    typhoon_s: {
+      // #3 Тайфун-Сигма: Deep orbital cyan-slate & bright plasma blue
+      base: '#4b7fa1',
+      patches: ['#386887', '#1d3c5c', '#8be9ff'],
+      radome: '#12253a',
+      accent: '#56e5ff',
+      secondary: '#38bdf8',
+      glow: '#bae6fd',
+      seed: 11,
+    },
+    yastreb_m: {
+      // #4 Ястреб-Зенит: High-altitude titanium silver-grey & solar coral plasma
+      base: '#97a9ba',
+      patches: ['#75899d', '#33485e', '#d6e4f0'],
+      radome: '#1b2636',
+      accent: '#ff705f',
+      secondary: '#fb7185',
+      glow: '#fecdd3',
+      seed: 41,
+    },
+    valkyrie_gt: {
+      // #5 Валькирия-Нова: Deep indigo-navy digital armor & violet ion arcs
+      base: '#2b4764',
+      patches: ['#1c3048', '#466c90', '#cfdcef'],
+      radome: '#141f31',
+      accent: '#b9a2ff',
+      secondary: '#8b5cf6',
+      glow: '#ddd6fe',
+      seed: 59,
+    },
+    buran_9: {
+      // #6 Буран: Crimson-obsidian strike hull with burnished gold conduits
+      base: '#84313f',
+      patches: ['#58202f', '#321c31', '#c74c58'],
+      radome: '#1f1626',
+      accent: '#ffc06d',
+      secondary: '#ff6b43',
+      glow: '#fed7aa',
+      seed: 83,
+    },
+    phantom_x: {
+      // #7 Фантом-X: Dark stealth ceramic slate with razor cyan telemetry lines
+      base: '#313d4f',
+      patches: ['#1c2635', '#47566c', '#232e3f'],
+      radome: '#111827',
+      accent: '#5de2ff',
+      secondary: '#06b6d4',
+      glow: '#cffafe',
+      seed: 101,
+    },
+    mirage_v: {
+      // #8 Мираж-В: Cobalt sapphire delta frame with electric azure edges
+      base: '#3b628f',
+      patches: ['#244166', '#5c85b4', '#b9d6f2'],
+      radome: '#112238',
+      accent: '#4d9dff',
+      secondary: '#60a5fa',
+      glow: '#dbeafe',
+      seed: 127,
+    },
+    thunder_s: {
+      // #9 Страйкер: Gunmetal obsidian-violet stealth hull with neon amethyst core
+      base: '#383652',
+      patches: ['#1d1e33', '#524f78', '#292942'],
+      radome: '#141628',
+      accent: '#c2a1ff',
+      secondary: '#a855f7',
+      glow: '#e9d5ff',
+      seed: 149,
+    },
+    sokol_x_gold: {
+      // #10 Сокол-Омега: Matte obsidian carbon-stealth with pure metallic gold piping
+      base: '#151921',
+      patches: ['#0f1218', '#212733'],
+      radome: '#0d1016',
+      accent: '#ffd66e',
+      secondary: '#d9b86c',
+      glow: '#fef3c7',
+      seed: 173,
+    },
   };
 
-  if (id === 'strizh_1') {
-    // SP-01 Iskra: high-contrast pearl-white / brushed titanium starfighter with graphite panels & electric cyan rails (pops against deep space!).
-    ha.fillStyle = '#dde7f2';
-    ha.fillRect(0, 0, size, size);
-    paintSplinterPatches(ha, size, ['#eef4fb', '#c0cfe0', '#2b394d'], 181, 26, true);
-    ha.fillStyle = '#1e2b3c';
-    ha.fillRect(0, 0, size * 0.12, size);
-    ha.fillStyle = '#38e8ff';
-    ha.fillRect(size * 0.13, 0, size * 0.032, size);
-    ha.fillRect(size * 0.13, size * 0.92, size * 0.032, size * 0.08);
-    paintFlankCode('01', 0.26, '#0ea5e9', '#0f172a', 82);
+  const lv = liveries[id];
 
-    wa.fillStyle = '#dce6f2';
-    wa.fillRect(0, 0, size, size);
-    paintSplinterPatches(wa, size, ['#eef4fb', '#b8c8da', '#263447'], 187, 22, true);
-    wa.strokeStyle = '#38e8ff';
-    wa.lineWidth = 20;
-    wa.strokeRect(24, 24, size - 48, size - 48);
+  // Hull canvas
+  ha.fillStyle = lv.base;
+  ha.fillRect(0, 0, size, size);
+  paintSplinterPatches(ha, size, lv.patches, lv.seed, id === 'sokol_x_gold' ? 24 : 32, true);
+  // Dark ceramic nose cone cap + glowing plasma collar
+  ha.fillStyle = lv.radome;
+  ha.fillRect(0, 0, size * 0.13, size);
+  ha.fillStyle = lv.accent;
+  ha.fillRect(size * 0.13, 0, size * 0.022, size);
+  ha.fillStyle = lv.glow;
+  ha.fillRect(size * 0.152, 0, size * 0.008, size);
+  paintFuturisticChevrons(ha, size, lv.accent, lv.secondary);
 
-    ta.fillStyle = '#cfdbe8';
-    ta.fillRect(0, 0, tSize, tSize);
-    ta.fillStyle = '#1e2b3c';
-    ta.fillRect(0, 0, tSize, tSize * 0.16);
-    ta.fillStyle = '#38e8ff';
-    ta.fillRect(0, tSize * 0.18, tSize, 18);
-    ta.fillRect(0, tSize * 0.78, tSize, 12);
-  } else if (id === 'korsar_2') {
-    // CR-02 Korsar-X: bright brushed titanium-silver armor, gunmetal panels, and warm solar-amber rails.
-    ha.fillStyle = '#cfd9e6';
-    ha.fillRect(0, 0, size, size);
-    paintSplinterPatches(ha, size, ['#e4ecf5', '#9fb0c4', '#2c3a4c'], 193, 28, true);
-    ha.fillStyle = '#ffb347';
-    ha.fillRect(size * 0.1, 0, size * 0.075, size);
-    ha.fillRect(size * 0.1, size * 0.93, size * 0.075, size * 0.07);
-    paintFlankCode('02', 0.28, '#f59e0b', '#1e293b', 82);
-
-    wa.fillStyle = '#cbd6e3';
-    wa.fillRect(0, 0, size, size);
-    paintSplinterPatches(wa, size, ['#e2ebf4', '#9aaec2', '#2c3a4c'], 197, 24, true);
-    wa.fillStyle = '#ffb347';
-    wa.fillRect(size * 0.84, 0, size * 0.045, size);
-    wa.fillRect(size * 0.1, 0, size * 0.045, size);
-
-    ta.fillStyle = '#c5d1df';
-    ta.fillRect(0, 0, tSize, tSize);
-    ta.fillStyle = '#ffb347';
-    ta.fillRect(0, tSize * 0.16, tSize, 34);
-    ta.fillStyle = '#1e293b';
-    ta.font = 'bold 100px sans-serif';
-    ta.textAlign = 'center';
-    ta.fillText('CR-X', tSize * 0.5, tSize * 0.72);
-  } else if (id === 'typhoon_s') {
-    // #3 Su-35S: Bright vibrant icy sky-blue / azure Flanker camo + white/grey radome + black anti-glare + red "06"
-    ha.fillStyle = '#8fd0f2';
-    ha.fillRect(0, 0, size, size);
-    paintSplinterPatches(ha, size, ['#4da3dc', '#2c77b8', '#d4f0ff'], 11, 36, false);
-    // Light grey radome (u = 0..0.15)
-    ha.fillStyle = '#bcc6d1';
-    ha.fillRect(0, 0, size * 0.15, size);
-    // Black anti-glare nose mask on top
-    ha.fillStyle = '#141820';
-    ha.fillRect(size * 0.15, 0, size * 0.14, size * 0.09);
-    ha.fillRect(size * 0.15, size * 0.91, size * 0.14, size * 0.09);
-    paintFlankCode('06', 0.24, '#dc2626', '#ffffff', 84);
-
-    wa.fillStyle = '#8fd0f2';
-    wa.fillRect(0, 0, size, size);
-    paintSplinterPatches(wa, size, ['#4da3dc', '#2c77b8', '#d4f0ff'], 23, 30, false);
-    drawRedStar(wa, size * 0.66, size * 0.25, 58, -Math.PI / 2, 0.52, 1.0);
-
-    ta.fillStyle = '#8fd0f2';
-    ta.fillRect(0, 0, tSize, tSize);
-    paintSplinterPatches(ta, tSize, ['#4da3dc', '#2c77b8'], 37, 14, false);
-    drawRedStar(ta, tSize * 0.52, tSize * 0.42, 62);
-  } else if (id === 'yastreb_m') {
-    // #4 MiG-31: Cold industrial titanium-steel grey Foxhound, LONG matte charcoal-black radome, bold red "73"
-    ha.fillStyle = '#a4aeb8';
-    ha.fillRect(0, 0, size, size);
-    paintSplinterPatches(ha, size, ['rgba(105,116,128,0.32)', 'rgba(188,198,208,0.26)'], 41, 24, true);
-    // Distinctive LONG dark-charcoal radar nose cone (u = 0..0.20!)
-    ha.fillStyle = '#252a32';
-    ha.fillRect(0, 0, size * 0.2, size);
-    ha.fillStyle = '#141820';
-    ha.fillRect(size * 0.2, 0, size * 0.1, size * 0.09);
-    ha.fillRect(size * 0.2, size * 0.91, size * 0.1, size * 0.09);
-    paintFlankCode('73', 0.28, '#dc2626', '#f8fafc', 84);
-
-    wa.fillStyle = '#a4aeb8';
-    wa.fillRect(0, 0, size, size);
-    wa.fillStyle = '#7b8692';
-    wa.fillRect(0, 0, size, 36);
-    drawRedStar(wa, size * 0.62, size * 0.26, 56, -Math.PI / 2, 0.55, 1.0);
-
-    ta.fillStyle = '#9ca6b0';
-    ta.fillRect(0, 0, tSize, tSize);
-    ta.fillStyle = '#2d343e';
-    ta.fillRect(0, 0, tSize, tSize * 0.16);
-    drawRedStar(ta, tSize * 0.5, tSize * 0.44, 64);
-  } else if (id === 'valkyrie_gt') {
-    // #5 Su-47 Валькирия: High-contrast Arctic-Navy Geometric Digital Splinter Camo (dark slate-navy + snow-white + ice-steel) + "63"
-    ha.fillStyle = '#263a4d';
-    ha.fillRect(0, 0, size, size);
-    paintSplinterPatches(ha, size, ['#dbe8f2', '#4c7596', '#1b2a38', '#8ab0ca'], 59, 48, true);
-    // Gunmetal dark radome
-    ha.fillStyle = '#475569';
-    ha.fillRect(0, 0, size * 0.14, size);
-    paintFlankCode('63', 0.25, '#111827', '#f1f5f9', 84);
-
-    wa.fillStyle = '#263a4d';
-    wa.fillRect(0, 0, size, size);
-    paintSplinterPatches(wa, size, ['#dbe8f2', '#527c9e', '#192634'], 67, 40, true);
-    // Crisp white/red leading-edge wingtip flash for instant silhouette distinction
-    wa.fillStyle = '#e2e8f0';
-    wa.fillRect(size * 0.86, 0, size * 0.14, size * 0.5);
-    drawRedStar(wa, size * 0.64, size * 0.25, 58, -Math.PI / 2, 0.52, 1.0);
-
-    ta.fillStyle = '#263a4d';
-    ta.fillRect(0, 0, tSize, tSize);
-    paintSplinterPatches(ta, tSize, ['#dbe8f2', '#4c7596'], 73, 20, true);
-    drawRedStar(ta, tSize * 0.48, tSize * 0.36, 62);
-  } else if (id === 'buran_9') {
-    // #6 F-15EX: Deep weathered crimson-red Eagle + bright silver-white radome + white diamond top tail bands & "ET"
-    ha.fillStyle = '#b42920';
-    ha.fillRect(0, 0, size, size);
-    paintSplinterPatches(ha, size, ['rgba(78,16,12,0.32)', 'rgba(208,68,52,0.24)'], 83, 32, false);
-    ha.fillStyle = '#d4dbe2';
-    ha.fillRect(0, 0, size * 0.15, size);
-    drawUsStarAndBar(ha, size * 0.27, size * 0.25, 28, 0.65, 1.0);
-    drawUsStarAndBar(ha, size * 0.27, size * 0.75, 28, 0.65, 1.0);
-
-    wa.fillStyle = '#ae261e';
-    wa.fillRect(0, 0, size, size);
-    paintSplinterPatches(wa, size, ['rgba(68,14,10,0.28)', 'rgba(202,64,50,0.2)'], 89, 26, false);
-    drawUsStarAndBar(wa, size * 0.68, size * 0.25, 44, 0.55, 1.0);
-
-    ta.fillStyle = '#ae261e';
-    ta.fillRect(0, 0, tSize, tSize);
-    // White diamond top band on vertical tails (exact F-15EX reference!)
-    ta.fillStyle = '#f1f5f9';
-    ta.fillRect(0, tSize * 0.16, tSize, 42);
-    ta.fillStyle = '#ae261e';
-    for (let dx = 28; dx < tSize; dx += 52) {
-      ta.beginPath();
-      ta.moveTo(dx, tSize * 0.16 + 4);
-      ta.lineTo(dx + 16, tSize * 0.16 + 21);
-      ta.lineTo(dx, tSize * 0.16 + 38);
-      ta.lineTo(dx - 16, tSize * 0.16 + 21);
-      ta.closePath();
-      ta.fill();
-    }
-    ta.fillStyle = '#181c22';
-    ta.strokeStyle = '#f1f5f9';
-    ta.lineWidth = 4;
-    ta.font = 'bold 104px sans-serif';
-    ta.textAlign = 'center';
-    ta.strokeText('ET', tSize * 0.52, tSize * 0.7);
-    ta.fillText('ET', tSize * 0.52, tSize * 0.7);
-  } else if (id === 'phantom_x') {
-    // #7 F-22X: Two-tone patchy metallic stealth grey Raptor
-    ha.fillStyle = '#8b949e';
-    ha.fillRect(0, 0, size, size);
-    paintSplinterPatches(ha, size, ['#626b75', '#737d88', '#a3acb6'], 101, 32, false);
-    ha.fillStyle = '#7c858f';
-    ha.fillRect(0, 0, size * 0.13, size);
-
-    wa.fillStyle = '#8b949e';
-    wa.fillRect(0, 0, size, size);
-    paintSplinterPatches(wa, size, ['#616a74', '#757f8a', '#a1aab4'], 109, 28, false);
-    // Subtle lighter RAM border along leading & trailing edges
-    wa.fillStyle = '#a6afb9';
-    wa.fillRect(0, 0, size, 32);
-
-    ta.fillStyle = '#88919b';
-    ta.fillRect(0, 0, tSize, tSize);
-    paintSplinterPatches(ta, tSize, ['#5e6772', '#a0a9b3'], 113, 14, false);
-  } else if (id === 'mirage_v') {
-    // #8 Mirage 2000V: French two-tone blue-grey + "5-OF" + French tricolor roundels!
-    ha.fillStyle = '#9eb0be';
-    ha.fillRect(0, 0, size, size);
-    paintSplinterPatches(ha, size, ['#708598', '#8398aa', '#b4c4d0'], 127, 26, false);
-    ha.fillStyle = '#7b8792';
-    ha.fillRect(0, 0, size * 0.14, size);
-    paintFlankCode('5-OF', 0.25, '#1f2937', null, 68);
-    drawFrenchRoundel(ha, size * 0.85, size * 0.25, 42, 0.58, 1.0);
-    drawFrenchRoundel(ha, size * 0.85, size * 0.75, 42, 0.58, 1.0);
-
-    wa.fillStyle = '#9ab0bf';
-    wa.fillRect(0, 0, size, size);
-    paintSplinterPatches(wa, size, ['#708598', '#b2c2ce'], 131, 20, false);
-    drawFrenchRoundel(wa, size * 0.62, size * 0.28, 56, 0.55, 1.0);
-
-    ta.fillStyle = '#97abb9';
-    ta.fillRect(0, 0, tSize, tSize);
-    paintSplinterPatches(ta, tSize, ['#6c8194'], 137, 10, false);
-  } else if (id === 'thunder_s') {
-    // #9 Страйкер (YF-23X): Rich dark charcoal-gunmetal metallic American stealth super-fighter!
-    ha.fillStyle = '#2d333c';
-    ha.fillRect(0, 0, size, size);
-    paintSplinterPatches(ha, size, ['#1f242c', '#3d4551', '#262b33'], 149, 36, true);
-    ha.fillStyle = '#232830';
-    ha.fillRect(0, 0, size * 0.14, size);
-
-    wa.fillStyle = '#2d333c';
-    wa.fillRect(0, 0, size, size);
-    paintSplinterPatches(wa, size, ['#1e232a', '#3d4551'], 157, 30, true);
-    wa.fillStyle = '#48515e';
-    wa.fillRect(0, 0, size, 24);
-
-    ta.fillStyle = '#2a3038';
-    ta.fillRect(0, 0, tSize, tSize);
-    paintSplinterPatches(ta, tSize, ['#1d2229', '#3d4550'], 163, 14, true);
-  } else {
-    // #10 Сокол Gold (X-99 GOLD / F-117 Nighthawk): Deep matte obsidian black + crisp metallic gold trim & insignia!
-    ha.fillStyle = '#14171c';
-    ha.fillRect(0, 0, size, size);
-    paintSplinterPatches(ha, size, ['#101317', '#1a1e24'], 173, 24, true);
-    drawUsStarAndBar(ha, size * 0.58, size * 0.25, 30, 0.72, 1.0, true);
-    drawUsStarAndBar(ha, size * 0.58, size * 0.75, 30, 0.72, 1.0, true);
-
-    wa.fillStyle = '#14171c';
-    wa.fillRect(0, 0, size, size);
-    // Razor-sharp metallic gold perimeter piping on wings (top & bottom halves)
-    wa.strokeStyle = '#d9b86c';
+  // Wing canvas
+  wa.fillStyle = lv.base;
+  wa.fillRect(0, 0, size, size);
+  paintSplinterPatches(wa, size, lv.patches, lv.seed + 7, id === 'sokol_x_gold' ? 18 : 26, true);
+  if (id === 'sokol_x_gold') {
+    wa.strokeStyle = lv.secondary;
     wa.lineWidth = 14;
     wa.strokeRect(8, 8, size - 16, size * 0.5 - 16);
     wa.strokeRect(8, size * 0.5 + 8, size - 16, size * 0.5 - 16);
-    drawUsStarAndBar(wa, size * 0.58, size * 0.24, 46, 0.56, 1.0, true);
+  }
+  paintSciFiWingBands(wa, size, lv.accent, lv.radome, lv.secondary);
 
-    ta.fillStyle = '#14171c';
-    ta.fillRect(0, 0, tSize, tSize);
-    ta.strokeStyle = '#d9b86c';
+  // Tail canvas
+  paintSciFiTail(ta, tSize, lv.base, lv.radome, lv.accent, lv.glow);
+  if (id === 'sokol_x_gold') {
+    ta.strokeStyle = lv.secondary;
     ta.lineWidth = 14;
     ta.strokeRect(8, 8, tSize - 16, tSize - 16);
   }
 
-  // Technical intake danger chevron warning triangles on military jet flanks
-  if (id !== 'sokol_x_gold') {
-    for (const fy of [0.22, 0.78]) {
-      ha.fillStyle = '#ef4444';
-      ha.beginPath();
-      ha.moveTo(size * 0.34, size * fy - 14);
-      ha.lineTo(size * 0.37, size * fy);
-      ha.lineTo(size * 0.34, size * fy + 14);
-      ha.closePath();
-      ha.fill();
-      ha.fillStyle = '#facc15';
-      ha.fillRect(size * 0.315, size * fy - 10, 8, 20);
-    }
-  }
-
-  paintPanelGrid(ha, ba, size, 128, id === 'sokol_x_gold' ? 0.15 : 0.24);
-  paintPanelGrid(wa, null, size, 128, id === 'sokol_x_gold' ? 0.15 : 0.22);
+  paintPanelGrid(ha, ba, size, 128, id === 'sokol_x_gold' ? 0.15 : 0.22);
+  paintPanelGrid(wa, null, size, 128, id === 'sokol_x_gold' ? 0.15 : 0.2);
 
   const hull = new THREE.CanvasTexture(hC);
   hull.colorSpace = THREE.SRGBColorSpace;
@@ -415,13 +371,6 @@ function getJetSkins(id: JetPlaneId): JetSkinPack {
   tail.colorSpace = THREE.SRGBColorSpace;
 
   const bump = new THREE.CanvasTexture(bC);
-
-  const photoSrc = PLANE_CARD_ART[id]?.src;
-  if (photoSrc) {
-    blendReferencePhotoDetail(hull, photoSrc, id === 'sokol_x_gold' ? 0.16 : 0.25);
-    blendReferencePhotoDetail(wing, photoSrc, id === 'sokol_x_gold' ? 0.16 : 0.25);
-    blendReferencePhotoDetail(tail, photoSrc, id === 'sokol_x_gold' ? 0.14 : 0.2);
-  }
 
   const pack = { hull, wing, tail, bump };
   skinCache.set(id, pack);
