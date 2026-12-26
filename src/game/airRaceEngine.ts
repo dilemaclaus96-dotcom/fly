@@ -556,7 +556,7 @@ export class AirRaceEngine {
     }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.24;
+    this.renderer.toneMappingExposure = 0.92;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -574,7 +574,7 @@ export class AirRaceEngine {
     if (!this.isSoftwareGl) {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.88, 0.62, 0.19);
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.24, 0.38, 0.68);
       this.composer.addPass(this.bloomPass);
       this.composer.addPass(new OutputPass());
     }
@@ -583,14 +583,14 @@ export class AirRaceEngine {
     this.scene.environment = null;
 
     // 3-point sunlight + atmospheric hemisphere + silhouette rim light
-    this.sunLight = new THREE.DirectionalLight(0xffd59e, 2.75);
+    this.sunLight = new THREE.DirectionalLight(0xffd59e, 1.65);
     this.sunLight.position.set(240, 380, 220);
     this.scene.add(this.sunLight);
 
-    this.hemiLight = new THREE.HemisphereLight(0x8cc8f8, 0x334155, 1.25);
+    this.hemiLight = new THREE.HemisphereLight(0x8cc8f8, 0x334155, 0.62);
     this.scene.add(this.hemiLight);
 
-    this.rimLight = new THREE.DirectionalLight(0x7dd3fc, 1.24);
+    this.rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.62);
     this.rimLight.position.set(-180, 120, -240);
     this.scene.add(this.rimLight);
 
@@ -1144,16 +1144,16 @@ export class AirRaceEngine {
     const stellarWorld = spaceProfile.body === 'star';
     const blackHoleWorld = spaceProfile.body === 'blackhole';
     if (this.bloomPass) {
-      this.bloomPass.strength = blackHoleWorld ? 1.28
-        : stellarWorld ? 1.16
-        : 0.92;
-      this.bloomPass.radius = 0.72;
-      this.bloomPass.threshold = 0.14;
+      this.bloomPass.strength = blackHoleWorld ? 0.42
+        : stellarWorld ? 0.34
+        : 0.22;
+      this.bloomPass.radius = 0.36;
+      this.bloomPass.threshold = 0.72;
     }
 
     // Rebuild the old biome light rig as a deep-space key / fill / rim arrangement.
     this.sunLight.color.setHex(stellarWorld ? spaceProfile.accent : 0xc8dcff);
-    this.sunLight.intensity = stellarWorld ? 3.2 : blackHoleWorld ? 1.85 : 2.15;
+    this.sunLight.intensity = stellarWorld ? 1.55 : blackHoleWorld ? 0.95 : 1.2;
     this.sunLight.position.set(
       260 + (map.index % 3) * 55,
       340 + (map.index % 4) * 24,
@@ -1161,9 +1161,9 @@ export class AirRaceEngine {
     );
     this.hemiLight.color.setHex(spaceProfile.atmosphere);
     this.hemiLight.groundColor.setHex(spaceProfile.secondary);
-    this.hemiLight.intensity = 0.72;
+    this.hemiLight.intensity = 0.48;
     this.rimLight.color.setHex(spaceProfile.accent);
-    this.rimLight.intensity = 1.65;
+    this.rimLight.intensity = 0.58;
     this.rimLight.position.set(-210, 135, -280);
     this.world = buildRaceWorld(map, this.worldTextures, this.worldGroup, this.cloudGroup, this.lang);
     const skyMaterial = this.world.skyMesh.material as THREE.MeshBasicMaterial;
