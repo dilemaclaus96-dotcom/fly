@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getSpaceHeroLandmarkName, getSpaceWorldProfile } from './spaceEnvironment';
+import { getSpaceHeroLandmarkName, getSpaceWorldProfile, SPACE_SKY_DOME_RADIUS } from './spaceEnvironment';
 
 test('all 30 production maps have unique deep-space locations', () => {
   const profiles = Array.from({ length: 30 }, (_, index) => getSpaceWorldProfile(index + 1));
@@ -22,4 +22,9 @@ test('all 30 production maps have their own hero landmark identity', () => {
   assert.equal(new Set(landmarks).size, 30);
   assert.equal(getSpaceHeroLandmarkName(0), getSpaceHeroLandmarkName(1));
   assert.equal(getSpaceHeroLandmarkName(31), getSpaceHeroLandmarkName(30));
+});
+
+test('deep-space sky dome remains inside the production camera far plane', () => {
+  assert.ok(SPACE_SKY_DOME_RADIUS < 9500);
+  assert.ok(SPACE_SKY_DOME_RADIUS > 8000);
 });
