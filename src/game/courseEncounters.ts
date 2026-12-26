@@ -11,6 +11,13 @@ export type EncounterMechanicKind =
   | 'pagoda_lantern_switchback'
   | 'fortress_shield_sweep'
   | 'mycelial_root_weave'
+  | 'citadel_fan_blades'
+  | 'habitat_spoke_weave'
+  | 'nova_wreckage_drift'
+  | 'bazaar_terrace_shear'
+  | 'event_horizon_shards'
+  | 'chronos_gear_planes'
+  | 'phantom_beacon_lattice'
   | 'closing_blast_doors'
   | 'bridge_underpass_skim'
   | 'aa_flak_curtain'
@@ -27,6 +34,13 @@ export const SET_PIECE_CATALOG_13 = [
   'pagoda_lantern_switchback',
   'fortress_shield_sweep',
   'mycelial_root_weave',
+  'citadel_fan_blades',
+  'habitat_spoke_weave',
+  'nova_wreckage_drift',
+  'bazaar_terrace_shear',
+  'event_horizon_shards',
+  'chronos_gear_planes',
+  'phantom_beacon_lattice',
   'closing_blast_doors',
   'bridge_underpass_skim',
   'aa_flak_curtain',
@@ -140,7 +154,8 @@ const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
     gapScale: 0.96,
   },
   pine_avalanche: {
-    counts: { roller_crest_hills: 7, razor_canyon_slot: 7, jetstream_slingshot: 6 },
+    // Titanium Citadel: swept defensive fan blades, staggered flak drones, and an upper jetstream release.
+    counts: { citadel_fan_blades: 7, aa_flak_curtain: 7, jetstream_slingshot: 6 },
     motionProbability: 0.52,
     gapScale: 0.95,
   },
@@ -158,7 +173,8 @@ const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
     gapScale: 0.94,
   },
   mirage_dunes: {
-    counts: { roller_crest_hills: 8, blocked_climb_ridge: 7, jetstream_slingshot: 7 },
+    // Vesper Ringworks: staggered radial spokes, cargo-shell climbs, and slipstream releases.
+    counts: { habitat_spoke_weave: 8, blocked_climb_ridge: 7, jetstream_slingshot: 7 },
     motionProbability: 0.58,
     gapScale: 0.93,
   },
@@ -169,18 +185,20 @@ const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
     gapScale: 0.92,
   },
   maelstrom_dive: {
-    counts: { bridge_underpass_skim: 7, aa_flak_curtain: 8, roller_crest_hills: 7 },
+    // Nova Scar: shattered hull debris, flare patrols, and marked escape updrafts.
+    counts: { nova_wreckage_drift: 7, aa_flak_curtain: 8, jetstream_slingshot: 7 },
     motionProbability: 0.64,
     gapScale: 0.92,
   },
   magma_ridge: {
-    counts: { blocked_climb_ridge: 8, closing_blast_doors: 8, tunnel_shortcut_missile: 7 },
+    // Eclipse Bazaar: offset vendor terraces and lava-side drops with a protected center line.
+    counts: { bazaar_terrace_shear: 8, closing_blast_doors: 8, tunnel_shortcut_missile: 7 },
     motionProbability: 0.66,
     gapScale: 0.91,
   },
   solar_ring: {
-    // Orbital finale: precision razor slots, banked solar walls, and contracting station shutters.
-    counts: { razor_canyon_slot: 8, wall_boost_bank: 8, closing_blast_doors: 7 },
+    // Event Horizon: gravitational lensing shards, contracting field shutters, and high-speed boost walls.
+    counts: { event_horizon_shards: 8, wall_boost_bank: 8, closing_blast_doors: 7 },
     motionProbability: 0.62,
     gapScale: 0.93,
   },
@@ -193,12 +211,14 @@ const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
     gapScale: 0.9,
   },
   bunker_gauntlet: {
-    counts: { closing_blast_doors: 9, aa_flak_curtain: 8, tunnel_shortcut_missile: 7 },
+    // Chronos Array: staggered gear planes, flak timing windows, and shutter beats.
+    counts: { chronos_gear_planes: 9, aa_flak_curtain: 8, closing_blast_doors: 7 },
     motionProbability: 0.74,
     gapScale: 0.89,
   },
   thunder_peaks: {
-    counts: { roller_crest_hills: 9, blocked_climb_ridge: 8, jetstream_slingshot: 7 },
+    // Phantom Nebula: beacon triangulation through ghost wrecks, climb breaks, and ion streams.
+    counts: { phantom_beacon_lattice: 9, blocked_climb_ridge: 8, jetstream_slingshot: 7 },
     motionProbability: 0.76,
     gapScale: 0.89,
   },
@@ -497,6 +517,69 @@ export function buildMapEncounterSpecs(
         damageMultiplier: damageScale * 0.92,
         lethal: false,
         resolved: false,
+      });
+    } else if (kind === 'citadel_fan_blades') {
+      const safeHalfWidth = Number(Math.max(6.7, 8.4 * mix.gapScale - tier * 0.07).toFixed(2));
+      specs.push({
+        id: i + 1, kind: 'citadel_fan_blades', variant: (i + map.index) % 4, t,
+        offsetX: Number((sideSign * Math.min(4.0, maxLat * 0.23) + Math.sin(seedPhase) * 0.55).toFixed(2)),
+        offsetY: Number((Math.cos(seedPhase * 0.8) * 1.6).toFixed(2)),
+        gapRadius: safeHalfWidth, pillarRadius: 2.4, pillarTopY: 16.5, pillarBottomY: -16.5,
+        motionType: 'static', damageMultiplier: damageScale * 0.96, lethal: false, resolved: false,
+      });
+    } else if (kind === 'habitat_spoke_weave') {
+      const safeHalfWidth = Number(Math.max(6.5, 8.1 * mix.gapScale - tier * 0.07).toFixed(2));
+      specs.push({
+        id: i + 1, kind: 'habitat_spoke_weave', variant: (i + map.index) % 4, t,
+        offsetX: Number((sideSign * Math.min(4.4, maxLat * 0.25)).toFixed(2)),
+        offsetY: Number((Math.sin(seedPhase * 0.72) * 2.4).toFixed(2)),
+        gapRadius: safeHalfWidth, pillarRadius: 2.1, pillarTopY: 14.5, pillarBottomY: -14.5,
+        motionType: 'static', damageMultiplier: damageScale * 0.92, lethal: false, resolved: false,
+      });
+    } else if (kind === 'nova_wreckage_drift') {
+      const safeHalfWidth = Number(Math.max(7.5, 9.2 * mix.gapScale - tier * 0.06).toFixed(2));
+      specs.push({
+        id: i + 1, kind: 'nova_wreckage_drift', variant: (i + map.index) % 4, t,
+        offsetX: Number((sideSign * Math.min(5.2, maxLat * 0.29) + Math.cos(seedPhase) * 0.7).toFixed(2)),
+        offsetY: Number((Math.sin(seedPhase * 0.6) * 2.8).toFixed(2)),
+        gapRadius: safeHalfWidth, pillarRadius: 2.8, pillarTopY: 17, pillarBottomY: -17,
+        motionType: 'static', damageMultiplier: damageScale * 0.9, lethal: false, resolved: false,
+      });
+    } else if (kind === 'bazaar_terrace_shear') {
+      const safeHalfWidth = Number(Math.max(6.4, 8.0 * mix.gapScale - tier * 0.07).toFixed(2));
+      specs.push({
+        id: i + 1, kind: 'bazaar_terrace_shear', variant: (i + map.index) % 4, t,
+        offsetX: Number((sideSign * Math.min(4.1, maxLat * 0.24)).toFixed(2)),
+        offsetY: i % 2 === 0 ? 3.8 : -3.2,
+        gapRadius: safeHalfWidth, pillarRadius: 3.2, pillarTopY: 14, pillarBottomY: -14,
+        motionType: 'static', damageMultiplier: damageScale * 0.94, lethal: false, resolved: false,
+      });
+    } else if (kind === 'event_horizon_shards') {
+      const safeHalfWidth = Number(Math.max(6.8, 8.3 * mix.gapScale - tier * 0.06).toFixed(2));
+      specs.push({
+        id: i + 1, kind: 'event_horizon_shards', variant: (i + map.index) % 4, t,
+        offsetX: Number((sideSign * Math.min(4.5, maxLat * 0.26) + Math.sin(seedPhase * 0.65) * 0.65).toFixed(2)),
+        offsetY: Number((Math.cos(seedPhase * 0.85) * 2.0).toFixed(2)),
+        gapRadius: safeHalfWidth, pillarRadius: 2.6, pillarTopY: 18, pillarBottomY: -18,
+        motionType: 'static', damageMultiplier: damageScale * 0.98, lethal: false, resolved: false,
+      });
+    } else if (kind === 'chronos_gear_planes') {
+      const safeHalfWidth = Number(Math.max(6.9, 8.5 * mix.gapScale - tier * 0.06).toFixed(2));
+      specs.push({
+        id: i + 1, kind: 'chronos_gear_planes', variant: (i + map.index) % 4, t,
+        offsetX: Number((sideSign * Math.min(4.2, maxLat * 0.24)).toFixed(2)),
+        offsetY: Number((Math.sin(seedPhase * 0.9) * 2.2).toFixed(2)),
+        gapRadius: safeHalfWidth, pillarRadius: 2.5, pillarTopY: 15.5, pillarBottomY: -15.5,
+        motionType: 'static', damageMultiplier: damageScale * 0.98, lethal: false, resolved: false,
+      });
+    } else if (kind === 'phantom_beacon_lattice') {
+      const safeHalfWidth = Number(Math.max(7.2, 8.9 * mix.gapScale - tier * 0.07).toFixed(2));
+      specs.push({
+        id: i + 1, kind: 'phantom_beacon_lattice', variant: (i + map.index) % 4, t,
+        offsetX: Number((sideSign * Math.min(3.9, maxLat * 0.22) + Math.cos(seedPhase) * 0.8).toFixed(2)),
+        offsetY: Number((Math.sin(seedPhase * 0.8) * 2.1).toFixed(2)),
+        gapRadius: safeHalfWidth, pillarRadius: 1.9, pillarTopY: 17.5, pillarBottomY: -17.5,
+        motionType: 'static', damageMultiplier: damageScale * 0.9, lethal: false, resolved: false,
       });
     } else if (kind === 'closing_blast_doors') {
       // Synchronized sliding heavy doors narrowing & opening rhythmically!

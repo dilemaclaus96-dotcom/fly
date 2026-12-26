@@ -286,6 +286,14 @@ export function simulateRace(
             ? obs.offsetX
             : obs.kind === 'wall_boost_bank'
             ? obs.offsetX + (obs.offsetX >= 0 ? 4 : -4)
+            : obs.kind === 'citadel_fan_blades' ||
+              obs.kind === 'habitat_spoke_weave' ||
+              obs.kind === 'nova_wreckage_drift' ||
+              obs.kind === 'bazaar_terrace_shear' ||
+              obs.kind === 'event_horizon_shards' ||
+              obs.kind === 'chronos_gear_planes' ||
+              obs.kind === 'phantom_beacon_lattice'
+            ? obs.offsetX + obs.gapRadius
             : obs.offsetX + obs.gapRadius + 2.0;
         const probeOffsetY =
           obs.kind === 'blocked_climb_ridge'

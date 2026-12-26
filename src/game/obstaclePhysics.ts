@@ -16,6 +16,13 @@ export type ObstacleKind =
   | 'pagoda_lantern_switchback'
   | 'fortress_shield_sweep'
   | 'mycelial_root_weave'
+  | 'citadel_fan_blades'
+  | 'habitat_spoke_weave'
+  | 'nova_wreckage_drift'
+  | 'bazaar_terrace_shear'
+  | 'event_horizon_shards'
+  | 'chronos_gear_planes'
+  | 'phantom_beacon_lattice'
   | 'closing_blast_doors'
   | 'bridge_underpass_skim'
   | 'aa_flak_curtain'
@@ -65,6 +72,13 @@ export type EncounterRewardKind =
   | 'lantern_switchback'
   | 'fortress_shield'
   | 'root_weave'
+  | 'citadel_fan'
+  | 'habitat_spokes'
+  | 'nova_wreckage'
+  | 'bazaar_terraces'
+  | 'horizon_shards'
+  | 'chronos_gears'
+  | 'phantom_beacons'
   | 'wall_boost'
   | 'knife_edge';
 
@@ -558,6 +572,34 @@ export function canEnemyFireForward(
  * Pure deterministic collision & fly-through evaluation for sky portals, floating drones/turbines, twin slits, and skybridges.
  * Decoupled from Three.js so unit tests verify safe clearance, dynamic oscillation, hit detection, and fly-through rewards.
  */
+
+function evaluateSignatureLane(
+  obs: ObstacleLogicSpec, playerOffX: number, playerOffY: number, dmgScale: number,
+  rewardKind: EncounterRewardKind, minHalfWidth: number, minHalfHeight: number,
+  cleanNitro: number, cleanSpeed: number, nearNitro: number, nearSpeed: number, pushStrength: number
+): ObstacleEvaluation {
+  const dx = playerOffX - obs.offsetX;
+  const dy = playerOffY - obs.offsetY;
+  const absX = Math.abs(dx);
+  const absY = Math.abs(dy);
+  const safeHalfWidth = Math.max(minHalfWidth, obs.gapRadius);
+  const verticalHalfSpan = Math.max(minHalfHeight, obs.pillarTopY);
+  if (absY > verticalHalfSpan + 5.2 || absX > safeHalfWidth + 7.2) {
+    return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+  }
+  if (absX <= safeHalfWidth - 1.55 && absY <= verticalHalfSpan - 1.25) {
+    return { outcome: 'clean_pass', pushX: 0, pushY: 0, damage: 0, rewardKind, nitroBonus: cleanNitro, speedImpulseKmh: cleanSpeed };
+  }
+  if (absX <= safeHalfWidth + 1.65 && absY <= verticalHalfSpan + 1.25) {
+    return { outcome: 'near_miss', pushX: 0, pushY: 0, damage: 0, rewardKind, nitroBonus: nearNitro, speedImpulseKmh: nearSpeed };
+  }
+  return {
+    outcome: 'hit',
+    pushX: (dx >= 0 ? -1 : 1) * pushStrength,
+    pushY: (dy >= 0 ? -1 : 1) * Math.max(4, pushStrength * 0.34),
+    damage: obs.lethal ? 999 : Math.max(10, Math.round(pushStrength * 1.05 * dmgScale)),
+  };
+}
 
 export function evaluateObstacleInteraction(
   playerT: number,
@@ -1104,6 +1146,14 @@ export function evaluateObstacleInteraction(
       damage: obs.lethal ? 999 : Math.max(12, Math.round(18 * dmgScale)),
     };
   }
+
+  if (obs.kind === 'citadel_fan_blades') return evaluateSignatureLane(obs, playerOffX, playerOffY, dmgScale, 'citadel_fan', 6.7, 13, 18, 30, 8, 14, 16);
+  if (obs.kind === 'habitat_spoke_weave') return evaluateSignatureLane(obs, playerOffX, playerOffY, dmgScale, 'habitat_spokes', 6.5, 12, 17, 28, 8, 13, 15);
+  if (obs.kind === 'nova_wreckage_drift') return evaluateSignatureLane(obs, playerOffX, playerOffY, dmgScale, 'nova_wreckage', 7.5, 13, 16, 25, 7, 12, 14);
+  if (obs.kind === 'bazaar_terrace_shear') return evaluateSignatureLane(obs, playerOffX, playerOffY, dmgScale, 'bazaar_terraces', 6.4, 12, 17, 27, 8, 13, 16);
+  if (obs.kind === 'event_horizon_shards') return evaluateSignatureLane(obs, playerOffX, playerOffY, dmgScale, 'horizon_shards', 6.8, 14, 19, 34, 9, 16, 19);
+  if (obs.kind === 'chronos_gear_planes') return evaluateSignatureLane(obs, playerOffX, playerOffY, dmgScale, 'chronos_gears', 6.9, 12, 18, 30, 8, 14, 17);
+  if (obs.kind === 'phantom_beacon_lattice') return evaluateSignatureLane(obs, playerOffX, playerOffY, dmgScale, 'phantom_beacons', 7.2, 14, 17, 29, 8, 13, 15);
 
   if (obs.kind === 'mycelial_root_weave') {
     const dx = playerOffX - dyn.offsetX;
