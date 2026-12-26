@@ -7,6 +7,7 @@ import { PointLight } from '@babylonjs/core/Lights/pointLight';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial';
+import { ImageProcessingConfiguration } from '@babylonjs/core/Materials/imageProcessingConfiguration';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
@@ -85,6 +86,27 @@ function pbr(scene, name, color, metallic = 0.55, roughness = 0.34, emission = n
   material.roughness = roughness;
   if (emission) material.emissiveColor = typeof emission === 'number' ? hexColor(emission) : Color3.FromHexString(emission);
   return material;
+}
+
+function createImageProfile(exposure, contrast) {
+  const profile = new ImageProcessingConfiguration();
+  profile.applyByPostProcess = false;
+  profile.toneMappingEnabled = true;
+  profile.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
+  profile.exposure = exposure;
+  profile.contrast = contrast;
+  return profile;
+}
+
+function applyImageProfile(meshes, profile) {
+  for (const mesh of meshes) {
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of materials) {
+      if (material && 'imageProcessingConfiguration' in material) {
+        material.imageProcessingConfiguration = profile;
+      }
+    }
+  }
 }
 
 function routePoint(raw) {
@@ -1138,9 +1160,17 @@ export class BabylonSpaceRuntime {
     this.scene.fogMode = Scene.FOGMODE_EXP2;
     this.scene.fogDensity = clamp(palette.fogDensity * 1.6, 0.00008, 0.0007);
     this.scene.fogColor = fog.scale(0.32);
-    this.scene.imageProcessingConfiguration.toneMappingEnabled = true;
-    this.scene.imageProcessingConfiguration.exposure = 1.24;
-    this.scene.imageProcessingConfiguration.contrast = 1.08;
+    // Scene output stays neutral; each material domain owns its own image transform.
+    this.scene.imageProcessingConfiguration.applyByPostProcess = false;
+    this.scene.imageProcessingConfiguration.toneMappingEnabled = false;
+    this.scene.imageProcessingConfiguration.exposure = 1;
+    this.scene.imageProcessingConfiguration.contrast = 1;
+
+    this.imageProfiles = {
+      aircraft: createImageProfile(1.28, 1.12),
+      environment: createImageProfile(1.02, 1.16),
+      course: createImageProfile(1.12, 1.18),
+    };
 
     this.camera = new FreeCamera('flight-follow-camera', new Vector3(0, 24, -26), this.scene);
     this.camera.minZ = 0.15;
@@ -1208,28 +1238,43 @@ export class BabylonSpaceRuntime {
     this.shipRoot = createAircraft(this.scene, this.planeDef);
     this.shipRoot.position.set(samples[0].x, samples[0].y + 1.2, -9);
 
-    // Aircraft-only lighting: these local lights illuminate the airframe, not the world.
+    // Independent image transforms and strict light domains: aircraft, environment,
+    // and course geometry are processed separately instead of changing scene exposure.
     const aircraftMeshes = this.shipRoot.getChildMeshes(false);
+    const aircraftMeshSet = new Set(aircraftMeshes);
+    const courseMeshes = this.courseRoot.getChildMeshes(false);
+    const courseMeshSet = new Set(courseMeshes);
+    const environmentMeshes = this.scene.meshes.filter(
+      (mesh) => !aircraftMeshSet.has(mesh) && !courseMeshSet.has(mesh)
+    );
+    applyImageProfile(aircraftMeshes, this.imageProfiles.aircraft);
+    applyImageProfile(environmentMeshes, this.imageProfiles.environment);
+    applyImageProfile(courseMeshes, this.imageProfiles.course);
+
+    const worldAndCourseMeshes = environmentMeshes.concat(courseMeshes);
+    sun.includedOnlyMeshes = worldAndCourseMeshes;
+    fill.includedOnlyMeshes = worldAndCourseMeshes;
+    rim.includedOnlyMeshes = worldAndCourseMeshes;
     const aircraftKey = new PointLight('aircraft-' + this.planeDef.id + '-cool-key', new Vector3(-9, 7, -5), this.scene);
     aircraftKey.diffuse = new Color3(0.78, 0.9, 1.0);
     aircraftKey.intensity = 24;
     aircraftKey.range = 68;
     aircraftKey.parent = this.shipRoot;
-    aircraftKey.includeOnlyMeshes = aircraftMeshes;
+    aircraftKey.includedOnlyMeshes = aircraftMeshes;
 
     const aircraftFill = new PointLight('aircraft-' + this.planeDef.id + '-warm-fill', new Vector3(9, 2, 1), this.scene);
     aircraftFill.diffuse = new Color3(1.0, 0.66, 0.38);
     aircraftFill.intensity = 13;
     aircraftFill.range = 48;
     aircraftFill.parent = this.shipRoot;
-    aircraftFill.includeOnlyMeshes = aircraftMeshes;
+    aircraftFill.includedOnlyMeshes = aircraftMeshes;
 
     const aircraftRim = new PointLight('aircraft-' + this.planeDef.id + '-ion-rim', new Vector3(0, 5, 14), this.scene);
     aircraftRim.diffuse = hexColor(this.mapDef.palette.ringColor);
     aircraftRim.intensity = 28;
     aircraftRim.range = 58;
     aircraftRim.parent = this.shipRoot;
-    aircraftRim.includeOnlyMeshes = aircraftMeshes;
+    aircraftRim.includedOnlyMeshes = aircraftMeshes;
     this.planeMass = this.shipRoot.metadata.spec.mass;
     this.planeBody = this.world.createRigidBody(
       this.rapier.RigidBodyDesc.dynamic()
@@ -1470,11 +1515,23 @@ export class BabylonSpaceRuntime {
     });
     animateMapIdentity(this.mapIdentity, now / 1000);
 
-    const desiredCamera = this.shipRoot.position.add(new Vector3(0, 7.5, -21));
-    this.camera.position = Vector3.Lerp(this.camera.position, desiredCamera, 0.09);
-    this.camera.setTarget(this.shipRoot.position.add(new Vector3(0, 1.2, 12)));
-    const targetFov = 0.78 + clamp(Math.hypot(velocity.x, velocity.y, velocity.z) / 300, 0, 0.11);
-    this.camera.fov += (targetFov - this.camera.fov) * 0.035;
+    const aircraftRotation = this.shipRoot.rotationQuaternion || Quaternion.Identity();
+    const flightForward = new Vector3(0, 0, 1).rotateByQuaternionToRef(aircraftRotation, new Vector3()).normalize();
+    const flightUp = new Vector3(0, 1, 0).rotateByQuaternionToRef(aircraftRotation, new Vector3()).normalize();
+    const speedRatio = clamp(speedMps / Math.max(1, this.planeDef.boostSpeedKmh / 3.6), 0, 1);
+    const desiredCamera = this.shipRoot.position
+      .add(flightForward.scale(-22 - speedRatio * 2.5))
+      .add(flightUp.scale(7.5));
+    this.camera.position = Vector3.Lerp(this.camera.position, desiredCamera, 0.075 + speedRatio * 0.025);
+
+    // A world-up vector keeps the horizon readable while look-ahead follows turns.
+    const lookAhead = this.shipRoot.position
+      .add(flightForward.scale(25 + speedRatio * 7))
+      .add(flightUp.scale(1.1));
+    this.camera.upVector.copyFrom(Vector3.Up());
+    this.camera.setTarget(lookAhead);
+    const targetFov = 0.76 + speedRatio * 0.12;
+    this.camera.fov += (targetFov - this.camera.fov) * 0.04;
   }
 
   emitTelemetry() {
