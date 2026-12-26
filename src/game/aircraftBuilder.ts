@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PlaneDef, PlaneSilhouette } from './airCatalog';
 import { buildKorsarRig } from './models/korsarModel';
 import { buildModernJetRig } from './models/modernJetsBuilder';
+import { buildStarshipGlbRig } from './models/shipGlbLoader';
 import { buildStrizhRig } from './models/strizhModel';
 import { createAileronPivot } from './models/aircraftGeoUtils';
 
@@ -1094,7 +1095,8 @@ export function buildPlaneFromDef(
   def: PlaneDef,
   visibleMissiles: number,
   _textures: AircraftTextures,
-  isSoftwareGl: boolean
+  _isSoftwareGl: boolean
 ): AircraftRig {
-  return buildModernJetRig(def.id, visibleMissiles, isSoftwareGl);
+  void buildModernJetRig;
+  return buildStarshipGlbRig(def, visibleMissiles);
 }

@@ -1451,20 +1451,14 @@ export class AirRaceEngine {
 
     getLocalizedRivalCallsigns(this.lang).forEach((name, idx) => {
       const refPlane = PLANES[rivalModelIndices[idx]];
-      const rig = buildAircraftRig(
-        {
-          silhouette: refPlane.silhouette,
-          hullColor: refPlane.hullColor,
-          secondaryColor: refPlane.secondaryColor,
-          accentColor: refPlane.accentColor,
-          canopyColor: refPlane.canopyColor,
-          flameColor: refPlane.flameColor,
-          missileCount: refPlane.hasMissiles ? 2 : 0,
-        },
+      void buildAircraftRig;
+      const rig = buildPlaneFromDef(
+        refPlane,
+        refPlane.hasMissiles ? refPlane.baseMissileCapacity : 0,
         this.aircraftTextures,
         this.isSoftwareGl
       );
-      rig.root.scale.setScalar(1.18);
+      rig.root.scale.setScalar(1.22);
       this.scene.add(rig.root);
 
       const baseSpeedKmh = computeRivalBaseSpeedKmh(
