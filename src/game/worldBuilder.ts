@@ -3106,59 +3106,35 @@ export function buildRaceWorld(
       }
       worldGroup.add(diveFrame);
     } else {
-      // Realistic Sculpted Cave Tunnel with Entrance, Stalactites, Glow Guide & Exit Light (ZERO floating cubes!)
-      const tunnelGapR = 9.2;
-      const tunnelGroup = buildSculptedCaveMassif(
-        tunnelGapR,
-        30,
-        mTunnelShellMat,
-        mTunnelGlowMat,
-        mTunnelWarnMat,
-        mIdx * 2.3 + map.index,
-        map.theme !== 'city_night' && map.theme !== 'stratosphere'
-      );
-      tunnelGroup.position.copy(center);
-      tunnelGroup.lookAt(center.clone().add(tan));
-
+      // Open asteroid-scree shortcut: a risky side line marked by drifting fragments, never an arch or tunnel.
+      const debrisGroup = new THREE.Group();
+      debrisGroup.position.copy(center);
+      debrisGroup.lookAt(center.clone().add(tan));
+      for (let fragment = 0; fragment < 7; fragment++) {
+        const angle = fragment * 2.399;
+        const radius = 4.5 + (fragment % 3) * 2.2;
+        const rock = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(1.7 + (fragment % 3) * 0.9, 1),
+          fragment % 2 ? mTunnelShellMat : mBodyMat
+        );
+        rock.position.set(Math.cos(angle) * radius, Math.sin(angle) * radius * 0.8, (fragment - 3) * 4.2);
+        rock.rotation.set(angle * 0.7, angle, angle * 0.35);
+        debrisGroup.add(rock);
+      }
       const intoDir = offX >= 0 ? 'right' : 'left';
-      const sideArrow = createTranslucentArrowMesh(0xfbbf24, intoDir, 1.6, 0.82);
-      const bx = -Math.sign(offX) * (tunnelGapR + 5.6);
-      sideArrow.group.position.set(bx, 0, -17.5);
-      tunnelGroup.add(sideArrow.group);
+      const sideArrow = createTranslucentArrowMesh(0x38bdf8, intoDir, 1.8, 0.88);
+      sideArrow.group.position.set(-Math.sign(offX) * 10, 0, -18);
+      debrisGroup.add(sideArrow.group);
       animatedArrows.push({
         obj: sideArrow.group,
         mat: sideArrow.mat,
         axis: 'x',
         dir: Math.sign(offX) || 1,
-        basePos: bx,
+        basePos: -Math.sign(offX) * 10,
         phase: mIdx * 0.9,
-        baseOpacity: 0.82,
+        baseOpacity: 0.88,
       });
-
-      worldGroup.add(tunnelGroup);
-
-      obstacles.push({
-        spec: {
-          id: 900 + mIdx,
-          kind: 'arch',
-          variant: 0,
-          t,
-          offsetX: offX,
-          offsetY: offY,
-          gapRadius: tunnelGapR,
-          pillarRadius: 0,
-          pillarTopY: 0,
-          motionType: 'static',
-          damageMultiplier: profile.damageScale * 1.1,
-          lethal: false,
-          resolved: false,
-        },
-        group: tunnelGroup,
-        basePos: center.clone(),
-        rightVec: right.clone(),
-        upVec: up.clone(),
-        spinPivots: [],
-      });
+      worldGroup.add(debrisGroup);
     }
 
     gates.push({
