@@ -383,11 +383,6 @@ function createPlanetSurfaceTextures(
       }
 
       const i = (y * width + x) * 4;
-      surfaceImage.data[i] = Math.round(THREE.MathUtils.clamp(color.r, 0, 1) * 255);
-      surfaceImage.data[i + 1] = Math.round(THREE.MathUtils.clamp(color.g, 0, 1) * 255);
-      surfaceImage.data[i + 2] = Math.round(THREE.MathUtils.clamp(color.b, 0, 1) * 255);
-      surfaceImage.data[i + 3] = 255;
-
       // Fine albedo grain and micro-relief make the spherical surface read as terrain, not a smooth color ball.
       const grain = (micro - 0.5) * 0.075 * latitudeFade;
       color.multiplyScalar(1 + grain);
@@ -435,9 +430,9 @@ function createPlanetSurfaceTextures(
   bump.wrapT = THREE.ClampToEdgeWrapping;
   const clouds = new THREE.CanvasTexture(cloudCanvas);
   clouds.colorSpace = THREE.SRGBColorSpace;
-  const roughness = new THREE.CanvasTexture(roughnessCanvas);
   clouds.wrapS = THREE.RepeatWrapping;
   clouds.wrapT = THREE.ClampToEdgeWrapping;
+  const roughness = new THREE.CanvasTexture(roughnessCanvas);
   roughness.wrapS = THREE.RepeatWrapping;
   roughness.wrapT = THREE.ClampToEdgeWrapping;
 
