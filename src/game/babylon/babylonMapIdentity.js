@@ -291,6 +291,14 @@ export function buildMapIdentity(scene, mapDef, samples) {
       }
       const shield = box(scene, root, 'citadel-rotating-shield-' + f, a.position.add(new Vector3(0, 24, 7)), [27, 0.45, 10], glow, [0.3, 0, side * 0.3]);
       makeAnimated(root, shield, 'z', side * 0.024, shield.rotation.z);
+      for (let fan = 0; fan < 3; fan++) {
+        const blade = box(scene, root, 'citadel-swept-defense-blade-' + f + '-' + fan,
+          a.position.add(new Vector3(side * (fan - 1) * 8, 31 + fan * 2, 8 + fan * 2)),
+          [3.2, 19, 5.2], alloy, [0.12, side * 0.08, side * (0.32 + fan * 0.12)]);
+        makeAnimated(root, blade, 'z', side * (0.018 + fan * 0.004), blade.rotation.z);
+      }
+      cylinder(scene, root, 'citadel-reactor-column-' + f,
+        a.position.add(new Vector3(0, 38, -9)), 24, 2.4, glow, 8, null, 0.3);
     }
   } else if (index === 14) {
     // Prism Expanse: multi-colour crystal desert and long refraction prisms.
@@ -307,6 +315,12 @@ export function buildMapIdentity(scene, mapDef, samples) {
         a.position.add(new Vector3(side * 7, 22, 0)),
         a.position.add(new Vector3(side * 14, 16, 6)),
       ], 0.3, glow);
+      for (let prism = 0; prism < 3; prism++) {
+        const facet = box(scene, root, 'prism-refraction-panel-' + f + '-' + prism,
+          a.position.add(new Vector3(side * (prism - 1) * 8, 27 + (prism % 2) * 4, 8 + prism * 3)),
+          [5.2, 0.45, 10.5], prism % 2 ? warm : glow, [0.18, side * 0.1, side * (0.24 + prism * 0.08)]);
+        makeAnimated(root, facet, 'y', 0.004 + prism * 0.002, facet.rotation.y);
+      }
     }
   } else if (index === 15) {
     // Crimson Pagoda: layered vermilion sanctuaries on separate floating terraces.
@@ -346,6 +360,13 @@ export function buildMapIdentity(scene, mapDef, samples) {
       const p = a.position.add(new Vector3(Math.cos(angle) * 48, Math.sin(angle) * 48, 0));
       const spoke = box(scene, root, 'vesper-ring-spoke-' + i, p, [3, 3, 23], alloy, [0, 0, angle]);
       const light = box(scene, root, 'vesper-ring-light-' + i, p.add(new Vector3(0, 1.8, 0)), [0.4, 0.2, 15], glow, [0, 0, angle]);
+      if (i % 3 === 0) {
+        const dock = box(scene, root, 'vesper-repair-dock-' + i,
+          p.add(new Vector3(Math.cos(angle) * 8, Math.sin(angle) * 8, 9)),
+          [8, 3.2, 11], dark, [0.08, 0.16, angle]);
+        box(scene, root, 'vesper-dock-beacon-' + i,
+          dock.position.add(new Vector3(0, 2.1, 0)), [5.5, 0.22, 0.6], warm, [0, 0, angle]);
+      }
       void spoke; void light;
     }
   } else if (index === 17) {
@@ -377,6 +398,17 @@ export function buildMapIdentity(scene, mapDef, samples) {
         makeAnimated(root, shard, 'z', side * 0.02, shard.rotation.z);
       }
       sphere(scene, root, 'nova-flare-ember-' + f, a.position.add(new Vector3(0, 15, 3)), [5, 5, 5], warm);
+      for (let fragment = 0; fragment < 4; fragment++) {
+        const shard = sphere(scene, root, 'nova-hull-fragment-' + f + '-' + fragment,
+          hull.position.add(new Vector3(side * (fragment - 1.5) * 5.2, 5 + fragment * 1.2, -6 + fragment * 3)),
+          [2.4 + fragment * 0.5, 1.2, 3.8], fragment % 2 ? alloy : rock);
+        makeAnimated(root, shard, 'z', side * (0.012 + fragment * 0.003), shard.rotation.z);
+      }
+      tube(scene, root, 'nova-flare-tail-' + f, [
+        a.position.add(new Vector3(-side * 8, 13, -3)),
+        a.position.add(new Vector3(0, 18, 3)),
+        a.position.add(new Vector3(side * 11, 12, 9)),
+      ], 0.28, warm);
     }
   } else if (index === 19) {
     // Eclipse Bazaar: suspended alien market platforms, lantern towers and magma canals.
@@ -397,6 +429,12 @@ export function buildMapIdentity(scene, mapDef, samples) {
         a.position.add(new Vector3(0, 0.1, 16)),
         a.position.add(new Vector3(12, -1, 10)),
       ], 0.5, warm);
+      for (let canopy = 0; canopy < 3; canopy++) {
+        const shade = box(scene, root, 'eclipse-market-sail-canopy-' + f + '-' + canopy,
+          a.position.add(new Vector3(side * (canopy - 1) * 8, 17 + (canopy % 2) * 2, -5)),
+          [8.2, 0.35, 6.2], canopy % 2 ? glow : warm, [0.1, 0, side * (0.16 + canopy * 0.08)]);
+        makeAnimated(root, shade, 'y', 0.005 + canopy * 0.002, shade.rotation.y);
+      }
     }
   } else if (index === 20) {
     // Event Horizon: black-hole lens, accretion disk, photon rings and broken light bridges.
@@ -413,6 +451,13 @@ export function buildMapIdentity(scene, mapDef, samples) {
         a.position.add(new Vector3(side * 43, 2, 0)),
         a.position.add(new Vector3(side * 72, 22, 17)),
       ], 0.55, glow);
+      for (let shardIndex = 0; shardIndex < 3; shardIndex++) {
+        const shard = cylinder(scene, root, 'event-horizon-lensing-shard-' + side + '-' + shardIndex,
+          a.position.add(new Vector3(side * (78 + shardIndex * 8), -9 + shardIndex * 11, 8 + shardIndex * 4)),
+          18 + shardIndex * 4, 2.6 + shardIndex * 0.4, blackGlass, 6,
+          [0.18, side * 0.12, side * (0.22 + shardIndex * 0.08)], 0.12);
+        makeAnimated(root, shard, 'y', 0.006 + shardIndex * 0.002, shard.rotation.y);
+      }
     }
   } else if (index === 21) {
     // Obsidian Canyon: black-glass walls, fractured mineral reefs and violet fault seams.
@@ -448,6 +493,12 @@ export function buildMapIdentity(scene, mapDef, samples) {
         void tooth;
       }
       ring(scene, root, 'chronos-synchronizer-ring-' + f, a.position.add(new Vector3(0, 0, 4)), 23, 0.65, glow, [Math.PI / 2, 0, 0]);
+      for (let plane = 0; plane < 3; plane++) {
+        const gearPlane = box(scene, root, 'chronos-staggered-gear-plane-' + f + '-' + plane,
+          a.position.add(new Vector3(side * (plane - 1) * 9, 8 + plane * 5, 7 + plane * 4)),
+          [7.2, 0.8, 12.5], plane === 1 ? glow : alloy, [0.12, plane * 0.08, side * (0.14 + plane * 0.1)]);
+        makeAnimated(root, gearPlane, 'z', side * (0.006 + plane * 0.002), gearPlane.rotation.z);
+      }
     }
   } else if (index === 23) {
     // Phantom Nebula: monumental derelict silhouettes and dense drifting nebula globes.
@@ -459,6 +510,14 @@ export function buildMapIdentity(scene, mapDef, samples) {
       }
       const cloud = sphere(scene, root, 'phantom-nebula-glowing-cloud-' + f, a.position.add(new Vector3(0, 22, 0)), [20, 10, 20], glow);
       cloud.material.alpha = 0.22;
+      for (let beacon = 0; beacon < 3; beacon++) {
+        const point = anchor(samples, f + (beacon - 1) * 0.018, side, 22 + beacon * 5, 18 + beacon * 3);
+        const tower = cylinder(scene, root, 'phantom-nebula-triangulation-beacon-' + f + '-' + beacon,
+          point.position, 13 + beacon * 2, 1.25, alloy, 6, [0.08, 0, side * 0.12], 0.15);
+        const core = sphere(scene, root, 'phantom-nebula-beacon-core-' + f + '-' + beacon,
+          tower.position.add(new Vector3(0, 8.2 + beacon, 0)), [1.4, 2.1, 1.4], warm);
+        makeAnimated(root, core, 'y', 0.09 + beacon * 0.025, 0);
+      }
     }
   } else if (index === 24) {
     // Leviathan Graveyard: fossilized vertical ribs and vertebrae rise beside the flight lane; no arches.
