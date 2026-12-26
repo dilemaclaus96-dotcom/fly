@@ -13,6 +13,9 @@ export type ObstacleKind =
   | 'roller_crest_hills'
   | 'razor_canyon_slot'
   | 'aurora_shear_weave'
+  | 'obsidian_reef_slalom'
+  | 'pagoda_lantern_switchback'
+  | 'fortress_shield_sweep'
   | 'closing_blast_doors'
   | 'bridge_underpass_skim'
   | 'aa_flak_curtain'
@@ -58,6 +61,9 @@ export type EncounterRewardKind =
   | 'flak_dodge'
   | 'jetstream'
   | 'aurora_weave'
+  | 'reef_slalom'
+  | 'lantern_switchback'
+  | 'fortress_shield'
   | 'wall_boost'
   | 'knife_edge';
 
@@ -1077,6 +1083,50 @@ export function evaluateObstacleInteraction(
     };
   }
 
+  if (
+    obs.kind === 'obsidian_reef_slalom' ||
+    obs.kind === 'pagoda_lantern_switchback' ||
+    obs.kind === 'fortress_shield_sweep'
+  ) {
+    const dx = playerOffX - dyn.offsetX;
+    const dy = playerOffY - dyn.offsetY;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+    const safeHalfWidth = Math.max(5.4, obs.gapRadius);
+    const verticalHalfSpan = Math.max(8, obs.pillarTopY);
+    const rewardKind =
+      obs.kind === 'obsidian_reef_slalom'
+        ? 'reef_slalom'
+        : obs.kind === 'pagoda_lantern_switchback'
+        ? 'lantern_switchback'
+        : 'fortress_shield';
+
+    // The safe flight channel, near-miss band and solid hazard envelope match
+    // the bespoke blades, terraces and armor slabs built for these three maps.
+    if (absY > verticalHalfSpan + 5.5 || absX > safeHalfWidth + 8.5) {
+      return { outcome: 'none', pushX: 0, pushY: 0, damage: 0 };
+    }
+    if (absX <= safeHalfWidth - 1.35 && absY <= verticalHalfSpan - 1.2) {
+      return {
+        outcome: 'clean_pass', pushX: 0, pushY: 0, damage: 0, rewardKind,
+        nitroBonus: obs.kind === 'fortress_shield_sweep' ? 19 : 17,
+        speedImpulseKmh: obs.kind === 'fortress_shield_sweep' ? 34 : 30,
+      };
+    }
+    if (absX <= safeHalfWidth + 1.8 && absY <= verticalHalfSpan + 1.2) {
+      return {
+        outcome: 'near_miss', pushX: 0, pushY: 0, damage: 0, rewardKind,
+        nitroBonus: 8, speedImpulseKmh: 13,
+      };
+    }
+    return {
+      outcome: 'hit',
+      pushX: (dx >= 0 ? -1 : 1) * (obs.kind === 'fortress_shield_sweep' ? 18 : 15),
+      pushY: (dy >= 0 ? -1 : 1) * 5,
+      damage: obs.lethal ? 999 : Math.max(12, Math.round(18 * dmgScale)),
+    };
+  }
+
   if (obs.kind === 'closing_blast_doors') {
     const dx = playerOffX - obs.offsetX;
     const dy = playerOffY - obs.offsetY;
@@ -1695,8 +1745,7 @@ export type PortalShapeKind =
   | 'hex'
   | 'delta_triangle'
   | 'chevron_pylons'
-  | 'diamond_turbine'
-  | 'moon_arch';
+  | 'diamond_turbine';
 
 const SCULPTED_PORTALS: readonly PortalShapeKind[] = [
   'octagon',
@@ -1715,9 +1764,6 @@ export function selectPortalShapeKind(
   variant: number,
   obstacleIndex: number
 ): PortalShapeKind {
-  if (theme === 'city_sunset' && variant === 0 && obstacleIndex % 2 === 0) {
-    return 'moon_arch';
-  }
   const offset =
     theme === 'city_night'
       ? 3

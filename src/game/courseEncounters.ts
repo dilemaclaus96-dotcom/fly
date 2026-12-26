@@ -7,6 +7,9 @@ export type EncounterMechanicKind =
   | 'roller_crest_hills'
   | 'razor_canyon_slot'
   | 'aurora_shear_weave'
+  | 'obsidian_reef_slalom'
+  | 'pagoda_lantern_switchback'
+  | 'fortress_shield_sweep'
   | 'closing_blast_doors'
   | 'bridge_underpass_skim'
   | 'aa_flak_curtain'
@@ -122,7 +125,8 @@ const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
     gapScale: 0.97,
   },
   iron_fortress: {
-    counts: { closing_blast_doors: 7, aa_flak_curtain: 7, tunnel_shortcut_missile: 6 },
+    // Iron Fortress: independent shield slabs, flak drones and synchronized side shutters.
+    counts: { fortress_shield_sweep: 8, aa_flak_curtain: 7, closing_blast_doors: 6 },
     motionProbability: 0.5,
     gapScale: 0.96,
   },
@@ -139,7 +143,8 @@ const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
     gapScale: 0.94,
   },
   crimson_pagoda: {
-    counts: { bridge_underpass_skim: 7, aa_flak_curtain: 7, closing_blast_doors: 7 },
+    // Crimson Pagoda: alternating red terraces and lantern-lit S-turn flight lanes.
+    counts: { pagoda_lantern_switchback: 8, wall_boost_bank: 7, jetstream_slingshot: 6 },
     motionProbability: 0.56,
     gapScale: 0.94,
   },
@@ -172,7 +177,8 @@ const MIX_BLUEPRINTS: Record<MapId, BlueprintDef> = {
 
   // ==================== CHAPTER 3: APEX GAMBLE (21..30) ====================
   obsidian_canyon: {
-    counts: { razor_canyon_slot: 9, blocked_climb_ridge: 8, tunnel_shortcut_missile: 7 },
+    // Obsidian Canyon: black-glass crystal slalom, aurora shear and open jetstream releases.
+    counts: { obsidian_reef_slalom: 9, aurora_shear_weave: 8, jetstream_slingshot: 7 },
     motionProbability: 0.72,
     gapScale: 0.9,
   },
@@ -429,6 +435,38 @@ export function buildMapEncounterSpecs(
         damageMultiplier: damageScale * 0.9,
         lethal: false,
         resolved: false,
+      });
+    } else if (kind === 'obsidian_reef_slalom') {
+      // Black-glass mineral blades alternate around a narrow, readable S-shaped channel.
+      const safeHalfWidth = Number(Math.max(6.2, 7.8 * mix.gapScale - tier * 0.08).toFixed(2));
+      const laneOffsetX = Number((sideSign * Math.min(3.8, maxLat * 0.22) + Math.sin(seedPhase) * 0.8).toFixed(2));
+      specs.push({
+        id: i + 1, kind: 'obsidian_reef_slalom', variant: (i + map.index) % 4, t,
+        offsetX: laneOffsetX,
+        offsetY: Number((Math.cos(seedPhase * 0.7) * 1.2).toFixed(2)),
+        gapRadius: safeHalfWidth, pillarRadius: 2.4, pillarTopY: 15.5, pillarBottomY: -15.5,
+        motionType: 'static', damageMultiplier: damageScale * 0.96, lethal: false, resolved: false,
+      });
+    } else if (kind === 'pagoda_lantern_switchback') {
+      // The corridor alternates laterally and vertically between independent terrace stacks.
+      const safeHalfWidth = Number(Math.max(5.8, 7.2 * mix.gapScale - tier * 0.06).toFixed(2));
+      const laneOffsetX = Math.round(sideSign * Math.min(4.2, maxLat * 0.24));
+      const laneOffsetY = i % 2 === 0 ? 3.2 : -3.2;
+      specs.push({
+        id: i + 1, kind: 'pagoda_lantern_switchback', variant: (i + map.index) % 4, t,
+        offsetX: laneOffsetX, offsetY: laneOffsetY,
+        gapRadius: safeHalfWidth, pillarRadius: 3.2, pillarTopY: 10.5, pillarBottomY: -10.5,
+        motionType: 'static', damageMultiplier: damageScale * 0.9, lethal: false, resolved: false,
+      });
+    } else if (kind === 'fortress_shield_sweep') {
+      // Offset armor slabs create alternating high/low apertures without closing the course.
+      const safeHalfWidth = Number(Math.max(6.5, 8.3 * mix.gapScale - tier * 0.05).toFixed(2));
+      specs.push({
+        id: i + 1, kind: 'fortress_shield_sweep', variant: (i + map.index) % 4, t,
+        offsetX: Math.round(sideSign * Math.min(3.6, maxLat * 0.2)),
+        offsetY: Number((Math.sin(seedPhase) * 2.2).toFixed(2)),
+        gapRadius: safeHalfWidth, pillarRadius: 2.6, pillarTopY: 17, pillarBottomY: -17,
+        motionType: 'static', damageMultiplier: damageScale * 0.98, lethal: false, resolved: false,
       });
     } else if (kind === 'closing_blast_doors') {
       // Synchronized sliding heavy doors narrowing & opening rhythmically!

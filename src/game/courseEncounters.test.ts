@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MAPS } from './airCatalog';
+import { evaluateObstacleInteraction } from './obstaclePhysics';
 import {
   buildInterleavedEncounterSequence,
   buildMapEncounterSpecs,
@@ -17,6 +18,37 @@ test('Aurora Drift uses the unique crystal shear weave route with a clear center
   assert.equal(weave.length, 8);
   assert.ok(weave.every((spec) => spec.gapRadius >= 8 && spec.pillarTopY === 36));
   assert.ok(weave.some((spec) => spec.motionType === 'oscillate_x'), 'Some aurora fins should shift across the route');
+});
+
+test('Obsidian Canyon, Crimson Pagoda and Iron Fortress use bespoke route geometry and collision rewards', () => {
+  const targets = [
+    { id: 'obsidian_canyon', kind: 'obsidian_reef_slalom', reward: 'reef_slalom' },
+    { id: 'crimson_pagoda', kind: 'pagoda_lantern_switchback', reward: 'lantern_switchback' },
+    { id: 'iron_fortress', kind: 'fortress_shield_sweep', reward: 'fortress_shield' },
+  ] as const;
+  for (const target of targets) {
+    const map = MAPS.find((entry) => entry.id === target.id);
+    assert.ok(map, `Missing target map ${target.id}`);
+    const mix = getMapEncounterMix(map);
+    assert.ok((mix.counts[target.kind] ?? 0) >= 7, `${target.id} must use its dedicated mechanic repeatedly`);
+    const specs = buildMapEncounterSpecs(map, 15, 1 + map.difficultyTier * 0.04);
+    const dedicated = specs.filter((spec) => spec.kind === target.kind);
+    assert.equal(dedicated.length, mix.counts[target.kind]);
+    assert.ok(dedicated.every((spec) => spec.motionType === 'static'));
+    const obstacle = dedicated[0];
+    const clean = evaluateObstacleInteraction(obstacle.t, obstacle.t - 0.01, obstacle.offsetX, obstacle.offsetY, obstacle);
+    assert.equal(clean.outcome, 'clean_pass');
+    assert.equal(clean.rewardKind, target.reward);
+    const near = evaluateObstacleInteraction(
+      obstacle.t, obstacle.t - 0.01, obstacle.offsetX + obstacle.gapRadius, obstacle.offsetY, obstacle
+    );
+    assert.equal(near.outcome, 'near_miss');
+    const hit = evaluateObstacleInteraction(
+      obstacle.t, obstacle.t - 0.01, obstacle.offsetX + obstacle.gapRadius + 4.5, obstacle.offsetY, obstacle
+    );
+    assert.equal(hit.outcome, 'hit');
+    assert.ok(hit.damage > 0);
+  }
 });
 
 test('all 30 maps keep distinct encounter compositions', () => {

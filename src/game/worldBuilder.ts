@@ -1368,6 +1368,115 @@ function buildBiomeObstacle(
       obj: arrow.group, mat: arrow.mat, axis: 'z', dir: 1,
       basePos: -8.5, phase: spec.id * 0.63, baseOpacity: 0.84,
     });
+  } else if (spec.kind === 'obsidian_reef_slalom') {
+    // Obsidian Canyon: paired black-glass mineral blades flank a curved, readable
+    // flight channel. Faceted crowns and violet fissures make the hazard legible.
+    const obsidianGlass = new THREE.MeshStandardMaterial({
+      color: 0x101827, emissive: 0x22124d, emissiveIntensity: 0.42,
+      metalness: 0.91, roughness: 0.16,
+    });
+    const fractureGlow = new THREE.MeshBasicMaterial({
+      color: 0xa78bfa, transparent: true, opacity: 0.92,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    for (const side of [-1, 1] as const) {
+      const bladeRoot = new THREE.Group();
+      bladeRoot.position.set(side * (spec.gapRadius + 5.1), side * 0.8, side * 1.2);
+      bladeRoot.rotation.z = -side * (0.08 + (variant % 3) * 0.035);
+      const blade = new THREE.Mesh(new THREE.ConeGeometry(3.4, 27 + (variant % 3) * 3, 6), obsidianGlass);
+      blade.position.y = 8.2;
+      blade.rotation.x = side * 0.14;
+      bladeRoot.add(blade);
+      const crown = new THREE.Mesh(new THREE.OctahedronGeometry(4.1 + (variant % 2), 1), obsidianGlass);
+      crown.position.set(side * 0.8, 20.2, 0.6);
+      bladeRoot.add(crown);
+      const fissure = new THREE.Mesh(new THREE.BoxGeometry(0.28, 16, 0.35), fractureGlow);
+      fissure.position.set(-side * 1.25, 8, 1.75);
+      fissure.rotation.z = side * 0.13;
+      bladeRoot.add(fissure);
+      group.add(bladeRoot);
+    }
+    const routeMarker = new THREE.Mesh(new THREE.OctahedronGeometry(1.4, 1), fractureGlow);
+    routeMarker.position.set(0, 11.5, -6.5);
+    group.add(routeMarker);
+  } else if (spec.kind === 'pagoda_lantern_switchback') {
+    // Crimson Pagoda: independent vermilion terraces rise and fall on alternating
+    // sides. Layered roof plates, corner columns and lanterns define a temple silhouette;
+    // no roof bridge or enclosing gateway crosses the aircraft corridor.
+    const lacquer = new THREE.MeshStandardMaterial({
+      color: 0x8f1d2c, emissive: 0x3f0714, emissiveIntensity: 0.24,
+      metalness: 0.62, roughness: 0.3,
+    });
+    const gold = new THREE.MeshStandardMaterial({
+      color: 0xf4bd62, emissive: 0x8a4c10, emissiveIntensity: 0.28,
+      metalness: 0.82, roughness: 0.22,
+    });
+    const lantern = new THREE.MeshBasicMaterial({ color: 0xffc56b });
+    for (const side of [-1, 1] as const) {
+      const terrace = new THREE.Group();
+      terrace.position.set(side * (spec.gapRadius + 4.4), side * (spec.pillarTopY * 0.23), side * 2.4);
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(13, 1.8, 17), techSurfaceMat);
+      plinth.position.y = -0.8;
+      terrace.add(plinth);
+      const lowerRoof = new THREE.Mesh(new THREE.BoxGeometry(11.4, 1.1, 14.2), lacquer);
+      lowerRoof.position.y = 1.2;
+      lowerRoof.rotation.z = -side * 0.035;
+      terrace.add(lowerRoof);
+      const upperRoof = new THREE.Mesh(new THREE.BoxGeometry(8.4, 1.0, 10.2), gold);
+      upperRoof.position.y = 3.25;
+      upperRoof.rotation.z = side * 0.045;
+      terrace.add(upperRoof);
+      for (const x of [-4.6, 4.6]) {
+        const column = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.66, 6.5, 8), gold);
+        column.position.set(x, 2.1, 0);
+        terrace.add(column);
+        const light = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.65, 1.15), lantern);
+        light.position.set(x, 5.5, 0);
+        terrace.add(light);
+      }
+      const ridge = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.48, 0.65), gold);
+      ridge.position.y = 4.1;
+      terrace.add(ridge);
+      group.add(terrace);
+    }
+    const laneBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(1.25, 1), lantern);
+    laneBeacon.position.set(0, spec.offsetY > 0 ? -7 : 7, -5.5);
+    group.add(laneBeacon);
+  } else if (spec.kind === 'fortress_shield_sweep') {
+    // Iron Fortress: thick independent armored shield slabs staggered around an
+    // open central flight lane. Rib plates and warning seams make their collision
+    // envelope visible before the pilot reaches them.
+    const armor = new THREE.MeshStandardMaterial({
+      color: 0x435363, metalness: 0.9, roughness: 0.27,
+      emissive: 0x101f35, emissiveIntensity: 0.2,
+    });
+    const warning = new THREE.MeshBasicMaterial({ color: 0xff7b45 });
+    for (const side of [-1, 1] as const) {
+      const shield = new THREE.Group();
+      shield.position.set(side * (spec.gapRadius + 4.2), -side * 1.4, 0);
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(5.2, 20, 10.5), armor);
+      plate.position.y = side * 1.7;
+      shield.add(plate);
+      const spine = new THREE.Mesh(new THREE.BoxGeometry(0.7, 18.5, 10.9), warning);
+      spine.position.set(-side * 2.35, side * 1.7, 0);
+      shield.add(spine);
+      for (let rib = 0; rib < 3; rib++) {
+        const brace = new THREE.Mesh(new THREE.BoxGeometry(5.35, 0.55, 0.72), techSurfaceMat);
+        brace.position.set(0, side * (rib * 5.2 - 5.2), 0);
+        shield.add(brace);
+      }
+      const lock = new THREE.Mesh(new THREE.OctahedronGeometry(1.7, 1), warning);
+      lock.position.set(0, side * 11.2, 0);
+      shield.add(lock);
+      group.add(shield);
+    }
+    const sweepIndicator = createTranslucentArrowMesh(spaceProfile.accent, 'forward', 1.9, 0.8);
+    sweepIndicator.group.position.set(0, 0, -7);
+    group.add(sweepIndicator.group);
+    animatedArrows.push({
+      obj: sweepIndicator.group, mat: sweepIndicator.mat, axis: 'z', dir: 1,
+      basePos: -7, phase: spec.id * 0.82, baseOpacity: 0.8,
+    });
   } else if (spec.kind === 'closing_blast_doors') {
     // Independent side-mounted shutters: no portal frame or enclosing arch.
     const openHalfW = spec.gapRadius;
@@ -1767,11 +1876,9 @@ export function addMilitaryBaseLandmarks(
   });
   const amberMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
   const cyanMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  const roofGeo = new THREE.CylinderGeometry(30, 30, 78, 20, 1, true, Math.PI / 2, Math.PI);
-  roofGeo.rotateX(Math.PI / 2);
+  const roofPanelGeo = new THREE.BoxGeometry(44, 2.4, 92);
   const baseGeo = new THREE.BoxGeometry(82, 2.8, 92);
   const doorGeo = new THREE.PlaneGeometry(58, 38);
-  const archGeo = new THREE.TorusGeometry(29, 1.4, 6, 24, Math.PI);
 
   const hangarSites = [
     { t: 0.18, side: -1 },
@@ -1795,16 +1902,18 @@ export function addMilitaryBaseLandmarks(
     foundation.position.y = -29;
     hangar.add(foundation);
 
-    const roof = new THREE.Mesh(roofGeo, shellMat);
-    hangar.add(roof);
-
+    for (const side of [-1, 1] as const) {
+      const roofPanel = new THREE.Mesh(roofPanelGeo, shellMat);
+      roofPanel.position.set(side * 19, 12, 0);
+      roofPanel.rotation.z = -side * 0.22;
+      hangar.add(roofPanel);
+      const doorPost = new THREE.Mesh(new THREE.BoxGeometry(2.8, 39, 3.2), trimMat);
+      doorPost.position.set(side * 30, -8, 39.4);
+      hangar.add(doorPost);
+    }
     const door = new THREE.Mesh(doorGeo, doorMat);
     door.position.set(0, -8, 39.2);
     hangar.add(door);
-
-    const arch = new THREE.Mesh(archGeo, trimMat);
-    arch.position.z = 39.4;
-    hangar.add(arch);
 
     for (const y of [-20, -8, 4]) {
       const shutterRib = new THREE.Mesh(new THREE.BoxGeometry(58, 0.9, 0.8), shellMat);

@@ -1617,7 +1617,7 @@ test('sculpted portal selector cycles across distinct non-circular geometries pe
 
   const forestShapes = [0, 1, 2, 3, 4].map((idx) => selectPortalShapeKind('forest', idx % 2, idx));
   assert.ok(new Set(forestShapes).size >= 4);
-  assert.equal(selectPortalShapeKind('city_sunset', 0, 2), 'moon_arch');
+  assert.equal(selectPortalShapeKind('city_sunset', 0, 2), 'diamond_turbine');
 });
 
 test('all ten aircraft use distinct futuristic jet-engine profiles with escalating boost roar', () => {
