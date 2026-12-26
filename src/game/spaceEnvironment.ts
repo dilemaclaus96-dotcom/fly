@@ -266,7 +266,6 @@ function createPlanetSurfaceTextures(
   const crystalHighlight = new THREE.Color(0xd8faff);
   const starCore = new THREE.Color(0xfff0cc);
   const color = new THREE.Color();
-  const temp = new THREE.Color();
   const surfaceImage = surfaceCtx.createImageData(width, height);
   const bumpImage = bumpCtx.createImageData(width, height);
   const cloudImage = cloudCtx.createImageData(width, height);
