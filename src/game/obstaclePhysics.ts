@@ -57,6 +57,7 @@ export type EncounterRewardKind =
   | 'underpass_skim'
   | 'flak_dodge'
   | 'jetstream'
+  | 'aurora_weave'
   | 'wall_boost'
   | 'knife_edge';
 
@@ -1050,7 +1051,7 @@ export function evaluateObstacleInteraction(
         pushX: 0,
         pushY: 0,
         damage: 0,
-        rewardKind: 'jetstream',
+        rewardKind: 'aurora_weave',
         nitroBonus: 17,
         speedImpulseKmh: 30,
       };
@@ -1062,7 +1063,7 @@ export function evaluateObstacleInteraction(
         pushX: 0,
         pushY: 0,
         damage: 0,
-        rewardKind: 'jetstream',
+        rewardKind: 'aurora_weave',
         nitroBonus: 9,
         speedImpulseKmh: 14,
       };
