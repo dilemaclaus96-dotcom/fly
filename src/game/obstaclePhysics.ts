@@ -549,40 +549,6 @@ export function canEnemyFireForward(
  * Pure deterministic collision & fly-through evaluation for sky portals, floating drones/turbines, twin slits, and skybridges.
  * Decoupled from Three.js so unit tests verify safe clearance, dynamic oscillation, hit detection, and fly-through rewards.
  */
-/**
- * Returns the lower edge of the bridge deck's arched opening at a lateral offset.
- * This follows the same quadratic curves used by the ExtrudeGeometry in worldBuilder.ts.
- * null means the point is outside the opening and therefore inside a solid pier/abutment.
- */
-function getBridgeArchOpeningCeilingY(
-  absX: number,
-  deckHalfW: number,
-  deckH: number
-): number | null {
-  const startX = deckHalfW - 1.5;
-  if (absX > startX) return null;
-
-  // Match Shape.quadraticCurveTo(startX, -46, controlX, -deckH * 0.5, 0, -deckH * 0.48).
-  let low = 0;
-  let high = 1;
-  for (let i = 0; i < 20; i++) {
-    const t = (low + high) * 0.5;
-    const oneMinusT = 1 - t;
-    const curveX =
-      oneMinusT * oneMinusT * startX +
-      2 * oneMinusT * t * (deckHalfW - 2.0);
-    if (curveX > absX) low = t;
-    else high = t;
-  }
-
-  const t = (low + high) * 0.5;
-  const oneMinusT = 1 - t;
-  return (
-    oneMinusT * oneMinusT * -46 +
-    2 * oneMinusT * t * (-deckH * 0.5) +
-    t * t * (-deckH * 0.48)
-  );
-}
 
 export function evaluateObstacleInteraction(
   playerT: number,
@@ -1112,27 +1078,31 @@ export function evaluateObstacleInteraction(
     const dy = playerOffY - dyn.offsetY;
     const deckHalfW = Math.max(14, obs.gapRadius);
     const deckH = Math.max(2.3, obs.pillarRadius) * 2;
-    const deckTopY = deckH * 0.85;
-    const archOpeningCeilingY = getBridgeArchOpeningCeilingY(absX, deckHalfW, deckH);
-    const insideBridgeSilhouette =
-      absX <= deckHalfW + 19.5 && dy >= -47.5 && dy <= deckTopY;
-    // The opening follows the same curved underside as the visible bridge mesh.
-    // A small clearance margin prevents a near-tangent flight from clipping the stone.
-    const insideArchOpening =
-      archOpeningCeilingY !== null && dy < archOpeningCeilingY - 0.65;
-    const hitBridge = insideBridgeSilhouette && !insideArchOpening;
-    const hitPier = absX > deckHalfW - 1.5;
-    if (hitBridge) {
+    const deckUndersideY = deckH * 0.85;
+    const deckTopY = deckUndersideY + 4;
+    const deckHalfSpan = deckHalfW + 13;
+
+    const intersectsDeck =
+      absX <= deckHalfSpan &&
+      dy >= deckUndersideY - 1.1 &&
+      dy <= deckTopY + 0.65;
+    const intersectsSupport =
+      absX >= deckHalfW + 4 &&
+      absX <= deckHalfW + 12 &&
+      dy >= -43 &&
+      dy <= deckUndersideY + 2.5;
+
+    if (intersectsDeck || intersectsSupport) {
       return {
         outcome: 'hit',
-        pushX: hitPier ? (playerOffX >= dyn.offsetX ? -14 : 14) : 0,
-        pushY: dy >= 0 ? 13 : -10,
+        pushX: intersectsSupport ? (playerOffX >= dyn.offsetX ? -14 : 14) : 0,
+        pushY: dy >= deckUndersideY ? -10 : 9,
         damage: obs.lethal ? 999 : Math.max(10, Math.round(15 * dmgScale)),
       };
     }
 
-    // Swooping through the actual arched opening earns +25 Flys + adrenaline boost!
-    if (insideArchOpening && dy >= -22) {
+    // Wide open flight channel beneath a single flat deck.
+    if (absX <= deckHalfW - 1.6 && dy >= -32 && dy < deckUndersideY - 1.1) {
       return {
         outcome: 'clean_pass',
         pushX: 0,
@@ -1145,8 +1115,7 @@ export function evaluateObstacleInteraction(
       };
     }
 
-    // Close skim right above the bridge deck
-    if (absX <= deckHalfW && dy > deckTopY && dy <= deckTopY + 4.8) {
+    if (absX <= deckHalfW && dy > deckTopY + 0.65 && dy <= deckTopY + 5.45) {
       return {
         outcome: 'near_miss',
         pushX: 0,
