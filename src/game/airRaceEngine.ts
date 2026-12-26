@@ -72,7 +72,14 @@ export interface UpcomingRouteHint {
     | 'reef_slalom'
     | 'lantern_switchback'
     | 'fortress_shield'
-    | 'root_weave';
+    | 'root_weave'
+    | 'citadel_fan'
+    | 'habitat_spokes'
+    | 'nova_wreckage'
+    | 'bazaar_terraces'
+    | 'horizon_shards'
+    | 'chronos_gears'
+    | 'phantom_beacons';
   dir: 'up' | 'down' | 'left' | 'right';
   label: string;
   tone: 'cyan' | 'red' | 'gold';
@@ -3083,6 +3090,27 @@ export class AirRaceEngine {
         } else if (res.rewardKind === 'root_weave') {
           this.audio.playThermalUpdraft();
           this.showBanner(t.rootWeaveClear, 'cyan', 1.25);
+        } else if (res.rewardKind === 'citadel_fan') {
+          this.audio.playLaserClear();
+          this.showBanner(t.citadelFanClear, 'cyan', 1.25);
+        } else if (res.rewardKind === 'habitat_spokes') {
+          this.audio.playRingPass();
+          this.showBanner(t.habitatSpokesClear, 'gold', 1.25);
+        } else if (res.rewardKind === 'nova_wreckage') {
+          this.audio.playThermalUpdraft();
+          this.showBanner(t.novaWreckageClear, 'cyan', 1.2);
+        } else if (res.rewardKind === 'bazaar_terraces') {
+          this.audio.playRingPass();
+          this.showBanner(t.bazaarTerracesClear, 'gold', 1.25);
+        } else if (res.rewardKind === 'horizon_shards') {
+          this.audio.playLaserClear();
+          this.showBanner(t.horizonShardsClear, 'cyan', 1.3);
+        } else if (res.rewardKind === 'chronos_gears') {
+          this.audio.playLaserClear();
+          this.showBanner(t.chronosGearsClear, 'gold', 1.25);
+        } else if (res.rewardKind === 'phantom_beacons') {
+          this.audio.playThermalUpdraft();
+          this.showBanner(t.phantomBeaconsClear, 'cyan', 1.25);
         } else {
           this.audio.playRingPass();
           this.showBanner(t.cleanPass, 'cyan', 1.15);
@@ -3114,6 +3142,27 @@ export class AirRaceEngine {
         } else if (res.rewardKind === 'root_weave') {
           this.audio.playThermalUpdraft();
           this.showBanner(t.rootWeaveNear, 'cyan', 1.0);
+        } else if (res.rewardKind === 'citadel_fan') {
+          this.audio.playLaserClear();
+          this.showBanner(t.citadelFanNear, 'cyan', 1.0);
+        } else if (res.rewardKind === 'habitat_spokes') {
+          this.audio.playRingPass();
+          this.showBanner(t.habitatSpokesNear, 'gold', 1.0);
+        } else if (res.rewardKind === 'nova_wreckage') {
+          this.audio.playThermalUpdraft();
+          this.showBanner(t.novaWreckageNear, 'cyan', 1.0);
+        } else if (res.rewardKind === 'bazaar_terraces') {
+          this.audio.playRingPass();
+          this.showBanner(t.bazaarTerracesNear, 'gold', 1.0);
+        } else if (res.rewardKind === 'horizon_shards') {
+          this.audio.playLaserClear();
+          this.showBanner(t.horizonShardsNear, 'cyan', 1.0);
+        } else if (res.rewardKind === 'chronos_gears') {
+          this.audio.playLaserClear();
+          this.showBanner(t.chronosGearsNear, 'gold', 1.0);
+        } else if (res.rewardKind === 'phantom_beacons') {
+          this.audio.playThermalUpdraft();
+          this.showBanner(t.phantomBeaconsNear, 'cyan', 1.0);
         } else {
           this.showBanner(t.nearMiss, 'cyan', 0.95);
         }
@@ -3991,6 +4040,27 @@ export class AirRaceEngine {
           label: str.hintRootWeave,
           tone: 'cyan',
         };
+      }
+      if (o.spec.kind === 'citadel_fan_blades') {
+        return { kind: 'citadel_fan', dir: o.spec.offsetX >= 0 ? 'right' : 'left', label: str.hintCitadelFan, tone: 'cyan' };
+      }
+      if (o.spec.kind === 'habitat_spoke_weave') {
+        return { kind: 'habitat_spokes', dir: o.spec.offsetX >= 0 ? 'right' : 'left', label: str.hintHabitatSpokes, tone: 'gold' };
+      }
+      if (o.spec.kind === 'nova_wreckage_drift') {
+        return { kind: 'nova_wreckage', dir: o.spec.offsetX >= 0 ? 'right' : 'left', label: str.hintNovaWreckage, tone: 'cyan' };
+      }
+      if (o.spec.kind === 'bazaar_terrace_shear') {
+        return { kind: 'bazaar_terraces', dir: o.spec.offsetX >= 0 ? 'right' : 'left', label: str.hintBazaarTerraces, tone: 'gold' };
+      }
+      if (o.spec.kind === 'event_horizon_shards') {
+        return { kind: 'horizon_shards', dir: o.spec.offsetX >= 0 ? 'right' : 'left', label: str.hintHorizonShards, tone: 'cyan' };
+      }
+      if (o.spec.kind === 'chronos_gear_planes') {
+        return { kind: 'chronos_gears', dir: o.spec.offsetX >= 0 ? 'right' : 'left', label: str.hintChronosGears, tone: 'gold' };
+      }
+      if (o.spec.kind === 'phantom_beacon_lattice') {
+        return { kind: 'phantom_beacons', dir: o.spec.offsetX >= 0 ? 'right' : 'left', label: str.hintPhantomBeacons, tone: 'cyan' };
       }
       if (o.spec.kind === 'wall_boost_bank') {
         return {

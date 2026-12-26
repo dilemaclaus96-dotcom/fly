@@ -1481,6 +1481,159 @@ function buildBiomeObstacle(
       obj: sweepIndicator.group, mat: sweepIndicator.mat, axis: 'z', dir: 1,
       basePos: -7, phase: spec.id * 0.82, baseOpacity: 0.8,
     });
+  } else if (spec.kind === 'citadel_fan_blades') {
+    const titanium = new THREE.MeshStandardMaterial({ color: 0x526b83, metalness: 0.9, roughness: 0.28, emissive: 0x11283a, emissiveIntensity: 0.26 });
+    const cyanEdge = new THREE.MeshBasicMaterial({ color: 0x74dcff });
+    for (const side of [-1, 1] as const) {
+      const pivot = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 3.1, 5.2, 12), titanium);
+      pivot.position.set(side * (spec.gapRadius + 5.1), 0, 0);
+      pivot.rotation.x = Math.PI / 2;
+      group.add(pivot);
+      for (let bladeIndex = 0; bladeIndex < 3; bladeIndex++) {
+        const angle = (bladeIndex - 1) * 0.42 + side * 0.12;
+        const blade = new THREE.Group();
+        blade.position.copy(pivot.position);
+        blade.rotation.z = angle;
+        const plate = new THREE.Mesh(new THREE.BoxGeometry(2.3, 17 + bladeIndex * 1.8, 4.8), titanium);
+        plate.position.set(side * 1.3, 8.8, 0);
+        blade.add(plate);
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.25, 16.5 + bladeIndex * 1.8, 5.0), cyanEdge);
+        edge.position.set(side * 2.45, 8.8, 0.1);
+        blade.add(edge);
+        group.add(blade);
+      }
+    }
+  } else if (spec.kind === 'habitat_spoke_weave') {
+    const shell = new THREE.MeshStandardMaterial({ color: 0x697889, metalness: 0.86, roughness: 0.32 });
+    const amber = new THREE.MeshBasicMaterial({ color: 0xffcb83 });
+    for (const side of [-1, 1] as const) {
+      const hub = new THREE.Group();
+      hub.position.set(side * (spec.gapRadius + 5.4), spec.offsetY, 0);
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.8, 5.5, 12), shell);
+      core.rotation.x = Math.PI / 2;
+      hub.add(core);
+      for (let spokeIndex = 0; spokeIndex < 4; spokeIndex++) {
+        const angle = spokeIndex * Math.PI / 2 + side * 0.18;
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(1.7, 17, 3.2), shell);
+        spoke.position.set(Math.cos(angle) * 6.2, Math.sin(angle) * 6.2, 0);
+        spoke.rotation.z = angle;
+        hub.add(spoke);
+        const light = new THREE.Mesh(new THREE.BoxGeometry(0.22, 14, 3.35), amber);
+        light.position.copy(spoke.position).add(new THREE.Vector3(Math.cos(angle) * 0.95, Math.sin(angle) * 0.95, 0.1));
+        light.rotation.z = angle;
+        hub.add(light);
+      }
+      group.add(hub);
+    }
+  } else if (spec.kind === 'nova_wreckage_drift') {
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0x536274, metalness: 0.82, roughness: 0.42 });
+    const flareMat = new THREE.MeshBasicMaterial({ color: 0xff8b61, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false });
+    for (const side of [-1, 1] as const) {
+      const wreck = new THREE.Group();
+      wreck.position.set(side * (spec.gapRadius + 5.8), spec.offsetY + side * 1.5, 0);
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(7.6, 4.2, 9.5), hullMat);
+      hull.rotation.set(0.24 * side, 0.32 * side, -0.22 * side);
+      wreck.add(hull);
+      for (let shard = 0; shard < 4; shard++) {
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(3.2 + shard * 0.6, 0.5, 5.5), hullMat);
+        panel.position.set(side * (shard - 1.5) * 2.4, 2.8 + shard * 0.7, (shard - 1.5) * 2.1);
+        panel.rotation.set(0.3 + shard * 0.12, shard * 0.2, side * (0.25 + shard * 0.08));
+        wreck.add(panel);
+      }
+      const ember = new THREE.Mesh(new THREE.IcosahedronGeometry(1.6, 1), flareMat);
+      ember.position.set(-side * 2.6, 4.4, 4.1);
+      wreck.add(ember);
+      group.add(wreck);
+    }
+  } else if (spec.kind === 'bazaar_terrace_shear') {
+    const sandstone = new THREE.MeshStandardMaterial({ color: 0x8a3c2b, metalness: 0.42, roughness: 0.72 });
+    const moltenGold = new THREE.MeshBasicMaterial({ color: 0xffba61 });
+    for (const side of [-1, 1] as const) {
+      const bazaar = new THREE.Group();
+      bazaar.position.set(side * (spec.gapRadius + 5.8), side * 1.8, side * 2.2);
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(12, 2.2, 16), sandstone);
+      bazaar.add(plinth);
+      for (let tier = 0; tier < 3; tier++) {
+        const step = new THREE.Mesh(new THREE.BoxGeometry(10.2 - tier * 1.7, 1.0, 12.5 - tier * 1.8), sandstone);
+        step.position.y = 1.8 + tier * 2.4;
+        step.rotation.z = side * (0.03 + tier * 0.025);
+        bazaar.add(step);
+      }
+      const minaret = new THREE.Mesh(new THREE.ConeGeometry(1.35, 7.8, 6), moltenGold);
+      minaret.position.set(side * 3.8, 8.4, 0);
+      bazaar.add(minaret);
+      for (let lanternIndex = 0; lanternIndex < 3; lanternIndex++) {
+        const lantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.9, 1), moltenGold);
+        lantern.position.set(side * (lanternIndex - 1) * 3.2, 5.5 + lanternIndex * 1.1, 6.3);
+        bazaar.add(lantern);
+      }
+      group.add(bazaar);
+    }
+  } else if (spec.kind === 'event_horizon_shards') {
+    const singularityMat = new THREE.MeshStandardMaterial({ color: 0x171f36, metalness: 0.94, roughness: 0.18, emissive: 0x080d24, emissiveIntensity: 0.4 });
+    const lensGlow = new THREE.MeshBasicMaterial({ color: 0x66dfff, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false });
+    for (const side of [-1, 1] as const) {
+      const shard = new THREE.Mesh(new THREE.ConeGeometry(3.4, 25 + (variant % 3) * 3, 7), singularityMat);
+      shard.position.set(side * (spec.gapRadius + 5.4), 8, 0);
+      shard.rotation.z = side * (0.18 + (variant % 2) * 0.07);
+      group.add(shard);
+      const facet = new THREE.Mesh(new THREE.OctahedronGeometry(3.6, 1), singularityMat);
+      facet.position.set(side * (spec.gapRadius + 5.0), 22, 2.5);
+      group.add(facet);
+      const lensLine = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+          new THREE.Vector3(side * (spec.gapRadius + 7), -3, -6),
+          new THREE.Vector3(side * (spec.gapRadius + 4), 5, 0),
+          new THREE.Vector3(side * (spec.gapRadius + 7), 15, 7),
+        ]), 16, 0.28, 8, false),
+        lensGlow
+      );
+      group.add(lensLine);
+    }
+  } else if (spec.kind === 'chronos_gear_planes') {
+    const gearMetal = new THREE.MeshStandardMaterial({ color: 0x687a86, metalness: 0.92, roughness: 0.26 });
+    const gearGlow = new THREE.MeshBasicMaterial({ color: 0xf5bc63 });
+    for (const side of [-1, 1] as const) {
+      const gear = new THREE.Group();
+      gear.position.set(side * (spec.gapRadius + 5.2), spec.offsetY, 0);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(2.7, 3.2, 4.4, 10), gearMetal);
+      hub.rotation.x = Math.PI / 2;
+      gear.add(hub);
+      for (let tooth = 0; tooth < 8; tooth++) {
+        const angle = tooth * Math.PI / 4;
+        const plate = new THREE.Mesh(new THREE.BoxGeometry(2.2, 5.8, 4.8), gearMetal);
+        plate.position.set(Math.cos(angle) * 6.6, Math.sin(angle) * 6.6, 0);
+        plate.rotation.z = angle;
+        gear.add(plate);
+      }
+      for (let hand = 0; hand < 2; hand++) {
+        const pointer = new THREE.Mesh(new THREE.BoxGeometry(0.6, 10 + hand * 3, 1.0), gearGlow);
+        pointer.position.set(0, hand === 0 ? 4.5 : -3.4, 2.7);
+        pointer.rotation.z = hand * 1.3;
+        gear.add(pointer);
+      }
+      group.add(gear);
+    }
+  } else if (spec.kind === 'phantom_beacon_lattice') {
+    const ghostMetal = new THREE.MeshStandardMaterial({ color: 0x465b82, metalness: 0.72, roughness: 0.28, emissive: 0x182b5c, emissiveIntensity: 0.26 });
+    const ghostGlow = new THREE.MeshBasicMaterial({ color: 0xb8a5ff, transparent: true, opacity: 0.88, blending: THREE.AdditiveBlending, depthWrite: false });
+    for (const side of [-1, 1] as const) {
+      const beacon = new THREE.Group();
+      beacon.position.set(side * (spec.gapRadius + 5.0), 0, 0);
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(2.0, 22, 7), ghostMetal);
+      spire.position.y = 9;
+      beacon.add(spire);
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(2.3, 1), ghostGlow);
+      core.position.y = 21;
+      beacon.add(core);
+      for (let fin = 0; fin < 3; fin++) {
+        const vane = new THREE.Mesh(new THREE.BoxGeometry(0.5, 16, 2.8), ghostGlow);
+        vane.position.set((fin - 1) * 2.2, 8, (fin - 1) * 2.0);
+        vane.rotation.z = (fin - 1) * 0.24;
+        beacon.add(vane);
+      }
+      group.add(beacon);
+    }
   } else if (spec.kind === 'mycelial_root_weave') {
     // Mycelial Depths: heavy living trunks and branching tendrils bite into the
     // corridor from both sides. The center remains an open, readable S-curve.

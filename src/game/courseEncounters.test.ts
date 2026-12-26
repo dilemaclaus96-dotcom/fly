@@ -26,6 +26,13 @@ test('Obsidian Canyon, Crimson Pagoda and Iron Fortress use bespoke route geomet
     { id: 'crimson_pagoda', kind: 'pagoda_lantern_switchback', reward: 'lantern_switchback' },
     { id: 'iron_fortress', kind: 'fortress_shield_sweep', reward: 'fortress_shield' },
     { id: 'cyber_grid', kind: 'mycelial_root_weave', reward: 'root_weave' },
+    { id: 'pine_avalanche', kind: 'citadel_fan_blades', reward: 'citadel_fan' },
+    { id: 'mirage_dunes', kind: 'habitat_spoke_weave', reward: 'habitat_spokes' },
+    { id: 'maelstrom_dive', kind: 'nova_wreckage_drift', reward: 'nova_wreckage' },
+    { id: 'magma_ridge', kind: 'bazaar_terrace_shear', reward: 'bazaar_terraces' },
+    { id: 'solar_ring', kind: 'event_horizon_shards', reward: 'horizon_shards' },
+    { id: 'bunker_gauntlet', kind: 'chronos_gear_planes', reward: 'chronos_gears' },
+    { id: 'thunder_peaks', kind: 'phantom_beacon_lattice', reward: 'phantom_beacons' },
   ] as const;
   for (const target of targets) {
     const map = MAPS.find((entry) => entry.id === target.id);
