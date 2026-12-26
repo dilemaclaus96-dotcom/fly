@@ -1166,8 +1166,8 @@ export class AirRaceEngine {
     this.rimLight.intensity = 1.65;
     this.rimLight.position.set(-210, 135, -280);
     this.world = buildRaceWorld(map, this.worldTextures, this.worldGroup, this.cloudGroup, this.lang);
-    const skyMaterial = this.world.skyMesh.material;
-    const skyTexture = Array.isArray(skyMaterial) ? null : skyMaterial.map;
+    const skyMaterial = this.world.skyMesh.material as THREE.MeshBasicMaterial;
+    const skyTexture = skyMaterial.map;
     if (skyTexture) {
       // Clone the exact current map sky for reflections; the visible sky sphere keeps its UV-mapped original.
       const environmentTexture = skyTexture.clone();
