@@ -38,6 +38,7 @@ import {
   getNumberLocale,
   getUiStrings,
 } from '../game/airI18n';
+import { playInterfaceSound } from '../game/airAudio';
 import { FlysCoin } from './FlysCoin';
 
 export type MenuStep = 'planes' | 'maps' | 'tuning';
@@ -241,7 +242,17 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
   };
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between">
+    <div
+      className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between"
+      onClickCapture={(event) => {
+        if (!soundEnabled) return;
+        const target = event.target as Element | null;
+        const button = target?.closest('button,[role="button"]');
+        if (!button) return;
+        const cue = button.getAttribute('data-ui-sound');
+        playInterfaceSound(cue === 'navigate' || cue === 'select' || cue === 'confirm' ? cue : 'click');
+      }}
+    >
       {/* MINIMAL FLOATING TOP CHROME — Step Breadcrumb + Hangar Settings */}
       <div className="pointer-events-none relative z-30 flex items-start justify-between px-4 pt-3.5 sm:px-6 sm:pt-4">
         <nav
@@ -463,6 +474,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                         role="tab"
                         aria-selected={isActiveCh}
                         data-chapter-tab={ch}
+                        data-ui-sound="navigate"
                         onClick={() => setActiveChapter(ch)}
                         className={`hud-chamfer-sm font-racing flex cursor-pointer items-center gap-2 border px-4 py-1.5 text-xs font-bold uppercase tracking-[0.08em] transition duration-150 ${
                           isActiveCh
@@ -515,6 +527,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                     key={map.id}
                     type="button"
                     data-map-card={map.id}
+                    data-ui-sound="select"
                     data-map-owned={unlocked ? 'true' : 'false'}
                     data-map-done={missionDone ? 'true' : 'false'}
                     onClick={() => onSelectMap(map.id)}
@@ -846,6 +859,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                         <button
                           type="button"
                           data-plane-card={plane.id}
+                          data-ui-sound="select"
                           data-plane-tier={plane.index}
                           data-plane-owned={owned ? 'true' : 'false'}
                           data-plane-active={active ? 'true' : 'false'}
