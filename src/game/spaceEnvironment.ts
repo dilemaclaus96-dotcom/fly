@@ -852,6 +852,510 @@ function addSignatureStructure(map: MapDef, spline: THREE.CatmullRomCurve3, worl
   worldGroup.add(group);
 }
 
+
+export const SPACE_HERO_LANDMARK_NAMES = [
+  'Basalt Crown Arch',
+  'Ash Moon Plasma Caldera',
+  'Astra Orbital Cranes',
+  'Cryo Crystal Cathedral',
+  'Eden Bioluminescent Grove',
+  'Sirocco Dust Fin Array',
+  'Neon Vertical Skybridges',
+  'Pelagic Hydrothermal Vents',
+  'Asterion Deep-Core Drills',
+  'Helios Solar Halo',
+  'Obsidian Rift Monoliths',
+  'Tempest Lightning Pylons',
+  'Void Fortress Shield Bastions',
+  'Prism Refraction Spires',
+  'Gravity Lens Rings',
+  'Asteria Habitat Spokes',
+  'Mycelium Spore Towers',
+  'Nova Wrecked Solar Sail',
+  'Magma Bazaar Domes',
+  'Event Horizon Lens Array',
+  'Quantum Coral Cathedral',
+  'Chronos Gear Mechanism',
+  'Ghost Nebula Derelict Fleet',
+  'Leviathan Fossil Ribs',
+  'Solar Furnace Collectors',
+  'Fracture Dimension Slabs',
+  'Ancient Ark Superstructure',
+  'Magnetar Field Coils',
+  'Silent Singularity Halo',
+  'Galactic Crown Spires',
+] as const;
+
+export function getSpaceHeroLandmarkName(mapIndex: number): string {
+  const safeIndex = Math.max(1, Math.min(SPACE_HERO_LANDMARK_NAMES.length, Math.floor(mapIndex || 1)));
+  return SPACE_HERO_LANDMARK_NAMES[safeIndex - 1];
+}
+
+function addMapHeroLandmark(
+  map: MapDef,
+  spline: THREE.CatmullRomCurve3,
+  worldGroup: THREE.Group,
+  textures: SpaceEnvironmentTextures
+): void {
+  const profile = getSpaceWorldProfile(map.index);
+  const t = 0.76;
+  const point = spline.getPointAt(t);
+  const tangent = spline.getTangentAt(t).normalize();
+  const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
+  const group = new THREE.Group();
+  const side = map.index % 2 === 0 ? 1 : -1;
+  group.name = `space-hero-${map.index}-${getSpaceHeroLandmarkName(map.index).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  group.position.copy(point).addScaledVector(right, side * (610 + (map.index % 3) * 55));
+  group.position.y += 215 + (map.index % 4) * 62;
+  group.rotation.y = Math.atan2(tangent.x, tangent.z);
+
+  const hull = new THREE.MeshStandardMaterial({
+    color: profile.primary,
+    map: textures.orbitalGateHull ?? textures.obsFuturistic,
+    bumpMap: textures.bumpTex,
+    bumpScale: 0.16,
+    metalness: 0.88,
+    roughness: 0.24,
+  });
+  const shadow = new THREE.MeshStandardMaterial({
+    color: profile.secondary,
+    map: textures.obsHydroSteel ?? textures.orbitalGateHull,
+    bumpMap: textures.bumpTex,
+    bumpScale: 0.13,
+    metalness: 0.84,
+    roughness: 0.3,
+  });
+  const gold = new THREE.MeshStandardMaterial({
+    color: profile.primary,
+    map: textures.satelliteSolarGold ?? textures.obsSolarBronze,
+    bumpMap: textures.bumpTex,
+    bumpScale: 0.06,
+    metalness: 0.92,
+    roughness: 0.18,
+  });
+  const glow = new THREE.MeshBasicMaterial({
+    color: profile.accent,
+    toneMapped: false,
+  });
+  const softGlow = new THREE.MeshBasicMaterial({
+    color: profile.atmosphere,
+    transparent: true,
+    opacity: 0.28,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+
+  const addBox = (
+    width: number,
+    height: number,
+    depth: number,
+    x: number,
+    y: number,
+    z: number,
+    material: THREE.Material = hull,
+    rotationZ = 0
+  ) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+    mesh.position.set(x, y, z);
+    mesh.rotation.z = rotationZ;
+    group.add(mesh);
+    return mesh;
+  };
+  const addCylinder = (
+    radiusTop: number,
+    radiusBottom: number,
+    height: number,
+    x: number,
+    y: number,
+    z: number,
+    material: THREE.Material = hull,
+    radialSegments = 12
+  ) => {
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radiusTop, radiusBottom, height, radialSegments), material);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
+  const addRing = (
+    radius: number,
+    tube: number,
+    x: number,
+    y: number,
+    z: number,
+    material: THREE.Material = glow,
+    rotationX = 0
+  ) => {
+    const mesh = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 12, 88), material);
+    mesh.position.set(x, y, z);
+    mesh.rotation.x = rotationX;
+    group.add(mesh);
+    return mesh;
+  };
+  const addCrystal = (x: number, y: number, z: number, size: number, material: THREE.Material = glow, lean = 0) => {
+    const mesh = new THREE.Mesh(new THREE.OctahedronGeometry(size, 1), material);
+    mesh.position.set(x, y, z);
+    mesh.scale.y = 2.8;
+    mesh.rotation.z = lean;
+    mesh.rotation.x = lean * 0.4;
+    group.add(mesh);
+    return mesh;
+  };
+  const addBeam = (
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    radius: number,
+    material: THREE.Material = shadow
+  ) => {
+    const delta = to.clone().sub(from);
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, delta.length(), 8), material);
+    mesh.position.copy(from).add(to).multiplyScalar(0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize());
+    group.add(mesh);
+    return mesh;
+  };
+
+  switch (map.index) {
+    case 1: {
+      addRing(112, 11, 0, 55, 0, hull, 0.16);
+      addRing(84, 2.4, 0, 55, 0, glow, 0.16);
+      for (const x of [-92, -42, 42, 92]) {
+        const mesa = new THREE.Mesh(new THREE.DodecahedronGeometry(28 + Math.abs(x) * 0.08, 1), shadow);
+        mesa.position.set(x, -6, Math.sin(x) * 18);
+        mesa.scale.y = 1.8;
+        group.add(mesa);
+      }
+      break;
+    }
+    case 2: {
+      addRing(92, 7, 0, -18, 0, gold, 0.14);
+      for (let i = 0; i < 7; i++) {
+        const angle = i / 7 * Math.PI * 2;
+        const x = Math.cos(angle) * 72;
+        const z = Math.sin(angle) * 55;
+        addCylinder(8, 15, 54 + (i % 3) * 22, x, 12, z, shadow);
+        addCone(10, 30 + (i % 3) * 8, x, 58 + (i % 3) * 10, z, glow);
+      }
+      break;
+    }
+    case 3: {
+      for (const x of [-150, -48, 55, 158]) {
+        addBox(11, 210, 14, x, 52, 0, shadow);
+        addBox(88, 10, 13, x + (x < 0 ? 40 : -40), 160, 0, gold);
+        addBox(8, 90, 8, x, -95, 0, glow);
+        addBeam(new THREE.Vector3(x, 155, 0), new THREE.Vector3(x + (x < 0 ? 48 : -48), 65, 0), 2.8, hull);
+      }
+      addBox(360, 12, 18, 0, 205, 0, glow);
+      break;
+    }
+    case 4: {
+      for (let i = 0; i < 9; i++) {
+        const x = (i - 4) * 28;
+        addCrystal(x, 14 + (i % 4) * 14, Math.sin(i * 1.4) * 18, 15 + (i % 3) * 8, i % 2 === 0 ? glow : hull, (i - 4) * 0.11);
+      }
+      addRing(132, 2.2, 0, 24, 0, softGlow, 0.8);
+      break;
+    }
+    case 5: {
+      for (let i = 0; i < 7; i++) {
+        const x = (i - 3) * 38;
+        const stem = addCylinder(3.2, 5.2, 90 + (i % 3) * 18, x, 35, Math.sin(i * 1.6) * 26, shadow);
+        stem.rotation.z = (i - 3) * 0.07;
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(24 + (i % 2) * 8, 18, 14), softGlow);
+        cap.scale.set(1.7, 0.62, 1.1);
+        cap.position.set(x, 92 + (i % 3) * 18, Math.sin(i * 1.6) * 26);
+        group.add(cap);
+        addRing(27 + (i % 2) * 8, 1.2, x, 94 + (i % 3) * 18, Math.sin(i * 1.6) * 26, glow, Math.PI / 2);
+      }
+      break;
+    }
+    case 6: {
+      for (let i = 0; i < 6; i++) {
+        const x = (i - 2.5) * 42;
+        const fin = addCrystal(x, 6, (i % 2) * 38, 22 + (i % 3) * 8, i % 2 === 0 ? gold : shadow, (i - 2.5) * 0.09);
+        fin.scale.set(1.9, 1.1 + (i % 2) * 0.4, 0.45);
+      }
+      addRing(155, 2.1, 0, 25, 0, softGlow, 0.34);
+      break;
+    }
+    case 7: {
+      for (let i = 0; i < 8; i++) {
+        const x = (i - 3.5) * 48;
+        const h = 100 + (i % 4) * 48;
+        addBox(30, h, 30, x, h * 0.5, 0, i % 2 === 0 ? hull : shadow);
+        for (let floor = 0; floor < 5; floor++) {
+          addBox(30.8, 2.4, 30.8, x, 18 + floor * 18, 15.8, glow);
+        }
+      }
+      for (let bridge = 0; bridge < 4; bridge++) {
+        addBox(310, 6, 12, 0, 64 + bridge * 28, -36 + bridge * 24, gold, bridge % 2 === 0 ? 0.03 : -0.03);
+      }
+      break;
+    }
+    case 8: {
+      addRing(118, 5.5, 0, 12, 0, hull, 0.2);
+      for (let i = 0; i < 8; i++) {
+        const angle = i / 8 * Math.PI * 2;
+        const x = Math.cos(angle) * 84;
+        const z = Math.sin(angle) * 64;
+        addCylinder(3.8, 7.8, 82 + (i % 3) * 16, x, 30, z, shadow);
+        addRing(7.5, 1.4, x, 72 + (i % 3) * 8, z, glow);
+      }
+      break;
+    }
+    case 9: {
+      addBox(250, 32, 90, 0, 0, 0, hull);
+      for (const x of [-102, 102]) {
+        addCylinder(12, 17, 74, x, -10, 0, shadow);
+        addRing(21, 2.4, x, 34, 0, glow);
+        addBox(18, 8, 210, x, 42, 0, gold, x < 0 ? -0.2 : 0.2);
+        addCone(12, 40, x, -60, 0, shadow);
+      }
+      break;
+    }
+    case 10: {
+      addRing(190, 9, 0, 10, 0, gold, 0.36);
+      addRing(165, 1.9, 0, 10, 0, glow, 0.36);
+      for (let i = 0; i < 16; i++) {
+        const angle = i / 16 * Math.PI * 2;
+        const x = Math.cos(angle) * 170;
+        const z = Math.sin(angle) * 170;
+        addBox(62, 5, 38, x, 8, z, i % 2 === 0 ? gold : hull, angle);
+      }
+      break;
+    }
+    case 11: {
+      for (const side of [-1, 1]) {
+        const slab = addBox(34, 240, 26, side * 72, 0, 0, hull, side * -0.18);
+        slab.scale.z = 0.55;
+        addRing(48, 2.6, side * 72, 72, 2, glow, 0.14);
+      }
+      addBox(250, 2.4, 4, 0, 26, 0, softGlow);
+      addRing(108, 1.4, 0, 34, 0, glow, 0.62);
+      break;
+    }
+    case 12: {
+      addRing(150, 6.5, 0, 14, 0, hull, 0.28);
+      for (let i = 0; i < 9; i++) {
+        const x = (i - 4) * 34;
+        addCylinder(3.5, 6.8, 142 + (i % 3) * 30, x, 48, 0, shadow);
+        addRing(8.5, 1.4, x, 118 + (i % 3) * 14, 0, glow, Math.PI / 2);
+      }
+      break;
+    }
+    case 13: {
+      addBox(250, 38, 160, 0, -12, 0, hull);
+      for (const x of [-110, -55, 0, 55, 110]) {
+        addBox(26, 155 + Math.abs(x) * 0.18, 26, x, 72, 0, shadow);
+        addCone(20, 45, x, 180 + Math.abs(x) * 0.09, 0, gold);
+      }
+      const shield = new THREE.Mesh(new THREE.SphereGeometry(170, 36, 24, 0, Math.PI * 2, 0, Math.PI * 0.56), softGlow);
+      shield.position.y = -10;
+      group.add(shield);
+      break;
+    }
+    case 14: {
+      for (let i = 0; i < 11; i++) {
+        const x = (i - 5) * 34;
+        addCrystal(x, 24 + (i % 4) * 14, Math.sin(i * 1.4) * 24, 16 + (i % 3) * 12, i % 2 === 0 ? glow : hull, (i - 5) * 0.14);
+      }
+      addRing(178, 1.5, 0, 36, 0, softGlow, 0.75);
+      break;
+    }
+    case 15: {
+      addRing(190, 8.5, 0, 0, 0, hull, 0.28);
+      addRing(142, 4.2, 0, 0, 0, gold, -0.38);
+      addRing(98, 1.8, 0, 0, 0, glow, 0.9);
+      addCylinder(22, 38, 90, 0, 0, 0, shadow);
+      break;
+    }
+    case 16: {
+      addRing(158, 10, 0, 10, 0, hull, 0.52);
+      addRing(130, 2, 0, 10, 0, glow, 0.52);
+      for (let i = 0; i < 18; i++) {
+        const angle = i / 18 * Math.PI * 2;
+        const x = Math.cos(angle) * 150;
+        const y = Math.sin(angle) * 150;
+        addBeam(new THREE.Vector3(0, 0, 0), new THREE.Vector3(x, y, 0), 3.2, shadow);
+        addBox(36, 10, 58, x * 1.15, y * 1.15, 0, gold, angle);
+      }
+      break;
+    }
+    case 17: {
+      for (let i = 0; i < 7; i++) {
+        const x = (i - 3) * 40;
+        addCylinder(4, 7, 75 + (i % 3) * 20, x, 34, 0, shadow);
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(24 + (i % 2) * 8, 16, 12), softGlow);
+        cap.scale.set(1.4, 0.5, 1.1);
+        cap.position.set(x, 84 + (i % 3) * 20, 0);
+        group.add(cap);
+      }
+      for (let spore = 0; spore < 24; spore++) {
+        const x = Math.sin(spore * 9.1) * 170;
+        const y = 30 + (spore % 5) * 30;
+        const mote = new THREE.Mesh(new THREE.SphereGeometry(2.4 + (spore % 3), 8, 6), glow);
+        mote.position.set(x, y, Math.cos(spore * 4.7) * 80);
+        group.add(mote);
+      }
+      break;
+    }
+    case 18: {
+      addBox(320, 38, 78, 0, 0, 0, hull, 0.05);
+      addBox(210, 14, 30, 0, 25, -12, shadow);
+      for (const side of [-1, 1]) {
+        const wing = addBox(180, 5, 72, side * 140, -8, 12, gold, side * 0.14);
+        wing.userData.spinRate = side * 0.004;
+        addBox(18, 60, 14, side * 205, -38, 12, hull);
+        addBeam(new THREE.Vector3(side * 210, 26, -16), new THREE.Vector3(side * 290, -78, 36), 2.2, shadow);
+      }
+      addRing(90, 1.8, 0, 0, 0, glow, 0.62);
+      break;
+    }
+    case 19: {
+      for (let i = 0; i < 8; i++) {
+        const x = (i - 3.5) * 48;
+        addCylinder(18, 22, 18, x, 0, 0, hull, 8);
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(17, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), gold);
+        dome.position.set(x, 9, 0);
+        group.add(dome);
+        addBox(58, 2.4, 34, x, -12, 0, shadow);
+      }
+      break;
+    }
+    case 20: {
+      const core = new THREE.Mesh(new THREE.SphereGeometry(36, 32, 24), new THREE.MeshBasicMaterial({ color: 0x010106 }));
+      group.add(core);
+      addRing(62, 9, 0, 0, 0, gold, 0.5);
+      addRing(105, 3.2, 0, 0, 0, glow, 0.5);
+      addRing(154, 1.8, 0, 0, 0, softGlow, 0.7);
+      break;
+    }
+    case 21: {
+      addRing(130, 3.2, 0, -14, 0, hull, 0.24);
+      for (let i = 0; i < 13; i++) {
+        const angle = i / 13 * Math.PI * 2;
+        const x = Math.cos(angle) * (48 + (i % 3) * 12);
+        const z = Math.sin(angle) * (42 + (i % 3) * 8);
+        addCrystal(x, 18 + (i % 4) * 18, z, 11 + (i % 3) * 8, i % 2 === 0 ? glow : gold, Math.sin(angle) * 0.16);
+      }
+      break;
+    }
+    case 22: {
+      addRing(165, 10, 0, 0, 0, gold, 0.15);
+      addRing(115, 7, 0, 0, 0, shadow, -0.18);
+      for (let i = 0; i < 16; i++) {
+        const angle = i / 16 * Math.PI * 2;
+        const tooth = addBox(22, 26, 12, Math.cos(angle) * 165, Math.sin(angle) * 165, 0, hull, angle);
+      }
+      addCylinder(30, 34, 52, 0, 0, 0, shadow);
+      addRing(52, 3.5, 0, 0, 0, glow, 0.4);
+      break;
+    }
+    case 23: {
+      for (let ship = 0; ship < 3; ship++) {
+        const x = (ship - 1) * 130;
+        addBox(150, 22, 40, x, 22 + ship * 20, 0, hull, (ship - 1) * 0.08);
+        addBox(90, 4, 90, x - 24, 8, 0, gold, (ship - 1) * -0.14);
+        for (const side of [-1, 1]) {
+          addBeam(new THREE.Vector3(x + side * 62, 24, 0), new THREE.Vector3(x + side * 110, -40, 0), 2.4, shadow);
+        }
+      }
+      addRing(210, 1.8, 0, 18, 0, softGlow, 0.3);
+      break;
+    }
+    case 24: {
+      for (let rib = 0; rib < 9; rib++) {
+        const x = (rib - 4) * 34;
+        const height = 150 + (rib % 3) * 25;
+        const leftBone = addBeam(new THREE.Vector3(x, -50, 0), new THREE.Vector3(x - 25, height, 0), 5.2, hull);
+        const rightBone = addBeam(new THREE.Vector3(x, -50, 0), new THREE.Vector3(x + 25, height, 0), 5.2, shadow);
+      }
+      addBeam(new THREE.Vector3(-180, -40, 0), new THREE.Vector3(180, -40, 0), 7.5, gold);
+      break;
+    }
+    case 25: {
+      addRing(180, 8, 0, 0, 0, gold, 0.48);
+      for (const side of [-1, 1]) {
+        const boom = addBox(290, 12, 10, side * 190, 0, 0, shadow, side * 0.12);
+        const panel = addBox(220, 4, 160, side * 330, 0, 0, gold, side * 0.12);
+        for (let line = -3; line <= 3; line++) {
+          addBox(2.2, 6, 160, side * 330 + line * 28, 4, 0, glow);
+        }
+      }
+      break;
+    }
+    case 26: {
+      for (let i = 0; i < 8; i++) {
+        const x = (i - 3.5) * 48;
+        const slab = addBox(64 + (i % 2) * 35, 8, 82, x, (i % 3) * 34, Math.sin(i * 1.1) * 42, i % 2 === 0 ? hull : gold, (i - 3.5) * 0.08);
+        slab.userData.spinRate = i % 2 === 0 ? 0.0025 : -0.002;
+      }
+      addRing(210, 2.2, 0, 42, 0, softGlow, 0.7);
+      break;
+    }
+    case 27: {
+      addBox(430, 42, 110, 0, 0, 0, hull);
+      addBox(290, 24, 70, 0, 35, -20, gold);
+      for (const side of [-1, 1]) {
+        const fin = addBeam(new THREE.Vector3(side * 160, 0, 24), new THREE.Vector3(side * 330, 18, 85), 11, shadow);
+        fin.rotation.z = side * -0.16;
+        addBox(80, 8, 26, side * 270, 20, 85, glow, side * -0.1);
+        addCylinder(12, 18, 32, side * 150, -22, -56, shadow);
+      }
+      addRing(210, 2.6, 0, 28, 0, glow, 0.2);
+      break;
+    }
+    case 28: {
+      for (let coil = 0; coil < 7; coil++) {
+        const x = (coil - 3) * 48;
+        addCylinder(5, 12, 115 + (coil % 3) * 18, x, 20, 0, shadow);
+        addRing(21 + (coil % 2) * 7, 2.8, x, 56, 0, glow, Math.PI / 2);
+        addBeam(new THREE.Vector3(x, 80, 0), new THREE.Vector3(x + 18, 155, 0), 2.5, gold);
+      }
+      break;
+    }
+    case 29: {
+      const darkCore = new THREE.Mesh(
+        new THREE.SphereGeometry(58, 32, 24),
+        new THREE.MeshBasicMaterial({ color: 0x010106 })
+      );
+      group.add(darkCore);
+      addRing(96, 7.5, 0, 0, 0, shadow, 0.5);
+      addRing(142, 2.8, 0, 0, 0, glow, 0.5);
+      for (let i = 0; i < 6; i++) {
+        const angle = i / 6 * Math.PI * 2;
+        const x = Math.cos(angle) * 165;
+        const z = Math.sin(angle) * 130;
+        addCylinder(6, 12, 155 + (i % 2) * 34, x, 40, z, hull);
+      }
+      break;
+    }
+    case 30: {
+      addRing(230, 10, 0, 0, 0, glow, 0.18);
+      addRing(190, 3, 0, 0, 0, gold, 0.18);
+      for (let i = 0; i < 7; i++) {
+        const angle = i / 7 * Math.PI * 2;
+        const x = Math.cos(angle) * 225;
+        const z = Math.sin(angle) * 190;
+        const spire = addCone(24, 250 + (i % 2) * 70, x, 96, z, hull);
+        spire.rotation.z = -Math.cos(angle) * 0.22;
+        spire.rotation.x = Math.sin(angle) * 0.22;
+        const beacon = new THREE.Mesh(new THREE.SphereGeometry(9, 12, 10), glow);
+        beacon.position.set(x, 230 + (i % 2) * 70, z);
+        group.add(beacon);
+      }
+      break;
+    }
+  }
+
+  const beaconLight = new THREE.PointLight(profile.accent, 2.8, 920, 1.7);
+  beaconLight.position.set(0, 70, 120);
+  group.add(beaconLight);
+  group.userData.spinRate = [10, 15, 16, 20, 22, 30].includes(map.index) ? 0.0065 : 0.0015;
+  worldGroup.add(group);
+}
+
 function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup: THREE.Group, textures: SpaceEnvironmentTextures): void {
   const profile = getSpaceWorldProfile(map.index);
   if (!profile.debris) return;
@@ -1039,6 +1543,7 @@ export function buildSpaceEnvironment(
 
   addCelestialBody(map, spline, worldGroup, textures);
   addSignatureStructure(map, spline, worldGroup, textures);
+  addMapHeroLandmark(map, spline, worldGroup, textures);
   addAsteroidBelt(map, spline, worldGroup, textures);
 
   const smallMoon = new THREE.Mesh(
