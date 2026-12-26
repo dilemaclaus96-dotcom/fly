@@ -504,23 +504,36 @@ function createPlanetRingTexture(profile: SpaceWorldProfile, mapIndex: number, w
   return registerSpaceTexture(worldGroup, texture) as THREE.CanvasTexture;
 }
 
-function createPlanetGeometry(radius: number, kind: CelestialBodyKind, seed: number): THREE.BufferGeometry {
-  // Denser tessellation keeps the displaced silhouette smooth at the large orbital scale.
+function createPlanetGeometry(radius: number, kind: CelestialBodyKind, mapIndex: number): THREE.BufferGeometry {
+  // Use the same seeded equirectangular height field as the albedo/bump maps.
+  // This keeps the physical silhouette aligned with the terrain painted on the sphere.
   const geometry = new THREE.SphereGeometry(radius, 192, 128);
   if (kind === 'blackhole' || kind === 'star') return geometry;
   const positions = geometry.attributes.position;
-  const noise = makeNoiseLayers(seed);
-  const detailNoise = makeNoiseLayers(seed * 7 + 13);
+  const layers = makeNoiseLayers(mapIndex * 317 + 41);
+  const detailLayers = makeNoiseLayers(mapIndex * 911 + 83);
   const v = new THREE.Vector3();
   for (let i = 0; i < positions.count; i++) {
     v.set(positions.getX(i) / radius, positions.getY(i) / radius, positions.getZ(i) / radius).normalize();
     const u = (Math.atan2(v.z, v.x) / (Math.PI * 2) + 1) % 1;
     const latitude = Math.asin(THREE.MathUtils.clamp(v.y, -1, 1)) / Math.PI + 0.5;
-    const broad = fractalNoise(noise, u, latitude);
-    const fine = fractalNoise(detailNoise, u * 5.2, latitude * 4.6);
-    const relief = kind === 'crystal' ? 0.048 : kind === 'ice' ? 0.026 : 0.032;
-    const displacement = (broad - 0.5) * relief + (fine - 0.5) * relief * 0.12;
-    positions.setXYZ(i, v.x * radius * (1 + displacement), v.y * radius * (1 + displacement), v.z * radius * (1 + displacement));
+    const broad = fractalNoise(layers, u, latitude);
+    const detail = fractalNoise(detailLayers, u * 2.4, latitude * 2.1);
+    const micro = fractalNoise(detailLayers, u * 7.3 + 0.17, latitude * 6.1 + 0.31);
+    const latitudeFade = 0.35 + Math.cos((latitude - 0.5) * Math.PI) * 0.65;
+    const heightValue = THREE.MathUtils.clamp(
+      broad * 0.68 + detail * 0.23 + (micro - 0.5) * 0.18 * latitudeFade,
+      0,
+      1
+    );
+    const relief = kind === 'crystal' ? 0.048 : kind === 'ice' ? 0.026 : kind === 'gas' ? 0.018 : 0.032;
+    const displacement = (heightValue - 0.5) * relief;
+    positions.setXYZ(
+      i,
+      v.x * radius * (1 + displacement),
+      v.y * radius * (1 + displacement),
+      v.z * radius * (1 + displacement)
+    );
   }
   positions.needsUpdate = true;
   geometry.computeVertexNormals();
@@ -607,7 +620,7 @@ function addCelestialBody(
       roughness: profile.body === 'gas' ? 0.68 : profile.body === 'crystal' ? 0.22 : 0.88,
       metalness: profile.body === 'crystal' ? 0.22 : 0.035,
     });
-    const body = new THREE.Mesh(createPlanetGeometry(radius, profile.body, map.index * 13), material);
+    const body = new THREE.Mesh(createPlanetGeometry(radius, profile.body, map.index), material);
     body.name = `planet-surface-${map.index}`;
     group.add(body);
 
