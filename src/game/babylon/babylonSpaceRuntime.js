@@ -921,14 +921,22 @@ function buildThemeLandmarks(scene, mapDef, samples) {
         crystal.material = shard % 2 ? glow : stone;
         crystal.parent = root;
       }
-      const aurora = MeshBuilder.CreateTorus('cryo-' + i + '-aurora-arch', {
-        diameter: 24, thickness: 0.22, tessellation: 48,
-      }, scene);
-      aurora.position.copyFrom(base);
-      aurora.position.y += 17;
-      aurora.rotation.x = 0.2;
-      aurora.material = glow;
-      aurora.parent = root;
+      // Vertical aurora curtains replace the old arch-shaped torus silhouette.
+      for (let curtain = 0; curtain < 3; curtain++) {
+        const x = base.x + side * (curtain - 1) * 7;
+        const aurora = MeshBuilder.CreateTube('cryo-' + i + '-aurora-curtain-' + curtain, {
+          path: [
+            new Vector3(x, base.y + 5, base.z - 10),
+            new Vector3(x + side * 2.5, base.y + 13, base.z - 3),
+            new Vector3(x - side * 1.8, base.y + 23, base.z + 4),
+            new Vector3(x + side * 1.2, base.y + 31, base.z + 12),
+          ],
+          radius: 0.18 + curtain * 0.035,
+          tessellation: 8,
+        }, scene);
+        aurora.material = glow;
+        aurora.parent = root;
+      }
     } else if (mapDef.theme === 'forest') {
       for (let pod = 0; pod < 5; pod++) {
         const orb = MeshBuilder.CreateSphere('forest-' + i + '-spore-' + pod, {
