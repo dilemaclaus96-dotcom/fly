@@ -1854,3 +1854,47 @@ export class AirAudioEngine {
     }
   }
 }
+
+
+type InterfaceSoundKind = 'click' | 'navigate' | 'select' | 'confirm';
+
+let interfaceAudioContext: AudioContext | null = null;
+
+/** Short, restrained synthesised UI cues; no external audio files or network requests. */
+export function playInterfaceSound(kind: InterfaceSoundKind = 'click'): void {
+  if (typeof window === 'undefined' || !('AudioContext' in window)) return;
+  try {
+    interfaceAudioContext ??= new AudioContext();
+    const ctx = interfaceAudioContext;
+    if (ctx.state === 'suspended') void ctx.resume();
+    const now = ctx.currentTime;
+    const patterns: Record<InterfaceSoundKind, number[]> = {
+      click: [620],
+      navigate: [460, 620],
+      select: [540, 760],
+      confirm: [520, 660, 880],
+    };
+    const notes = patterns[kind];
+    notes.forEach((frequency, index) => {
+      const start = now + index * (kind === 'confirm' ? 0.055 : 0.035);
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(frequency * 0.92, start);
+      osc.frequency.exponentialRampToValueAtTime(frequency, start + 0.035);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(2400, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(kind === 'click' ? 0.035 : 0.045, start + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + (kind === 'confirm' ? 0.18 : 0.105));
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + (kind === 'confirm' ? 0.19 : 0.115));
+    });
+  } catch {
+    // Audio is optional; a blocked or unavailable context must never break menu input.
+  }
+}
