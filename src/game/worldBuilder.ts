@@ -1085,7 +1085,6 @@ function buildBiomeObstacle(
   const hazardYellowMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
   const cyanLaserMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
   const emeraldLaserMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
-  const lavaMat = mats.magmaMat;
   const goldAccentMat = new THREE.MeshStandardMaterial({
     color: 0xfacc15,
     emissive: 0xd97706,
@@ -1160,8 +1159,6 @@ function buildBiomeObstacle(
     parent.add(jet);
   };
 
-  const isNavalSeaTheme = theme === 'storm';
-
   if (spec.kind === 'blocked_climb_ridge') {
     // Gravity-shear barrier: low flight is blocked; a clear upper escape lane stays visible.
     const crestY = spec.gapRadius;
@@ -1228,7 +1225,7 @@ function buildBiomeObstacle(
       });
     }
   } else if (spec.kind === 'tunnel_shortcut_missile') {
-    // 2. Realistic Sculpted Cave Tunnel (true entrance & exit!) + Jagged Flank Ridge (ZERO cubes!)
+    // 2. Orbital pressure tunnel with an armored side bulkhead and a rocket shortcut.
     const boreR = Math.max(7.6, spec.gapRadius);
     const tunnelX = spec.offsetX;
     const tunnelY = spec.offsetY;
@@ -1263,8 +1260,7 @@ function buildBiomeObstacle(
     bulkheadBeacon.position.set(blockerCenterX, -tunnelY + 18, 12.2);
     group.add(bulkheadBeacon);
 
-    // Real carved continuous mountain cave massif with entrance, interior glow, stalactites & bright exit!
-    // The old carved mountain cave is replaced with a modular orbital pressure tunnel.
+    // Modular pressure tunnel with illuminated entry, four bulkheads, ribs and a clear exit.
     const caveMassif = buildOrbitalTunnel(
       boreR,
       36,
@@ -1474,7 +1470,7 @@ function buildBiomeObstacle(
     doorBaseHalfGap = openHalfW;
 
     const frameMat = mats.darkMat;
-    const doorFaceMat = theme === 'volcano' ? mats.volcanoCalderaMat : techSurfaceMat;
+    const doorFaceMat = techSurfaceMat;
     const housingFrame = buildNeonSquareFrame(openHalfW + 17.5, 2.6, 6.2, frameMat);
     group.add(housingFrame);
 
@@ -1569,20 +1565,19 @@ function buildBiomeObstacle(
       });
     }
   } else if (spec.kind === 'aa_flak_curtain') {
-    // 7. Armored AA Flak Mine / Patrol Drone Cluster (faceted octo-mine + spinning warning spikes)
+    // 7. Orbital proximity mine / patrol drone cluster with rotating warning blades.
     const r = Math.max(3.8, spec.pillarRadius);
-    const isUnderwater = isNavalSeaTheme && basePos.y < 50;
     const drone = new THREE.Group();
 
     const core = new THREE.Mesh(
       new THREE.OctahedronGeometry(r * 0.78, 0),
-      isUnderwater ? mats.hydroSteelMat : mats.darkMat
+      techSurfaceMat
     );
     drone.add(core);
 
     const collar = new THREE.Mesh(
       new THREE.TorusGeometry(r * 0.95, r * 0.14, 6, 6),
-      theme === 'city_night' ? mats.futuristicMat : alertOrangeMat
+      secondarySurfaceMat
     );
     drone.add(collar);
 
@@ -1604,20 +1599,8 @@ function buildBiomeObstacle(
   } else if (spec.kind === 'wall_boost_bank') {
     // 8. Banked Neon Wall-Run Boost Ramp! Ride along the curved flank wall for a massive speed slingshot!
     const wallSide = spec.offsetX >= 0 ? 1 : -1;
-    const neonHex =
-      theme === 'glacier' || theme === 'storm'
-        ? 0x22d3ee
-        : theme === 'city_night' || theme === 'stratosphere'
-        ? 0xa855f7
-        : theme === 'volcano'
-        ? 0xff5a1f
-        : 0xfacc15;
-    const wallMat =
-      theme === 'canyon' || theme === 'desert' || theme === 'forest'
-        ? mats.primaryMat
-        : theme === 'glacier'
-        ? mats.obsMat
-        : mats.darkMat;
+    const neonHex = spaceProfile.accent;
+    const wallMat = techSurfaceMat;
     const boostMat = new THREE.MeshBasicMaterial({
       color: neonHex,
       transparent: true,
@@ -1674,16 +1657,7 @@ function buildBiomeObstacle(
   } else if (spec.kind === 'jetstream_slingshot') {
     // 9. Antarctica-Inspired Hollow Neon Square Energy Portals (zero circular rings, massive speed burst!)
     const halfS = Math.max(10, spec.gapRadius * 0.88);
-    const streamHex =
-      theme === 'desert' || theme === 'canyon'
-        ? 0xfbbf24
-        : theme === 'glacier' || theme === 'storm'
-        ? 0x22d3ee
-        : theme === 'volcano'
-        ? 0xf97316
-        : theme === 'stratosphere' || theme === 'city_night'
-        ? 0xa855f7
-        : 0x34d399;
+    const streamHex = spaceProfile.accent;
 
     const neonFrameMat = new THREE.MeshBasicMaterial({
       color: streamHex,
