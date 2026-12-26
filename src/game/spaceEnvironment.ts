@@ -302,6 +302,7 @@ function createNebulaTexture(map: MapDef, layer: number, worldGroup: THREE.Group
 interface PlanetSurfaceTextures {
   surface: THREE.CanvasTexture;
   bump: THREE.CanvasTexture;
+  normal: THREE.CanvasTexture;
   clouds: THREE.CanvasTexture;
   roughness: THREE.CanvasTexture;
 }
@@ -319,13 +320,15 @@ function createPlanetSurfaceTextures(
   const bumpCanvas = document.createElement('canvas');
   const cloudCanvas = document.createElement('canvas');
   const roughnessCanvas = document.createElement('canvas');
-  surfaceCanvas.width = bumpCanvas.width = cloudCanvas.width = roughnessCanvas.width = width;
-  surfaceCanvas.height = bumpCanvas.height = cloudCanvas.height = height;
+  const normalCanvas = document.createElement('canvas');
+  surfaceCanvas.width = bumpCanvas.width = cloudCanvas.width = roughnessCanvas.width = normalCanvas.width = width;
+  surfaceCanvas.height = bumpCanvas.height = cloudCanvas.height = roughnessCanvas.height = normalCanvas.height = height;
   const surfaceCtx = surfaceCanvas.getContext('2d');
   const bumpCtx = bumpCanvas.getContext('2d');
   const cloudCtx = cloudCanvas.getContext('2d');
   const roughnessCtx = roughnessCanvas.getContext('2d');
-  if (!surfaceCtx || !bumpCtx || !cloudCtx || !roughnessCtx) throw new Error('Canvas 2D context is unavailable for planetary surfaces.');
+  const normalCtx = normalCanvas.getContext('2d');
+  if (!surfaceCtx || !bumpCtx || !cloudCtx || !roughnessCtx || !normalCtx) throw new Error('Canvas 2D context is unavailable for planetary surfaces.');
 
   const layers = makeNoiseLayers(mapIndex * 317 + 41);
   const detailLayers = makeNoiseLayers(mapIndex * 911 + 83);
@@ -342,6 +345,7 @@ function createPlanetSurfaceTextures(
   const bumpImage = bumpCtx.createImageData(width, height);
   const cloudImage = cloudCtx.createImageData(width, height);
   const roughnessImage = roughnessCtx.createImageData(width, height);
+  const normalImage = normalCtx.createImageData(width, height);
 
   for (let y = 0; y < height; y++) {
     const v = y / height;
@@ -422,6 +426,34 @@ function createPlanetSurfaceTextures(
   cloudCtx.putImageData(cloudImage, 0, 0);
   roughnessCtx.putImageData(roughnessImage, 0, 0);
 
+  // Convert the shared height field into tangent-space normals. Longitude wraps;
+  // latitude clamps at the poles to avoid an artificial seam or pole discontinuity.
+  for (let y = 0; y < height; y++) {
+    const upY = Math.max(0, y - 1);
+    const downY = Math.min(height - 1, y + 1);
+    for (let x = 0; x < width; x++) {
+      const leftX = (x - 1 + width) % width;
+      const rightX = (x + 1) % width;
+      const left = bumpImage.data[(y * width + leftX) * 4] / 255;
+      const right = bumpImage.data[(y * width + rightX) * 4] / 255;
+      const up = bumpImage.data[(upY * width + x) * 4] / 255;
+      const down = bumpImage.data[(downY * width + x) * 4] / 255;
+      let nx = (left - right) * 2.8;
+      let ny = (down - up) * 2.8;
+      let nz = 1;
+      const invLength = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz);
+      nx *= invLength;
+      ny *= invLength;
+      nz *= invLength;
+      const i = (y * width + x) * 4;
+      normalImage.data[i] = Math.round((nx * 0.5 + 0.5) * 255);
+      normalImage.data[i + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      normalImage.data[i + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      normalImage.data[i + 3] = 255;
+    }
+  }
+  normalCtx.putImageData(normalImage, 0, 0);
+
   const surface = new THREE.CanvasTexture(surfaceCanvas);
   surface.colorSpace = THREE.SRGBColorSpace;
   surface.wrapS = THREE.RepeatWrapping;
@@ -430,6 +462,7 @@ function createPlanetSurfaceTextures(
   const bump = new THREE.CanvasTexture(bumpCanvas);
   bump.wrapS = THREE.RepeatWrapping;
   bump.wrapT = THREE.ClampToEdgeWrapping;
+  const normal = new THREE.CanvasTexture(normalCanvas);
   const clouds = new THREE.CanvasTexture(cloudCanvas);
   clouds.colorSpace = THREE.SRGBColorSpace;
   clouds.wrapS = THREE.RepeatWrapping;
@@ -441,6 +474,7 @@ function createPlanetSurfaceTextures(
   return {
     surface: registerSpaceTexture(worldGroup, surface) as THREE.CanvasTexture,
     bump: registerSpaceTexture(worldGroup, bump) as THREE.CanvasTexture,
+    normal: registerSpaceTexture(worldGroup, normal) as THREE.CanvasTexture,
     clouds: registerSpaceTexture(worldGroup, clouds) as THREE.CanvasTexture,
     roughness: registerSpaceTexture(worldGroup, roughness) as THREE.CanvasTexture,
   };
@@ -617,8 +651,10 @@ function addCelestialBody(
     const material = new THREE.MeshStandardMaterial({
       map: surfaces.surface,
       bumpMap: surfaces.bump,
+      normalMap: surfaces.normal,
+      normalScale: new THREE.Vector2(1.15, 1.15),
       roughnessMap: surfaces.roughness,
-      bumpScale: profile.body === 'ice' ? 26 : profile.body === 'crystal' ? 18 : 12,
+      bumpScale: profile.body === 'ice' ? 2.8 : profile.body === 'crystal' ? 2.4 : 1.8,
       color: profile.body === 'star' ? 0xffffff : 0xffffff,
       emissive: profile.body === 'star' ? profile.accent : profile.body === 'crystal' ? profile.accent : 0x000000,
       emissiveIntensity: profile.body === 'star' ? 1.9 : profile.body === 'crystal' ? 0.08 : 0,
