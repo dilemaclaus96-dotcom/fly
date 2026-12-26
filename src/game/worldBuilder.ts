@@ -1307,40 +1307,64 @@ function buildBiomeObstacle(
       });
     }
   } else if (spec.kind === 'roller_crest_hills') {
-    // 3. Smooth Sculpted Roller-Coaster Wave Crest ("Горки") — ZERO boxy slabs!
+    // Gravitic shear wave: stacked plasma bands and floating field emitters replace a physical hill.
     const spanW = spec.gapRadius * 2;
-    const hillMat = techSurfaceMat;
+    const fieldHeight = 28;
+    const field = new THREE.Mesh(
+      new THREE.PlaneGeometry(spanW + 24, fieldHeight),
+      new THREE.MeshBasicMaterial({
+        color: spaceProfile.accent,
+        transparent: true,
+        opacity: 0.13,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    field.position.z = 0;
+    group.add(field);
 
-    const waveShape = new THREE.Shape();
-    waveShape.moveTo(-26, -40);
-    waveShape.quadraticCurveTo(-13, -6, 0, -0.2);
-    waveShape.quadraticCurveTo(13, -6, 26, -40);
-    waveShape.closePath();
-
-    const waveGeo = new THREE.ExtrudeGeometry(waveShape, {
-      depth: spanW,
-      bevelEnabled: true,
-      bevelThickness: 1.5,
-      bevelSize: 1.2,
-      bevelSegments: 2,
-      curveSegments: 14,
-    });
-    waveGeo.translate(0, 0, -spanW * 0.5);
-    waveGeo.rotateY(-Math.PI / 2);
-    normalizeExtrudeUvs(waveGeo, 105);
-    group.add(new THREE.Mesh(waveGeo, hillMat));
-
-    const crestLine = new THREE.Mesh(
-      new THREE.BoxGeometry(spanW * 0.94, 1.0, 2.2),
+    const gravityCore = new THREE.Mesh(
+      new THREE.TorusGeometry(Math.max(8, spanW * 0.28), 1.8, 12, 72),
       spaceGlowMat
     );
-    crestLine.position.set(0, -0.05, 0);
-    group.add(crestLine);
+    gravityCore.position.set(0, 0, 0.8);
+    gravityCore.userData.spinRate = 0.035;
+    group.add(gravityCore);
+
+    for (let band = 0; band < 5; band++) {
+      const rail = new THREE.Mesh(
+        new THREE.BoxGeometry(spanW + 20, 0.72, 1.4),
+        band % 2 === 0 ? spaceGlowMat : secondarySurfaceMat
+      );
+      rail.position.set(0, -fieldHeight * 0.5 + 4 + band * 5, 0.6);
+      group.add(rail);
+    }
+
+    for (const side of [-1, 1]) {
+      const pylon = new THREE.Group();
+      pylon.position.set(side * (spanW * 0.5 + 8), 0, 0);
+      const shell = new THREE.Mesh(
+        new THREE.CylinderGeometry(3.2, 4.8, 38, 12),
+        techSurfaceMat
+      );
+      pylon.add(shell);
+      const coil = new THREE.Mesh(
+        new THREE.TorusGeometry(4.4, 0.8, 8, 32),
+        spaceGlowMat
+      );
+      coil.position.y = 11;
+      pylon.add(coil);
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(2.4, 12, 10), spaceGlowMat);
+      beacon.position.y = 20;
+      pylon.add(beacon);
+      group.add(pylon);
+    }
 
     for (let ai = 0; ai < 2; ai++) {
-      const arrow = createTranslucentArrowMesh(0x34d399, 'up', 1.75, 0.78);
+      const arrow = createTranslucentArrowMesh(spaceProfile.accent, 'up', 1.85, 0.8);
       const baseY = 3.2 + ai * 3.6;
-      arrow.group.position.set(0, baseY, -7);
+      arrow.group.position.set(0, baseY, 2.2);
       group.add(arrow.group);
       animatedArrows.push({
         obj: arrow.group,
@@ -1353,55 +1377,85 @@ function buildBiomeObstacle(
       });
     }
   } else if (spec.kind === 'razor_canyon_slot') {
-    // 4. Dramatic Diagonal Knife-Edge Cliff Crack ("НА КРЫЛО" — tilt plane to slice cleanly!)
+    // Precision flight slit between twin orbital pylons and ion blades; the center lane stays open.
     const halfW = spec.gapRadius;
     const tilt = spec.tiltAngle ?? 0.52;
     const slotGroup = new THREE.Group();
     slotGroup.rotation.z = tilt;
-
-    const wallMat =
-      theme === 'canyon' || theme === 'desert' || theme === 'forest'
-        ? mats.primaryMat
-        : theme === 'city_sunset'
-        ? mats.pagodaWrapMat
-        : theme === 'glacier'
-        ? mats.obsMat
-        : theme === 'volcano'
-        ? mats.volcanoCalderaMat
-        : techSurfaceMat;
-    const beamMat = theme === 'city_sunset' ? hazardYellowMat : cyanLaserMat;
     const wallTop = spec.pillarTopY;
 
-    for (const s of [-1, 1]) {
-      // Tapered jagged spire silhouette (not boxy twin pillars!)
-      const fang = new THREE.Shape();
-      fang.moveTo(0, -56);
-      fang.lineTo(s * 24, -56);
-      fang.lineTo(s * 20, -6);
-      fang.lineTo(s * 12, wallTop - 2);
-      fang.lineTo(s * 2.5, wallTop + 6);
-      fang.lineTo(-s * 0.3, wallTop - 4);
-      fang.lineTo(0, -8);
-      fang.closePath();
+    for (const side of [-1, 1]) {
+      const pylon = new THREE.Group();
+      pylon.position.set(side * halfW, 0, 0);
 
-      const fangGeo = new THREE.ExtrudeGeometry(fang, {
-        depth: 13,
-        bevelEnabled: true,
-        bevelThickness: 1.5,
-        bevelSize: 1.0,
-        bevelSegments: 2,
-      });
-      fangGeo.translate(s * halfW, 0, -6.5);
-      normalizeExtrudeUvs(fangGeo, 100);
-      slotGroup.add(new THREE.Mesh(fangGeo, wallMat));
+      const lowerHousing = new THREE.Mesh(
+        new THREE.BoxGeometry(15, 44, 18),
+        techSurfaceMat
+      );
+      lowerHousing.position.y = -31;
+      pylon.add(lowerHousing);
 
-      // Glowing razor edge neon blade guiding wing alignment angle
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.85, wallTop + 46, 14.5), beamMat);
-      blade.position.set(s * (halfW + 0.2), (wallTop - 46) * 0.5 + 8, 0);
+      const upperHousing = new THREE.Mesh(
+        new THREE.BoxGeometry(10, Math.max(12, wallTop + 18), 14),
+        secondarySurfaceMat
+      );
+      upperHousing.position.y = (wallTop - 18) * 0.5;
+      pylon.add(upperHousing);
+
+      for (let panel = 0; panel < 4; panel++) {
+        const seam = new THREE.Mesh(
+          new THREE.BoxGeometry(0.9, 36, 18.4),
+          spaceGlowMat
+        );
+        seam.position.set(side * (5.8 - panel * 3.1), -30, 0.2);
+        pylon.add(seam);
+      }
+
+      const emitterRing = new THREE.Mesh(
+        new THREE.TorusGeometry(7.5, 1.1, 10, 36),
+        spaceGlowMat
+      );
+      emitterRing.position.y = wallTop + 7;
+      emitterRing.rotation.x = Math.PI / 2;
+      pylon.add(emitterRing);
+
+      const antenna = new THREE.Mesh(
+        new THREE.ConeGeometry(2.2, 11, 8),
+        secondarySurfaceMat
+      );
+      antenna.position.y = wallTop + 16;
+      pylon.add(antenna);
+      slotGroup.add(pylon);
+
+      const blade = new THREE.Mesh(
+        new THREE.BoxGeometry(0.8, wallTop + 46, 3.6),
+        new THREE.MeshBasicMaterial({
+          color: spaceProfile.accent,
+          transparent: true,
+          opacity: 0.88,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      blade.position.set(side * (halfW - 1.1), (wallTop - 46) * 0.5 + 8, 3.2);
       slotGroup.add(blade);
     }
 
-    const arrow = createTranslucentArrowMesh(0x38bdf8, 'forward', 1.85, 0.8);
+    const aperture = new THREE.Mesh(
+      new THREE.PlaneGeometry(Math.max(8, halfW * 1.75), Math.max(22, wallTop + 40)),
+      new THREE.MeshBasicMaterial({
+        color: spaceProfile.accent,
+        transparent: true,
+        opacity: 0.045,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    aperture.position.z = -1.2;
+    slotGroup.add(aperture);
+
+    const arrow = createTranslucentArrowMesh(spaceProfile.accent, 'forward', 1.85, 0.8);
     arrow.group.position.set(0, 1.0, -7.5);
     slotGroup.add(arrow.group);
     animatedArrows.push({
@@ -1462,19 +1516,12 @@ function buildBiomeObstacle(
     doorRight = buildJaw(1);
     group.add(doorLeft, doorRight);
   } else if (spec.kind === 'bridge_underpass_skim') {
-    // 6. Sculpted Arched Stone/Steel Viaduct Bridge (ZERO bare vertical sticks!)
+    // 6. Orbital transit truss with a clear lower fly-through aperture.
     const deckHalfW = Math.max(15, spec.gapRadius);
     const deckH = Math.max(2.3, spec.pillarRadius) * 2;
-    const deckMat =
-      theme === 'city_sunset'
-        ? mats.pagodaWrapMat
-        : theme === 'storm'
-        ? mats.hydroSteelMat
-        : theme === 'canyon' || theme === 'desert'
-        ? mats.primaryMat
-        : mats.darkMat;
+    const deckMat = techSurfaceMat;
 
-    // Sweeping Roman/Steel arch cutout spanning cleanly across canyon!
+    // Sweeping armored transit arch spans the route; the lower pressure lane remains clear.
     const bridgeShape = new THREE.Shape();
     bridgeShape.moveTo(-deckHalfW - 18, -46);
     bridgeShape.lineTo(-deckHalfW - 14, deckH * 0.85);
@@ -1497,7 +1544,7 @@ function buildBiomeObstacle(
     normalizeExtrudeUvs(bridgeGeo, 105);
     group.add(new THREE.Mesh(bridgeGeo, deckMat));
 
-    // Amber crest trim sits on top of the deck; it never crosses the fly-through opening.
+    // High-visibility ion rail sits above the lower fly-through opening.
     const trimBar = new THREE.Mesh(
       new THREE.BoxGeometry(deckHalfW * 2 + 26, 0.9, 17.8),
       hazardYellowMat
@@ -1505,7 +1552,7 @@ function buildBiomeObstacle(
     trimBar.position.set(0, deckH * 0.85 + 0.65, 0);
     group.add(trimBar);
 
-    // Smooth translucent DOWN arrows beckoning pilot under the arch!
+    // Directional holographic markers indicate the lower route under the orbital truss.
     for (let ai = 0; ai < 2; ai++) {
       const arrow = createTranslucentArrowMesh(0xfbbf24, 'down', 2.05, 0.86);
       const baseY = -deckH * 0.5 - 3.6 - ai * 3.4;
