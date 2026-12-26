@@ -1946,7 +1946,7 @@ test('all 8 interactive set-piece obstacle mechanics compute climb crests, tunne
   const blastShut = evaluateObstacleInteraction(0.551, 0.547, 9, 0, blast, Math.PI / 4);
   assert.equal(blastShut.outcome, 'hit');
 
-  // 6. bridge_underpass_skim: diving UNDER deck earns +25 Flys; hitting girder hurts
+  // 6. bridge_underpass_skim: the lower flight lane stays open beneath a straight elevated deck.
   const bridge: ObstacleLogicSpec = {
     id: 6,
     kind: 'bridge_underpass_skim',
@@ -1963,31 +1963,23 @@ test('all 8 interactive set-piece obstacle mechanics compute climb crests, tunne
   assert.equal(underWin.rewardKind, 'underpass_skim');
   assert.equal(underWin.flysBonus, 25);
 
-  // The actual arch underside is curved: a centerline at dy=-2 clips the deck,
-  // while a wider position at the same height is blocked by the rising arch shoulder.
-  const centerArchClip = evaluateObstacleInteraction(0.651, 0.647, 0, 2, bridge);
-  assert.equal(centerArchClip.outcome, 'hit');
-  const archShoulderClip = evaluateObstacleInteraction(0.651, 0.647, 14, -4, bridge);
-  assert.equal(archShoulderClip.outcome, 'hit');
+  // There is no curved arch shoulder; all points below the flat underside are clear.
+  const centerlinePass = evaluateObstacleInteraction(0.651, 0.647, 0, 2, bridge);
+  assert.equal(centerlinePass.outcome, 'clean_pass');
 
-  // A low centerline flight remains clear beneath the curved arch.
-  const lowCenterPass = evaluateObstacleInteraction(0.651, 0.647, 0, -4, bridge);
-  assert.equal(lowCenterPass.outcome, 'clean_pass');
-
-  const deckHit = evaluateObstacleInteraction(0.651, 0.647, 0, 4.2, bridge);
+  const deckHit = evaluateObstacleInteraction(0.651, 0.647, 0, 8.5, bridge);
   assert.equal(deckHit.outcome, 'hit');
 
-  // The visible bridge mesh rises higher than its center; its upper thickness must also collide.
-  const upperDeckHit = evaluateObstacleInteraction(0.651, 0.647, 0, 7.5, bridge);
+  // The top face and deck thickness are solid, while a close skim above it is rewarded.
+  const upperDeckHit = evaluateObstacleInteraction(0.651, 0.647, 0, 12, bridge);
   assert.equal(upperDeckHit.outcome, 'hit');
 
-  // A close pass just above the actual top face is a near-miss, not a collision.
-  const aboveDeckSkim = evaluateObstacleInteraction(0.651, 0.647, 0, 9.0, bridge);
+  const aboveDeckSkim = evaluateObstacleInteraction(0.651, 0.647, 0, 13, bridge);
   assert.equal(aboveDeckSkim.outcome, 'near_miss');
   assert.equal(aboveDeckSkim.rewardKind, 'underpass_skim');
 
-  // The outer bridge pier blocks the edge of the opening down to the visible arch base.
-  const pierHit = evaluateObstacleInteraction(0.651, 0.647, 19, -10, bridge);
+  // Isolated side supports stand outside the safe flight channel.
+  const pierHit = evaluateObstacleInteraction(0.651, 0.647, 28, -10, bridge);
   assert.equal(pierHit.outcome, 'hit');
 
   // 7. aa_flak_curtain: shave grants near_miss flak_dodge; direct core hits
