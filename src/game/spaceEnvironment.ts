@@ -584,6 +584,42 @@ function createPlanetGeometry(radius: number, kind: CelestialBodyKind, mapIndex:
   return geometry;
 }
 
+const planetTextureLoader = new THREE.TextureLoader();
+const cachedPlanetPhotoMaps = new Map<string, THREE.Texture>();
+
+function getPlanetPhotoWrapUrl(profile: SpaceWorldProfile, mapIndex: number): string {
+  if (profile.body === 'star') return '/assets/planets/planet_sun.jpg';
+  if (profile.body === 'gas') {
+    return mapIndex % 2 === 0 ? '/assets/planets/planet_saturn.jpg' : '/assets/planets/planet_jupiter.jpg';
+  }
+  if (profile.body === 'ice') {
+    return mapIndex % 2 === 0 ? '/assets/planets/planet_uranus.jpg' : '/assets/planets/planet_neptune.jpg';
+  }
+  if (profile.body === 'crystal') {
+    return mapIndex % 2 === 0 ? '/assets/planets/planet_neptune.jpg' : '/assets/planets/planet_uranus.jpg';
+  }
+  const rockyPool = [
+    '/assets/planets/planet_earth.jpg',
+    '/assets/planets/planet_mars.jpg',
+    '/assets/planets/planet_venus.jpg',
+    '/assets/planets/planet_moon.jpg',
+  ];
+  return rockyPool[(Math.max(1, mapIndex) - 1) % rockyPool.length];
+}
+
+function loadCachedPlanetPhoto(url: string): THREE.Texture | null {
+  if (typeof window === 'undefined') return null;
+  const existing = cachedPlanetPhotoMaps.get(url);
+  if (existing) return existing;
+  const tex = planetTextureLoader.load(url);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 8;
+  cachedPlanetPhotoMaps.set(url, tex);
+  return tex;
+}
+
 function addCelestialBody(
   map: MapDef,
   spline: THREE.CatmullRomCurve3,
@@ -653,21 +689,29 @@ function addCelestialBody(
     group.add(outerHalo);
   } else {
     const surfaces = createPlanetSurfaceTextures(profile, map.index, worldGroup);
+    const photoMap = loadCachedPlanetPhoto(getPlanetPhotoWrapUrl(profile, map.index));
     const material = new THREE.MeshStandardMaterial({
-      map: surfaces.surface,
-      bumpMap: surfaces.bump,
-      normalMap: surfaces.normal,
+      map: photoMap ?? surfaces.surface,
+      bumpMap: photoMap ?? surfaces.bump,
+      normalMap: photoMap ? null : surfaces.normal,
       normalScale: new THREE.Vector2(1.15, 1.15),
-      roughnessMap: surfaces.roughness,
-      bumpScale: profile.body === 'ice' ? 2.8 : profile.body === 'crystal' ? 2.4 : 1.8,
+      roughnessMap: photoMap ? null : surfaces.roughness,
+      bumpScale: profile.body === 'ice' ? 2.4 : profile.body === 'crystal' ? 2.0 : 1.6,
       color: 0xffffff,
-      emissive: profile.body === 'star' ? profile.accent : profile.body === 'crystal' ? profile.accent : profile.atmosphere,
-      emissiveIntensity: profile.body === 'star' ? 2.1 : profile.body === 'crystal' ? 0.24 : 0.16,
-      roughness: profile.body === 'gas' ? 0.62 : profile.body === 'crystal' ? 0.22 : 0.78,
-      metalness: profile.body === 'crystal' ? 0.22 : 0.05,
+      emissive: profile.body === 'star' ? 0xffb347 : profile.atmosphere,
+      emissiveMap: profile.body === 'star' ? (photoMap ?? surfaces.surface) : null,
+      emissiveIntensity: profile.body === 'star' ? 1.85 : 0.14,
+      roughness: profile.body === 'gas' ? 0.56 : profile.body === 'crystal' ? 0.28 : 0.72,
+      metalness: profile.body === 'crystal' ? 0.18 : 0.04,
     });
-    const body = new THREE.Mesh(createPlanetGeometry(radius, profile.body, map.index), material);
+    const body = new THREE.Mesh(
+      photoMap
+        ? new THREE.SphereGeometry(radius, 96, 64)
+        : createPlanetGeometry(radius, profile.body, map.index),
+      material
+    );
     body.name = `planet-surface-${map.index}`;
+    body.userData.spinRate = 0.0028;
     group.add(body);
 
     if (profile.body !== 'star') {
@@ -1631,16 +1675,16 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
     return i % 4 === 0 ? lavaMat : i % 4 === 3 ? iceMat : rockMat;
   };
 
-  // 1. 42 Hero Near-Corridor Moving & Tumbling Photorealistic Asteroids (dramatic close framing like concept art!)
-  for (let i = 0; i < 42; i++) {
-    const t = 0.03 + (i / 42) * 0.94 + (random() - 0.5) * 0.015;
-    const clampedT = THREE.MathUtils.clamp(t, 0.015, 0.985);
+  // 1. 18 Hero Near-Corridor Moving & Tumbling Photorealistic Asteroids (dramatic, clean, never overcrowded!)
+  for (let i = 0; i < 18; i++) {
+    const t = 0.04 + (i / 18) * 0.92 + (random() - 0.5) * 0.018;
+    const clampedT = THREE.MathUtils.clamp(t, 0.02, 0.98);
     const point = spline.getPointAt(clampedT);
     const tangent = spline.getTangentAt(clampedT).normalize();
     const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
     const side = i % 2 === 0 ? 1 : -1;
-    // Keep a safe open flight lane while bringing monumental sculpted rocks dramatically into view
-    const lateralDist = 72 + random() * 195;
+    // Keep wide open majestic space while placing dramatic sculpted rocks flanking the flight path
+    const lateralDist = 88 + random() * 215;
     const verticalOff = (random() - 0.48) * 145;
     const basePos = point
       .clone()
@@ -1648,7 +1692,7 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
       .add(new THREE.Vector3(0, verticalOff, (random() - 0.5) * 60));
 
     const rock = new THREE.Mesh(asteroidGeos[i % asteroidGeos.length], pickMaterial(i));
-    const radius = 11 + random() * 26;
+    const radius = 14 + random() * 28;
     rock.scale.set(
       radius * (0.85 + random() * 0.35),
       radius * (0.75 + random() * 0.35),
@@ -1661,20 +1705,20 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
       baseX: basePos.x,
       baseY: basePos.y,
       baseZ: basePos.z,
-      ampX: 6 + random() * 14,
-      ampY: 5 + random() * 12,
-      ampZ: 4 + random() * 10,
-      speed: 0.22 + random() * 0.42,
+      ampX: 9 + random() * 18,
+      ampY: 7 + random() * 14,
+      ampZ: 6 + random() * 12,
+      speed: 0.28 + random() * 0.45,
       phase: random() * Math.PI * 2,
-      rotX: (random() - 0.5) * 0.55,
-      rotY: (random() - 0.5) * 0.65,
-      rotZ: (random() - 0.5) * 0.45,
+      rotX: (random() - 0.5) * 0.65,
+      rotY: (random() - 0.5) * 0.72,
+      rotZ: (random() - 0.5) * 0.52,
     };
     worldGroup.add(rock);
   }
 
-  // 2. 56 Distant Drifting Asteroid Belt Rocks (wide cosmic depth field)
-  for (let i = 0; i < 56; i++) {
+  // 2. 20 Distant Drifting Asteroid Belt Rocks (wide cosmic depth field, uncluttered)
+  for (let i = 0; i < 20; i++) {
     const t = random() * 0.96 + 0.02;
     const point = spline.getPointAt(t);
     const tangent = spline.getTangentAt(t).normalize();
@@ -1963,14 +2007,16 @@ export function buildSpaceEnvironment(
   addMapHeroLandmark(map, spline, worldGroup, textures);
   addAsteroidBelt(map, spline, worldGroup, textures);
 
+  const moonPhoto = loadCachedPlanetPhoto('/assets/planets/planet_moon.jpg');
   const smallMoon = new THREE.Mesh(
     new THREE.SphereGeometry(150 + (map.index % 3) * 38, 48, 32),
     new THREE.MeshStandardMaterial({
-      color: profile.secondary,
-      roughness: 0.92,
+      color: moonPhoto ? 0xeef4ff : profile.secondary,
+      map: moonPhoto,
+      roughness: 0.84,
       metalness: 0.06,
-      bumpMap: textures.bumpTex,
-      bumpScale: 0.42,
+      bumpMap: moonPhoto ?? textures.bumpTex,
+      bumpScale: 0.65,
     })
   );
   const moonPoint = spline.getPointAt(0.72);
