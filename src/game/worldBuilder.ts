@@ -2067,7 +2067,6 @@ export function addAlpinePassLandmarks(
 }
 
 type MapSignatureKind =
-  | 'arch'
   | 'pagoda'
   | 'obelisk'
   | 'skyline'
@@ -2091,7 +2090,7 @@ interface MapSignatureSpec {
 // One distinct distant silhouette for every later track. These are scenic landmarks,
 // not gates or collision objects, and sit outside the racing corridor.
 const MAP_SIGNATURES: Partial<Record<MapDef['id'], MapSignatureSpec>> = {
-  canyon: { kind: 'arch', t: 0.38, side: -1, elevation: 205, scale: 1.18, primary: 0x38566f, accent: 0x49e6f4 },
+  canyon: { kind: 'spire', t: 0.38, side: -1, elevation: 205, scale: 1.18, primary: 0x38566f, accent: 0x49e6f4 },
   emerald_bay: { kind: 'vent', t: 0.62, side: 1, elevation: 185, scale: 1.12, primary: 0x351e2c, accent: 0xff754f },
   alpine: { kind: 'fortress', t: 0.44, side: -1, elevation: 225, scale: 1.08, primary: 0x445c70, accent: 0x37d7e8 },
   glacier: { kind: 'crystal', t: 0.42, side: -1, elevation: 210, scale: 1.18, primary: 0x65d8ed, accent: 0x9c9bff },
@@ -2101,7 +2100,7 @@ const MAP_SIGNATURES: Partial<Record<MapDef['id'], MapSignatureSpec>> = {
   storm_sea: { kind: 'airship', t: 0.48, side: -1, elevation: 225, scale: 1.15, primary: 0x24495b, accent: 0x57eaff },
   volcano: { kind: 'skyline', t: 0.72, side: 1, elevation: 210, scale: 1.12, primary: 0x252c45, accent: 0xffb35b },
   stratosphere: { kind: 'orbital', t: 0.55, side: -1, elevation: 245, scale: 1.12, primary: 0x475569, accent: 0xffd66e },
-  red_mesa_rally: { kind: 'arch', t: 0.32, side: 1, elevation: 200, scale: 1.2, primary: 0x9a4b2b, accent: 0xf59e0b },
+  red_mesa_rally: { kind: 'obelisk', t: 0.32, side: 1, elevation: 200, scale: 1.2, primary: 0x9a4b2b, accent: 0xf59e0b },
   iron_fortress: { kind: 'airship', t: 0.66, side: -1, elevation: 205, scale: 1.05, primary: 0x475569, accent: 0xef4444 },
   pine_avalanche: { kind: 'fortress', t: 0.38, side: 1, elevation: 235, scale: 1.15, primary: 0x64748b, accent: 0xe0f2fe },
   aurora_drift: { kind: 'crystal', t: 0.7, side: -1, elevation: 235, scale: 1.25, primary: 0x38bdf8, accent: 0xa78bfa },
@@ -2116,7 +2115,7 @@ const MAP_SIGNATURES: Partial<Record<MapDef['id'], MapSignatureSpec>> = {
   thunder_peaks: { kind: 'spire', t: 0.68, side: 1, elevation: 285, scale: 1.45, primary: 0x51417d, accent: 0x9b8cff },
   frostbite_chasm: { kind: 'airship', t: 0.4, side: -1, elevation: 270, scale: 1.5, primary: 0x3b7183, accent: 0x75f1ff },
   amber_metropolis: { kind: 'skyline', t: 0.72, side: 1, elevation: 255, scale: 1.45, primary: 0x68434b, accent: 0xffd16c },
-  sirocco_sprint: { kind: 'arch', t: 0.42, side: -1, elevation: 250, scale: 1.5, primary: 0x49446d, accent: 0x7beeff },
+  sirocco_sprint: { kind: 'crystal', t: 0.42, side: -1, elevation: 250, scale: 1.5, primary: 0x49446d, accent: 0x7beeff },
   midnight_overdrive: { kind: 'fortress', t: 0.68, side: 1, elevation: 270, scale: 1.45, primary: 0x29354f, accent: 0x8feaff },
   kraken_trench: { kind: 'vent', t: 0.4, side: -1, elevation: 285, scale: 1.45, primary: 0x23475b, accent: 0x52e7ff },
   inferno_core: { kind: 'obelisk', t: 0.64, side: 1, elevation: 255, scale: 1.6, primary: 0x211c33, accent: 0xb7a3ff },
@@ -2259,14 +2258,6 @@ export function addMapSignatureLandmark(
   };
 
   switch (spec.kind) {
-    case 'arch': {
-      addMesh(new THREE.TorusGeometry(42 * s, 5.2 * s, 8, 28, Math.PI), primary, 0, 0, 0);
-      for (const x of [-42, 42]) {
-        addMesh(new THREE.CylinderGeometry(8 * s, 11 * s, 54 * s, 8), primary, x * s, -25 * s, 0);
-      }
-      addMesh(createChamferedLandmarkBox(104 * s, 3 * s, 12 * s), accent, 0, -50 * s, 0);
-      break;
-    }
     case 'pagoda': {
       addMesh(createChamferedLandmarkBox(34 * s, 54 * s, 34 * s), primary, 0, 26 * s, 0);
       for (let tier = 0; tier < 3; tier++) {
