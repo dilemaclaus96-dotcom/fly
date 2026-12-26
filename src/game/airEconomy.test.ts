@@ -1711,7 +1711,7 @@ test('createPlaneMatchedMissile constructs distinct bespoke geometries per fight
   assert.equal(buranBodyColor, 0xe2e8f0);
 });
 
-test('all 30 maps deploy max 3 non-circular set-piece mechanics from the 10-item pool with danger zones, storm clearance, and chapter scaling', () => {
+test('all 30 maps deploy max 3 non-circular set-piece mechanics from 10 core types and 2 pickup variants', () => {
   const legacyKinds = new Set([
     'arch',
     'pillar',
@@ -1725,7 +1725,7 @@ test('all 30 maps deploy max 3 non-circular set-piece mechanics from the 10-item
   ]);
   const chCounts: Record<1 | 2 | 3, number[]> = { 1: [], 2: [], 3: [] };
 
-  assert.equal(SET_PIECE_CATALOG_10.length, 11);
+  assert.equal(SET_PIECE_CATALOG_10.length, 12);
 
   for (const map of MAPS) {
     const mix = getMapEncounterMix(map);
