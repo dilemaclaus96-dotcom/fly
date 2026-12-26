@@ -21,6 +21,7 @@ import { buildMapIdentity, animateMapIdentity } from './babylonMapIdentity';
 import { AirAudioEngine } from '../airAudio';
 import { BABYLON_AIRFRAME_PROFILES, BABYLON_AIRCRAFT_VISUAL_PROFILE } from './babylonAirframeProfiles';
 import { BABYLON_MAP_HAZARD_LAYOUTS } from './babylonMapHazardProfiles';
+import { MAP_WORLD_PROFILES } from './babylonContentProfile';
 
 const FIXED_STEP = 1 / 60;
 const MAP_SCALE = 20;
@@ -1072,6 +1073,256 @@ function buildMapSpecificCollisionHazards(scene, mapDef, rapier, world, samples)
           rapier, world, rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, 0.9, layout.colliderHalfDepth),
           terrace.position.x, terrace.position.y, terrace.position.z
         );
+      } else if (layout.pattern === 'citadel-radial-fan') {
+        // Segmented armor fan assemblies, three broad swept blades around each hub.
+        const hubPosition = anchor.add(up.scale(layout.verticalOffset + 1));
+        const hub = MeshBuilder.CreateCylinder('citadel-fan-hub-' + i + '-' + edge, {
+          height: 5.2, diameterTop: 3.2, diameterBottom: 4.1, tessellation: 12,
+        }, scene);
+        hub.position.copyFrom(hubPosition);
+        hub.rotation.x = Math.PI / 2;
+        hub.material = bodyMaterial;
+        hub.isPickable = false;
+        for (let bladeIndex = 0; bladeIndex < 3; bladeIndex++) {
+          const angle = (bladeIndex - 1) * 0.44 + edge * 0.1;
+          const blade = MeshBuilder.CreateBox('citadel-fan-blade-' + i + '-' + edge + '-' + bladeIndex, {
+            width: 2.3, height: 17 + bladeIndex * 1.8, depth: 4.8,
+          }, scene);
+          blade.position.copyFrom(hubPosition.add(right.scale(edge * (3.2 + bladeIndex * 0.25))).add(up.scale(7.5 + bladeIndex * 0.7)));
+          blade.rotation.z = angle;
+          blade.material = bodyMaterial;
+          blade.isPickable = false;
+          const edgeLight = MeshBuilder.CreateBox('citadel-fan-edge-light-' + i + '-' + edge + '-' + bladeIndex, {
+            width: 0.22, height: 15.5 + bladeIndex * 1.8, depth: 4.95,
+          }, scene);
+          edgeLight.position.copyFrom(blade.position.add(right.scale(edge * 1.25)));
+          edgeLight.rotation.z = angle;
+          edgeLight.material = glowMaterial;
+          edgeLight.isPickable = false;
+        }
+        addStaticCollider(
+          rapier, world,
+          rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, layout.obstacleHeight * 0.45, layout.colliderHalfDepth),
+          hubPosition.x, hubPosition.y + 7, hubPosition.z
+        );
+      } else if (layout.pattern === 'prism-refraction-fins') {
+        // Iridescent five-sided prisms with individual spectral fracture veins.
+        for (let prismIndex = 0; prismIndex < 4; prismIndex++) {
+          const height = layout.obstacleHeight * (0.72 + prismIndex * 0.12);
+          const prismPosition = anchor
+            .add(right.scale(-edge * prismIndex * 1.15))
+            .add(up.scale(layout.verticalOffset + (prismIndex - 1.5) * 3.6 + height * 0.5));
+          const prism = MeshBuilder.CreateCylinder('prism-refraction-spire-' + i + '-' + edge + '-' + prismIndex, {
+            height, diameterTop: 0.55, diameterBottom: 5.2 - prismIndex * 0.38, tessellation: 5,
+          }, scene);
+          prism.position.copyFrom(prismPosition);
+          prism.rotation.z = edge * (0.12 + prismIndex * 0.05);
+          prism.material = bodyMaterial;
+          prism.isPickable = false;
+          const spectralCore = MeshBuilder.CreateTube('prism-spectrum-vein-' + i + '-' + edge + '-' + prismIndex, {
+            path: [
+              prismPosition.add(up.scale(-height * 0.31)),
+              prismPosition.add(right.scale(edge * 0.7)),
+              prismPosition.add(up.scale(height * 0.32)),
+            ],
+            radius: 0.16, tessellation: 7,
+          }, scene);
+          spectralCore.material = glowMaterial;
+          spectralCore.isPickable = false;
+        }
+        addStaticCollider(
+          rapier, world, rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, layout.obstacleHeight * 0.46, layout.colliderHalfDepth),
+          anchor.x, anchor.y + layout.verticalOffset, anchor.z
+        );
+      } else if (layout.pattern === 'habitat-spoke-weave') {
+        // Station hub and separated radial spokes; no enclosing ring or bridge over the course.
+        const hubPosition = anchor.add(up.scale(layout.verticalOffset));
+        const hub = MeshBuilder.CreateCylinder('vesper-spoke-hub-' + i + '-' + edge, {
+          height: 5.4, diameterTop: 4.0, diameterBottom: 4.8, tessellation: 16,
+        }, scene);
+        hub.position.copyFrom(hubPosition);
+        hub.rotation.x = Math.PI / 2;
+        hub.material = bodyMaterial;
+        hub.isPickable = false;
+        for (let spokeIndex = 0; spokeIndex < 4; spokeIndex++) {
+          const angle = spokeIndex * Math.PI / 2 + edge * 0.16;
+          const spokePosition = hubPosition
+            .add(right.scale(Math.cos(angle) * 6.1))
+            .add(up.scale(Math.sin(angle) * 6.1));
+          const spoke = MeshBuilder.CreateBox('vesper-radial-spoke-' + i + '-' + edge + '-' + spokeIndex, {
+            width: 2.0, height: 16.5, depth: 3.0,
+          }, scene);
+          spoke.position.copyFrom(spokePosition);
+          spoke.rotation.z = angle;
+          spoke.material = bodyMaterial;
+          spoke.isPickable = false;
+          const guide = MeshBuilder.CreateBox('vesper-radial-spoke-guide-' + i + '-' + edge + '-' + spokeIndex, {
+            width: 0.2, height: 13.5, depth: 3.2,
+          }, scene);
+          guide.position.copyFrom(spokePosition.add(right.scale(1.1)));
+          guide.rotation.z = angle;
+          guide.material = glowMaterial;
+          guide.isPickable = false;
+        }
+        addStaticCollider(
+          rapier, world, rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, 8.5, layout.colliderHalfDepth),
+          hubPosition.x, hubPosition.y, hubPosition.z
+        );
+      } else if (layout.pattern === 'nova-wreckage-shards') {
+        // Broken carrier modules and separated torn-sail plates, offset around an open lane.
+        const wreckPosition = anchor.add(up.scale(layout.verticalOffset + 1.4));
+        const hull = MeshBuilder.CreateBox('nova-wreckage-hull-fragment-' + i + '-' + edge, {
+          width: 6.8, height: 4.0, depth: 9.2,
+        }, scene);
+        hull.position.copyFrom(wreckPosition);
+        hull.rotation.set(edge * 0.22, edge * 0.31, -edge * 0.2);
+        hull.material = bodyMaterial;
+        hull.isPickable = false;
+        for (let sail = 0; sail < 3; sail++) {
+          const shard = MeshBuilder.CreatePolyhedron('nova-torn-solar-sail-' + i + '-' + edge + '-' + sail, {
+            type: 1, size: 3.5 + sail * 0.5,
+          }, scene);
+          shard.position.copyFrom(wreckPosition.add(right.scale(edge * (3.5 + sail * 1.2))).add(up.scale(4 + sail * 2)));
+          shard.rotation.set(sail * 0.2, edge * 0.32, sail * edge * 0.17);
+          shard.material = bodyMaterial;
+          shard.isPickable = false;
+        }
+        const ember = MeshBuilder.CreateSphere('nova-flare-ember-' + i + '-' + edge, { diameter: 2.4, segments: 12 }, scene);
+        ember.position.copyFrom(wreckPosition.add(up.scale(6.6)).add(right.scale(-edge * 2.8)));
+        ember.material = glowMaterial;
+        ember.isPickable = false;
+        addStaticCollider(
+          rapier, world, rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, 3.2, layout.colliderHalfDepth),
+          wreckPosition.x, wreckPosition.y, wreckPosition.z
+        );
+      } else if (layout.pattern === 'bazaar-terraces') {
+        // Three independent stepped vendor decks, with a lit minaret on the outside edge.
+        const terracePosition = anchor.add(up.scale(layout.verticalOffset));
+        for (let tier = 0; tier < 3; tier++) {
+          const terrace = MeshBuilder.CreateBox('eclipse-bazaar-step-' + i + '-' + edge + '-' + tier, {
+            width: 10.5 - tier * 1.7, height: 1.4, depth: 13 - tier * 1.5,
+          }, scene);
+          terrace.position.copyFrom(terracePosition.add(up.scale(tier * 2.6)));
+          terrace.material = bodyMaterial;
+          terrace.isPickable = false;
+          addStaticCollider(
+            rapier, world, rapier.ColliderDesc.cuboid((10.5 - tier * 1.7) * 0.5, 0.72, (13 - tier * 1.5) * 0.5),
+            terrace.position.x, terrace.position.y, terrace.position.z
+          );
+        }
+        const minaret = MeshBuilder.CreateCylinder('eclipse-bazaar-minaret-' + i + '-' + edge, {
+          height: 8.5, diameterTop: 0.65, diameterBottom: 2.2, tessellation: 6,
+        }, scene);
+        minaret.position.copyFrom(terracePosition.add(right.scale(edge * 3.8)).add(up.scale(7.2)));
+        minaret.material = glowMaterial;
+        minaret.isPickable = false;
+      } else if (layout.pattern === 'event-horizon-shards') {
+        // Dark lensing monoliths and bent light ribbons near the void boundary.
+        const shardPosition = anchor.add(up.scale(layout.verticalOffset + 8));
+        const shard = MeshBuilder.CreateCylinder('event-horizon-gravity-shard-' + i + '-' + edge, {
+          height: layout.obstacleHeight, diameterTop: 0.35, diameterBottom: 5.6, tessellation: 7,
+        }, scene);
+        shard.position.copyFrom(shardPosition);
+        shard.rotation.z = edge * 0.2;
+        shard.material = bodyMaterial;
+        shard.isPickable = false;
+        const facet = MeshBuilder.CreatePolyhedron('event-horizon-lensing-facet-' + i + '-' + edge, { type: 1, size: 3.0 }, scene);
+        facet.position.copyFrom(shardPosition.add(up.scale(layout.obstacleHeight * 0.52)));
+        facet.material = bodyMaterial;
+        facet.isPickable = false;
+        const ribbon = MeshBuilder.CreateTube('event-horizon-light-bend-' + i + '-' + edge, {
+          path: [
+            shardPosition.add(up.scale(-10)),
+            shardPosition.add(right.scale(edge * 2.2)),
+            shardPosition.add(up.scale(11)),
+          ],
+          radius: 0.24, tessellation: 8,
+        }, scene);
+        ribbon.material = glowMaterial;
+        ribbon.isPickable = false;
+        addStaticCollider(
+          rapier, world, rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, layout.obstacleHeight * 0.46, layout.colliderHalfDepth),
+          shardPosition.x, shardPosition.y, shardPosition.z
+        );
+      } else if (layout.pattern === 'chronos-gear-planes') {
+        // A toothed mechanical plane with a hub, eight independent teeth and pointer vanes.
+        const gearPosition = anchor.add(up.scale(layout.verticalOffset + 1.4));
+        const hub = MeshBuilder.CreateCylinder('chronos-drive-hub-' + i + '-' + edge, {
+          height: 4.2, diameterTop: 4.8, diameterBottom: 5.4, tessellation: 10,
+        }, scene);
+        hub.position.copyFrom(gearPosition);
+        hub.rotation.x = Math.PI / 2;
+        hub.material = bodyMaterial;
+        hub.isPickable = false;
+        for (let tooth = 0; tooth < 8; tooth++) {
+          const angle = tooth * Math.PI / 4;
+          const plate = MeshBuilder.CreateBox('chronos-gear-tooth-' + i + '-' + edge + '-' + tooth, {
+            width: 2.2, height: 5.8, depth: 4.8,
+          }, scene);
+          plate.position.copyFrom(gearPosition.add(right.scale(Math.cos(angle) * 6.3)).add(up.scale(Math.sin(angle) * 6.3)));
+          plate.rotation.z = angle;
+          plate.material = bodyMaterial;
+          plate.isPickable = false;
+        }
+        for (let vane = 0; vane < 2; vane++) {
+          const pointer = MeshBuilder.CreateBox('chronos-gear-pointer-' + i + '-' + edge + '-' + vane, {
+            width: 0.6, height: 9 + vane * 3, depth: 0.8,
+          }, scene);
+          pointer.position.copyFrom(gearPosition.add(up.scale(vane === 0 ? 5 : -3.2)).add(new Vector3(0, 0, 2.2)));
+          pointer.rotation.z = vane * 1.2;
+          pointer.material = glowMaterial;
+          pointer.isPickable = false;
+        }
+        addStaticCollider(
+          rapier, world, rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, 7.5, layout.colliderHalfDepth),
+          gearPosition.x, gearPosition.y, gearPosition.z
+        );
+      } else if (layout.pattern === 'phantom-beacon-lattice') {
+        // Isolated beacon spires create a light-triangulated route without a spanning gate.
+        const beaconBase = anchor.add(up.scale(layout.verticalOffset));
+        const spire = MeshBuilder.CreateCylinder('phantom-beacon-spire-' + i + '-' + edge, {
+          height: layout.obstacleHeight, diameterTop: 0.25, diameterBottom: 3.6, tessellation: 6,
+        }, scene);
+        spire.position.copyFrom(beaconBase.add(up.scale(layout.obstacleHeight * 0.5)));
+        spire.material = bodyMaterial;
+        spire.isPickable = false;
+        const core = MeshBuilder.CreatePolyhedron('phantom-beacon-light-core-' + i + '-' + edge, { type: 1, size: 2.3 }, scene);
+        core.position.copyFrom(spire.position.add(up.scale(layout.obstacleHeight * 0.54)));
+        core.material = glowMaterial;
+        core.isPickable = false;
+        for (let vane = 0; vane < 3; vane++) {
+          const marker = MeshBuilder.CreateBox('phantom-beacon-vane-' + i + '-' + edge + '-' + vane, {
+            width: 0.42, height: 11, depth: 2.4,
+          }, scene);
+          marker.position.copyFrom(spire.position.add(right.scale((vane - 1) * 2.2)).add(up.scale(vane * 2.2)));
+          marker.rotation.z = (vane - 1) * 0.22;
+          marker.material = glowMaterial;
+          marker.isPickable = false;
+        }
+        addStaticCollider(
+          rapier, world, rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, layout.obstacleHeight * 0.44, layout.colliderHalfDepth),
+          spire.position.x, spire.position.y, spire.position.z
+        );
+      } else if (layout.pattern === 'fortress-shield-slabs') {
+        const shieldHeight = layout.obstacleHeight + (i % 2) * 2.2;
+        const shield = MeshBuilder.CreateBox('iron-fortress-moving-shield-' + i + '-' + edge, {
+          width: layout.colliderHalfWidth * 2, height: shieldHeight, depth: layout.colliderHalfDepth * 2,
+        }, scene);
+        shield.position.copyFrom(anchor.add(up.scale(layout.verticalOffset + shieldHeight * 0.5)));
+        shield.material = bodyMaterial;
+        shield.isPickable = false;
+        const spine = MeshBuilder.CreateBox('iron-fortress-plasma-spine-' + i + '-' + edge, {
+          width: 0.42, height: shieldHeight * 0.92, depth: layout.colliderHalfDepth * 2.05,
+        }, scene);
+        spine.position.copyFrom(shield.position.add(right.scale(edge * layout.colliderHalfWidth * 0.72)));
+        spine.material = glowMaterial;
+        spine.isPickable = false;
+        addStaticCollider(
+          rapier, world,
+          rapier.ColliderDesc.cuboid(layout.colliderHalfWidth, shieldHeight * 0.5, layout.colliderHalfDepth),
+          shield.position.x, shield.position.y, shield.position.z
+        );
+      }
       } else if (layout.pattern === 'mycelial-root-tendrils') {
         const trunkPosition = anchor.add(up.scale(layout.verticalOffset + layout.obstacleHeight * 0.46));
         const trunk = MeshBuilder.CreateCylinder('mycelial-root-trunk-' + i + '-' + edge, {
@@ -1248,6 +1499,7 @@ export class BabylonSpaceRuntime {
     this.scene = new Scene(this.engine);
 
     const palette = this.mapDef.palette;
+    const worldLighting = MAP_WORLD_PROFILES[this.mapDef.id].lighting;
     const sky = hexColor(palette.skyTint).scale(0.055);
     const fog = hexColor(palette.fogColor);
     this.scene.clearColor = new Color4(sky.r, sky.g, sky.b, 1);
@@ -1265,42 +1517,42 @@ export class BabylonSpaceRuntime {
 
     this.imageProfiles = {
       aircraft: createImageProfile(BABYLON_AIRCRAFT_VISUAL_PROFILE.exposure, BABYLON_AIRCRAFT_VISUAL_PROFILE.contrast),
-      space: createImageProfile(1.08, 1.06),
-      planet: createImageProfile(0.98, 1.2),
-      environment: createImageProfile(1.02, 1.14),
-      course: createImageProfile(1.12, 1.18),
+      space: createImageProfile(worldLighting?.spaceExposure ?? 1.08, worldLighting?.spaceContrast ?? 1.06),
+      planet: createImageProfile(worldLighting?.planetExposure ?? 0.98, worldLighting?.planetContrast ?? 1.2),
+      environment: createImageProfile(worldLighting?.environmentExposure ?? 1.02, worldLighting?.environmentContrast ?? 1.14),
+      course: createImageProfile(worldLighting?.courseExposure ?? 1.12, worldLighting?.courseContrast ?? 1.18),
     };
 
     this.camera = new FreeCamera('flight-follow-camera', new Vector3(0, 24, -26), this.scene);
     this.camera.minZ = 0.15;
-    this.camera.fov = 0.82;
+    this.camera.fov = worldLighting?.cameraFov ?? 0.82;
     this.camera.setTarget(new Vector3(0, 10, 14));
 
     const sun = new DirectionalLight('map-' + this.mapDef.id + '-stellar-key', new Vector3(-0.45, -0.8, 0.3), this.scene);
     sun.position.set(180, 260, -80);
-    sun.intensity = clamp(palette.sunIntensity * 0.68, 0.8, 2.2);
+    sun.intensity = clamp(palette.sunIntensity * 0.68 * (worldLighting?.sunScale ?? 1), 0.78, 2.35);
     sun.diffuse = hexColor(palette.sunColor);
     const fill = new HemisphericLight('map-' + this.mapDef.id + '-planet-bounce', new Vector3(0, 1, 0), this.scene);
-    fill.intensity = 0.86;
+    fill.intensity = 0.86 * (worldLighting?.fillScale ?? 1);
     fill.diffuse = hexColor(palette.hemiSky);
     fill.groundColor = hexColor(palette.hemiGround).scale(1.12);
     const rim = new PointLight('map-' + this.mapDef.id + '-cyan-rim', new Vector3(-28, 28, 48), this.scene);
     rim.diffuse = hexColor(palette.ringColor);
-    rim.intensity = 88;
+    rim.intensity = 88 * (worldLighting?.rimScale ?? 1);
     rim.range = 250;
 
     // Celestial bodies have their own lighting rig. It cannot change the exposure
     // or readability of the aircraft and track.
     const planetKey = new DirectionalLight('planet-' + this.mapDef.id + '-surface-key', new Vector3(-0.62, -0.5, 0.34), this.scene);
     planetKey.diffuse = hexColor(palette.sunColor);
-    planetKey.intensity = 1.35;
+    planetKey.intensity = 1.35 * (worldLighting?.planetKeyScale ?? 1);
     const planetFill = new HemisphericLight('planet-' + this.mapDef.id + '-atmosphere-fill', new Vector3(0, 1, 0), this.scene);
     planetFill.diffuse = hexColor(palette.hemiSky);
     planetFill.groundColor = hexColor(palette.hemiGround);
-    planetFill.intensity = 0.34;
+    planetFill.intensity = 0.34 * (worldLighting?.planetFillScale ?? 1);
     const planetRim = new PointLight('planet-' + this.mapDef.id + '-atmosphere-rim', new Vector3(156, 142, 390), this.scene);
     planetRim.diffuse = hexColor(palette.ringAccent);
-    planetRim.intensity = 95;
+    planetRim.intensity = 95 * (worldLighting?.planetRimScale ?? 1);
     planetRim.range = 330;
 
     this.glow = new GlowLayer('selective-ion-glow', this.scene, { blurKernelSize: 40 });
