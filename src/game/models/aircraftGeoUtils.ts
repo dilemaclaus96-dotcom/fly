@@ -1264,12 +1264,17 @@ export function createJetExhaustNozzle(
   return { group: g, flame };
 }
 
-export type StarshipExhaustStyle = 'recessed_round' | 'narrow_slit' | 'protruding_stealth';
+export type StarshipExhaustStyle =
+  | 'clean_flame'
+  | 'recessed_bore'
+  | 'narrow_slit'
+  | 'slight_lip';
 
 /**
- * Sculpts a recessed futuristic thruster cavity ("дырка вглубь") with organic
- * layered volumetric plasma jet plume, hot ion core, Mach shock diamonds, and optional
- * long luminous exhaust wake trail (no crude protruding cones).
+ * Emits a bold, cohesive, full-bodied realistic supersonic plasma jet plume directly
+ * from a starship's own 3D engine opening (ZERO chunky floating external turbine rings).
+ * Supports flush recessed dark bores, ultra-narrow stealth slits with wake trail (#5),
+ * and subtle proud lips (#9).
  */
 export function createRecessedStarshipExhaust(
   x: number,
@@ -1277,164 +1282,156 @@ export function createRecessedStarshipExhaust(
   z: number,
   radius: number,
   flameColorHex: number,
-  style: StarshipExhaustStyle = 'recessed_round',
+  style: StarshipExhaustStyle = 'clean_flame',
   wakeTrail = false
 ): { group: THREE.Group; flame: THREE.Mesh } {
   const g = new THREE.Group();
   g.position.set(x, y, z);
 
   const isSlit = style === 'narrow_slit';
-  const isProud = style === 'protruding_stealth';
-  const sx = isSlit ? 2.15 : isProud ? 1.28 : 1.0;
+  const isProud = style === 'slight_lip';
+  const hasBore = style !== 'clean_flame';
+  const sx = isSlit ? 2.1 : isProud ? 1.24 : 1.0;
   const sy = isSlit ? 0.28 : isProud ? 0.78 : 1.0;
 
-  const bezelMat = new THREE.MeshStandardMaterial({
-    color: 0x262e3c,
-    metalness: 0.88,
-    roughness: 0.24,
-  });
-  const boreWallMat = new THREE.MeshStandardMaterial({
-    color: 0x05070c,
-    metalness: 0.35,
-    roughness: 0.88,
+  const rimZ = isProud ? 0.16 : 0.0;
+
+  // Recessed dark cavity ("дырка вглубь") ONLY where the model's rear face needs an opening
+  if (hasBore) {
+    const boreWallMat = new THREE.MeshStandardMaterial({
+      color: 0x05070c,
+      metalness: 0.35,
+      roughness: 0.9,
+      side: THREE.DoubleSide,
+    });
+    const boreDepth = isSlit ? 0.42 : 0.52;
+    const boreWall = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 0.94, radius * 0.72, boreDepth, 20, 1, true),
+      boreWallMat
+    );
+    boreWall.rotation.x = Math.PI / 2;
+    boreWall.scale.set(sx, 1.0, sy);
+    boreWall.position.z = rimZ - boreDepth * 0.5;
+    g.add(boreWall);
+
+    const cavityBack = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.72, 20), boreWallMat);
+    cavityBack.scale.set(sx, sy, 1.0);
+    cavityBack.position.z = rimZ - boreDepth + 0.02;
+    g.add(cavityBack);
+
+    if (isProud) {
+      const lipMat = new THREE.MeshStandardMaterial({
+        color: 0x1e2532,
+        metalness: 0.86,
+        roughness: 0.26,
+      });
+      const lip = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius * 0.96, radius * 1.06, 0.26, 20, 1, true),
+        lipMat
+      );
+      lip.rotation.x = Math.PI / 2;
+      lip.scale.set(sx, 1.0, sy);
+      lip.position.z = 0.04;
+      g.add(lip);
+    }
+  }
+
+  // Intense internal burner core glow seated inside the engine exit
+  const innerColor = new THREE.Color(flameColorHex);
+  const hotCoreColor = innerColor.clone().lerp(new THREE.Color(0xffffff), 0.52);
+  const throatGlow = new THREE.Mesh(
+    new THREE.CircleGeometry(radius * 0.82, 20),
+    new THREE.MeshBasicMaterial({
+      color: hotCoreColor,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  throatGlow.scale.set(sx, sy, 1.0);
+  throatGlow.position.z = rimZ - 0.04;
+  g.add(throatGlow);
+
+  // Bold, cohesive, full-bodied angled supersonic plasma cone (restores solid presence!)
+  const plumeLen = wakeTrail ? 4.3 : 3.55;
+  const flameMat = new THREE.MeshBasicMaterial({
+    color: flameColorHex,
+    transparent: true,
+    opacity: 0.82,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
     side: THREE.DoubleSide,
   });
 
-  // Flush chamfered dark bezel rim (only slightly proud on Ship #9 as requested)
-  const rimZ = isProud ? 0.26 : 0.02;
-  const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(radius * 0.98, radius * (isSlit ? 0.16 : 0.12), 10, 24),
-    bezelMat
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.9, plumeLen, 18), flameMat);
+  flame.rotation.x = Math.PI / 2;
+  flame.scale.set(sx, 1.0, sy);
+  flame.position.z = rimZ + plumeLen * 0.5 - 0.08;
+
+  // Cohesive mid plasma layer (adds solid luminous volume without gaps)
+  const midCone = new THREE.Mesh(
+    new THREE.ConeGeometry(radius * 0.66, plumeLen * 0.76, 16),
+    new THREE.MeshBasicMaterial({
+      color: innerColor.clone().lerp(new THREE.Color(0xffffff), 0.28),
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
   );
-  rim.scale.set(sx, sy, isProud ? 1.45 : 0.72);
-  rim.position.z = rimZ;
-  g.add(rim);
+  midCone.position.y = plumeLen * 0.12;
+  flame.add(midCone);
 
-  if (isProud) {
-    const shroud = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius * 0.96, radius * 1.08, 0.38, 20, 1, true),
-      bezelMat
-    );
-    shroud.rotation.x = Math.PI / 2;
-    shroud.scale.set(sx, 1.0, sy);
-    shroud.position.z = 0.08;
-    g.add(shroud);
-  }
-
-  // Deep recessed combustion chamber wall extending inward into the hull ("вглубь")
-  const boreDepth = isSlit ? 0.5 : 0.62;
-  const boreWall = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 0.9, radius * 0.68, boreDepth, 20, 1, true),
-    boreWallMat
-  );
-  boreWall.rotation.x = Math.PI / 2;
-  boreWall.scale.set(sx, 1.0, sy);
-  boreWall.position.z = rimZ - boreDepth * 0.5;
-  g.add(boreWall);
-
-  // Pitch-black deep cavity backing plate
-  const cavityBack = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.68, 20), boreWallMat);
-  cavityBack.scale.set(sx, sy, 1.0);
-  cavityBack.position.z = rimZ - boreDepth + 0.02;
-  g.add(cavityBack);
-
-  // Glowing reactor plasma ring deep inside the dark throat
-  const innerColor = new THREE.Color(flameColorHex);
-  const hotCoreColor = innerColor.clone().lerp(new THREE.Color(0xffffff), 0.55);
-  const innerGlow = new THREE.Mesh(
-    new THREE.CircleGeometry(radius * 0.62, 20),
+  // Hot white-tinted inner supersonic jet core
+  const coreMesh = new THREE.Mesh(
+    new THREE.ConeGeometry(radius * 0.42, plumeLen * 0.52, 14),
     new THREE.MeshBasicMaterial({
       color: hotCoreColor,
       transparent: true,
       opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      side: THREE.DoubleSide,
     })
   );
-  innerGlow.scale.set(sx, sy, 1.0);
-  innerGlow.position.z = rimZ - boreDepth * 0.58;
-  g.add(innerGlow);
-
-  // Sculpted organic teardrop plasma plume (LatheGeometry — smooth curved jet, zero sharp cone edges!)
-  const plumeLen = wakeTrail ? 4.4 : 3.2;
-  const plumePts = [
-    new THREE.Vector2(0.001, 0),
-    new THREE.Vector2(radius * 0.22, plumeLen * 0.18),
-    new THREE.Vector2(radius * 0.48, plumeLen * 0.45),
-    new THREE.Vector2(radius * 0.72, plumeLen * 0.74),
-    new THREE.Vector2(radius * 0.78, plumeLen * 0.92),
-    new THREE.Vector2(radius * 0.66, plumeLen),
-  ];
-  const outerGeo = new THREE.LatheGeometry(plumePts, 18);
-  outerGeo.translate(0, -plumeLen * 0.5, 0);
-
-  const outerMat = new THREE.MeshBasicMaterial({
-    color: flameColorHex,
-    transparent: true,
-    opacity: 0.62,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-
-  const flame = new THREE.Mesh(outerGeo, outerMat);
-  flame.rotation.x = Math.PI / 2;
-  flame.scale.set(sx * 0.92, 1.0, sy * 0.92);
-  flame.position.z = rimZ + plumeLen * 0.5 - 0.16;
-
-  // Inner brilliant plasma jet needle
-  const coreGeo = new THREE.LatheGeometry(
-    plumePts.map((p) => new THREE.Vector2(p.x * 0.54, p.y * 0.72)),
-    14
-  );
-  coreGeo.translate(0, -plumeLen * 0.72 * 0.5, 0);
-  const coreMesh = new THREE.Mesh(
-    coreGeo,
-    new THREE.MeshBasicMaterial({
-      color: hotCoreColor,
-      transparent: true,
-      opacity: 0.86,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
-  coreMesh.position.y = plumeLen * 0.16;
+  coreMesh.position.y = plumeLen * 0.24;
   flame.add(coreMesh);
 
-  // Soft supersonic Mach shock diamonds pulsing inside the jet
-  const diamondGeo = new THREE.OctahedronGeometry(radius * 0.2, 1);
+  // Crisp Mach shock diamonds spaced inside the jet core
+  const diamondGeo = new THREE.OctahedronGeometry(radius * 0.24, 1);
   const shockMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.46,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  for (let d = 0; d < 4; d++) {
+  for (let d = 0; d < 3; d++) {
     const diamond = new THREE.Mesh(diamondGeo, shockMat);
-    const shrink = 1 - d * 0.2;
-    diamond.scale.set(shrink * 0.85, shrink * 1.65, shrink * 0.85);
-    diamond.position.y = plumeLen * 0.34 - d * (plumeLen * 0.19);
+    const shrink = 1 - d * 0.22;
+    diamond.scale.set(shrink * 0.9, shrink * 1.55, shrink * 0.9);
+    diamond.position.y = plumeLen * 0.26 - d * (plumeLen * 0.22);
     flame.add(diamond);
   }
 
-  // Translucent extended plasma slipstream wake trail (especially prominent on Ship #5)
-  const wakeLen = wakeTrail ? 7.2 : 3.6;
-  const wakeGeo = new THREE.CylinderGeometry(radius * 0.08, radius * 0.58, wakeLen, 14, 1, true);
-  const wakeMesh = new THREE.Mesh(
-    wakeGeo,
-    new THREE.MeshBasicMaterial({
-      color: flameColorHex,
-      transparent: true,
-      opacity: wakeTrail ? 0.34 : 0.16,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    })
-  );
-  wakeMesh.position.y = -wakeLen * 0.5 + plumeLen * 0.25;
-  flame.add(wakeMesh);
+  // Luminous jet slipstream wake trail (extra long on Ship #5 as requested)
+  if (wakeTrail) {
+    const wakeLen = 7.6;
+    const wakeMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 0.06, radius * 0.62, wakeLen, 14, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: flameColorHex,
+        transparent: true,
+        opacity: 0.38,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    wakeMesh.position.y = -wakeLen * 0.5 + plumeLen * 0.22;
+    flame.add(wakeMesh);
+  }
 
   g.add(flame);
   return { group: g, flame };
