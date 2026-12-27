@@ -54,6 +54,7 @@ import {
 import { PodiumCeremonyController } from './podiumScene';
 import { buildRaceWorld, BuiltWorld, WorldTextures } from './worldBuilder';
 import { getSpaceWorldProfile } from './spaceEnvironment';
+import { animateCargoInterior, ElectricTractorBeam } from './cargoAndPortalVisuals';
 
 export type AirEngineMode = 'hangar' | 'countdown' | 'playing' | 'paused' | 'podium' | 'finished';
 
@@ -513,6 +514,7 @@ export class AirRaceEngine {
   private mouseSteerActive = false;
   private mouseNormX = 0; // -1..1 right
   private mouseNormY = 0; // -1..1 up
+  private tractorBeam = new ElectricTractorBeam();
   private lastPointerClientX: number | null = null;
   private lastPointerClientY: number | null = null;
 
@@ -656,6 +658,7 @@ export class AirRaceEngine {
       () => this.audio.playAirshowFlyby()
     );
     this.scene.add(this.podiumCeremony.root);
+    this.scene.add(this.tractorBeam.group);
     this.rebuildWorld(initialMap);
     this.spawnPlayerAircraft(initialPlane, this.raceMissiles);
     this.spawnRivals(initialMap);
@@ -1651,6 +1654,15 @@ export class AirRaceEngine {
     for (const ev of this.world.militaryBlastEvents) {
       ev.triggered = false;
     }
+    const cn = this.world.cargoNode;
+    if (cn) {
+      cn.state = 'waiting';
+      cn.pullProgress = 0;
+      cn.crateGroup.visible = true;
+      cn.crateGroup.scale.setScalar(1);
+      cn.crateGroup.position.copy(cn.baseCrateWorldPos);
+    }
+    this.tractorBeam.hide();
 
     // Set start gantry lights RED
     this.world.startLights.forEach((m) => m.color.setHex(0xef4444));
@@ -2613,7 +2625,13 @@ export class AirRaceEngine {
       if (this.coinComboTimer === 0) this.coinCombo = 0;
     }
 
-    // Spin 3D Flys Coin medallions with a steady static glow behind them + animate dynamic sky obstacles
+    // Spin 3D Flys Coin medallions + animate realistic portal wormhole vortices & cargo interiors
+    for (const u of this.world.portalVortexUniforms) {
+      u.uTime.value = this.hangarClock;
+    }
+    if (this.world.cargoNode) {
+      animateCargoInterior(this.world.cargoNode, this.hangarClock, rawDt);
+    }
     for (const g of this.world.gates) {
       if (!g.passed) {
         g.innerMesh.rotation.y += dt * (g.kind === 'missile' ? 2.1 : 2.65);
@@ -2865,6 +2883,47 @@ export class AirRaceEngine {
       const w = this.boosting ? 0.36 : 0.2;
       this.updateTrail(this.leftTrail, _v3, w);
       this.updateTrail(this.rightTrail, _v4, w);
+
+      // Update per-map square cargo capture & jagged electric plasma discharge tractor beam (no stunt required!)
+      const cn = this.world.cargoNode;
+      if (cn && cn.state !== 'collected') {
+        const shipPos = this.playerRig.root.position;
+        if (cn.state === 'waiting') {
+          const dist = shipPos.distanceTo(cn.crateGroup.position);
+          if (dist <= cn.captureRadius) {
+            cn.state = 'pulling';
+            cn.pullProgress = 0;
+            cn.pullStartPos.copy(cn.crateGroup.position);
+            this.audio.playCoinPickup(2);
+          }
+        }
+        if (cn.state === 'pulling') {
+          cn.pullProgress = Math.min(1, cn.pullProgress + dt / 0.56);
+          const ease = cn.pullProgress * cn.pullProgress * (3 - 2 * cn.pullProgress);
+          cn.crateGroup.position.lerpVectors(cn.pullStartPos, shipPos, ease);
+          cn.crateGroup.rotation.y += dt * 7.5;
+          cn.crateGroup.rotation.x += dt * 4.2;
+          cn.crateGroup.scale.setScalar(Math.max(0.18, 1 - ease * 0.78));
+          this.tractorBeam.update(shipPos, cn.crateGroup.position, this.hangarClock);
+
+          if (cn.pullProgress >= 1) {
+            cn.state = 'collected';
+            cn.crateGroup.visible = false;
+            this.tractorBeam.hide();
+            this.encounterBonusFlys += cn.manifest.bonusFlys;
+            this.nitroPct = Math.min(100, this.nitroPct + 18);
+            this.audio.playMissilePickup();
+            const label =
+              this.lang === 'en'
+                ? `CARGO COLLECTED · ${cn.manifest.nameEn}`
+                : `ГРУЗ СОБРАН · ${cn.manifest.nameRu}`;
+            this.showBanner(label, 'cyan', 1.35);
+            this.emitHud();
+          }
+        }
+      } else {
+        this.tractorBeam.hide();
+      }
     }
 
     // BIOME-SPECIFIC LIVE EFFECTS:
@@ -4278,6 +4337,8 @@ export class AirRaceEngine {
     this.audio.stopEngine();
     this.disposeTrail(this.leftTrail);
     this.disposeTrail(this.rightTrail);
+    this.tractorBeam.dispose();
+    this.scene.remove(this.tractorBeam.group);
     this.clearCombatFx();
     this.clearGroup(this.worldGroup);
     this.clearGroup(this.cloudGroup);

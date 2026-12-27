@@ -10,6 +10,11 @@ import {
   getMapDifficultyProfile,
   ObstacleLogicSpec,
 } from './obstaclePhysics';
+import {
+  buildMapCargoNode,
+  createRealisticPortalGate,
+  type CargoWorldNode,
+} from './cargoAndPortalVisuals';
 
 export type MissilePickupChallengeKind = 'high_climb' | 'low_dive' | 'tunnel_risk';
 
@@ -107,6 +112,8 @@ export interface BuiltWorld {
   turrets: TurretNode[];
   militaryBlastEvents: MilitaryBlastEvent[];
   startLights: THREE.MeshBasicMaterial[];
+  portalVortexUniforms: Array<{ uTime: { value: number } }>;
+  cargoNode: CargoWorldNode;
   skyMesh: THREE.Mesh;
   waterTex: THREE.Texture | null;
   ambientParticles: THREE.Points | null;
@@ -973,7 +980,7 @@ function buildBiomeObstacle(
     marker.position.set(0, 8.5, 0);
     group.add(marker);
   } else if (spec.kind === 'beam' || spec.kind === 'blocked_climb_ridge' || spec.kind === 'bridge_underpass_skim') {
-    // Floating sculpted asteroid cluster / debris field occupying the blocked altitude layer (no walls, no bridges, no arches!)
+    // Floating sculpted asteroid cluster / debris field occupying the blocked altitude layer (no walls, no bridges, no arches, no up/down arrows!)
     const blockY = spec.kind === 'bridge_underpass_skim' ? spec.offsetY + 9 : -6.5;
     for (let k = -2; k <= 2; k++) {
       const r = 6.2 + (Math.abs(k) % 2) * 2.4;
@@ -981,36 +988,8 @@ function buildBiomeObstacle(
       rock.position.set(k * 12.5, blockY + (k % 2) * 2.5, (Math.abs(k) - 1) * 3.5);
       group.add(rock);
     }
-    const hintDir = spec.kind === 'bridge_underpass_skim' ? 'down' : 'up';
-    const arrow = createTranslucentArrowMesh(0x38f2ff, hintDir, 1.35, 0.65);
-    arrow.group.position.set(0, spec.kind === 'bridge_underpass_skim' ? -4 : 11, 0);
-    group.add(arrow.group);
-    animatedArrows.push({
-      obj: arrow.group,
-      mat: arrow.mat,
-      axis: 'y',
-      dir: hintDir === 'up' ? 1 : -1,
-      basePos: arrow.group.position.y,
-      phase: spec.id * 0.7,
-      baseOpacity: 0.65,
-    });
   } else if (spec.kind === 'thermal_vortex' || spec.kind === 'jetstream_slingshot' || spec.kind === 'wall_boost_bank') {
-    // Pure futuristic plasma slipstream / energy anomaly markers (NO circles or rings!)
-    for (let ai = 0; ai < 2; ai++) {
-      const arrow = createTranslucentArrowMesh(spaceProfile.accent, 'forward', 1.65, 0.72);
-      const baseZ = -8 + ai * 14;
-      arrow.group.position.set(0, 0, baseZ);
-      group.add(arrow.group);
-      animatedArrows.push({
-        obj: arrow.group,
-        mat: arrow.mat,
-        axis: 'z',
-        dir: 1,
-        basePos: baseZ,
-        phase: ai * 0.9 + spec.id,
-        baseOpacity: 0.72,
-      });
-    }
+    // Pure futuristic plasma slipstream / energy anomaly markers (NO floating arrows, circles or rings!)
     for (const side of [-1, 1]) {
       const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(2.1, 0), energyMat);
       crystal.scale.set(0.65, 2.2, 0.65);
@@ -2022,16 +2001,23 @@ export function buildRaceWorld(
   // 5b. Floating AA turrets removed for clean open-space flight (combat relies on rival starfighters & moving space hazards).
   const turrets: TurretNode[] = [];
 
-  // 6. Open-space Start & Finish Orbital Beacons (3 bottom highway rails removed completely).
+  // 6. Hyper-realistic Blender 5.3.1 Jumpgate Portals with GLSL swirling gravitational-lensing wormhole shader
+  void createStartFinishGantry;
+  void lang;
   const startPt = spline.getPointAt(0.014);
   const startTan = spline.getTangentAt(0.014).normalize();
-  const startGantry = createStartFinishGantry(startPt, startTan, false, p.ringAccent, textures.orbitalGateHull ?? textures.obsOrbital, textures.bumpTex, lang);
+  const startGantry = createRealisticPortalGate(startPt, startTan, false, p.ringAccent);
   worldGroup.add(startGantry.group);
 
   const finishPt = spline.getPointAt(0.992);
   const finishTan = spline.getTangentAt(0.992).normalize();
-  const finishGantry = createStartFinishGantry(finishPt, finishTan, true, 0xff5a1f, textures.orbitalGateHull ?? textures.obsOrbital, textures.bumpTex, lang);
+  const finishGantry = createRealisticPortalGate(finishPt, finishTan, true, 0xff8a44);
   worldGroup.add(finishGantry.group);
+
+  const portalVortexUniforms = [startGantry.vortexUniforms, finishGantry.vortexUniforms];
+
+  // 6b. Unique per-map square cargo container on clean beveled titanium platform (zero protruding poles, tricky asteroid-flanked spot)
+  const cargoNode = buildMapCargoNode(map, spline, worldGroup, biomeMats.primaryMat);
 
   // Shared soft additive radial glow textures positioned BEHIND pickups (never slicing across or covering!)
   const makeRadialGlowTex = (inner: string, mid: string, outer: string) => {
@@ -2208,267 +2194,13 @@ export function buildRaceWorld(
     });
   }
 
-  // 7b. Risk-Reward Collectible 3D In-Flight Missile Pickups (high climb в†‘, crimson water/lava danger в†“, side tunnels!)
-  const pickupCount = computeMapMissilePickupCount(map.courseLengthMeters, tier);
-  const stopPresets: Record<number, number[]> = {
-    2: [0.3, 0.72],
-    3: [0.22, 0.52, 0.81],
-    4: [0.18, 0.4, 0.63, 0.84],
-    5: [0.16, 0.34, 0.52, 0.7, 0.85],
-  };
-  const missileTStops = stopPresets[pickupCount] ?? stopPresets[2];
-  const surfaceDanger = getMapSurfaceDangerKind(map);
-
-  const mGlowTex = makeRadialGlowTex(
-    'rgba(255, 224, 178, 0.76)',
-    'rgba(249, 115, 22, 0.48)',
-    'rgba(244, 63, 94, 0.16)'
-  );
-  const mGlowMat = new THREE.SpriteMaterial({
-    map: mGlowTex,
-    transparent: true,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const mRedGlowTex = makeRadialGlowTex(
-    'rgba(255, 195, 200, 0.88)',
-    'rgba(239, 68, 68, 0.68)',
-    'rgba(185, 28, 28, 0.25)'
-  );
-  const mRedGlowMat = new THREE.SpriteMaterial({
-    map: mRedGlowTex,
-    transparent: true,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const rocketBadgeTex = makeRocketBadgeTex();
-  const rocketBadgeMat = new THREE.SpriteMaterial({
-    map: rocketBadgeTex,
-    transparent: true,
-    depthWrite: false,
-  });
-
-  const mBodyMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    emissive: 0x334155,
-    emissiveIntensity: 0.45,
-    metalness: 0.55,
-    roughness: 0.22,
-  });
-  const mDangerBodyMat = new THREE.MeshStandardMaterial({
-    color: 0xff2b3d,
-    emissive: 0xdc2626,
-    emissiveIntensity: 1.05,
-    metalness: 0.4,
-    roughness: 0.2,
-  });
-  const mNoseMat = new THREE.MeshStandardMaterial({
-    color: 0xf43f5e,
-    emissive: 0xf43f5e,
-    emissiveIntensity: 0.9,
-    metalness: 0.35,
-    roughness: 0.24,
-  });
-  const mFinMat = new THREE.MeshStandardMaterial({
-    color: 0xfbbf24,
-    emissive: 0xf59e0b,
-    emissiveIntensity: 0.75,
-    metalness: 0.5,
-    roughness: 0.25,
-  });
-  const mTunnelShellMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    emissive: 0x0f172a,
-    emissiveIntensity: 0.32,
-    metalness: 0.78,
-    roughness: 0.24,
-  });
-  const mTunnelGlowMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
-  const mTunnelWarnMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
-  const mDangerHaloMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-  const mHaloMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
-  const mBodyGeo = new THREE.CylinderGeometry(0.82, 0.88, 6.2, 12);
-  const mNoseGeo = new THREE.ConeGeometry(0.82, 2.4, 12);
-  const mFinGeo = new THREE.BoxGeometry(3.1, 1.75, 0.26);
-  const mHaloGeo = new THREE.TorusGeometry(6.8, 0.28, 6, 4);
-
-  const challengeCycle: MissilePickupChallengeKind[] = ['high_climb', 'tunnel_risk', 'low_dive'];
-
-  for (let mIdx = 0; mIdx < missileTStops.length; mIdx++) {
-    let t = missileTStops[mIdx];
-    const challenge = challengeCycle[(mIdx + (map.index % 2)) % challengeCycle.length];
-
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const clash = obstacles.some((obs) => Math.abs(obs.spec.t - t) < 0.036);
-      if (!clash) break;
-      t = Math.min(0.89, t + 0.022);
-    }
-
-    const pt = spline.getPointAt(t);
-    const tan = spline.getTangentAt(t).normalize();
-    const right = new THREE.Vector3().crossVectors(tan, WORLD_UP).normalize();
-    const up = new THREE.Vector3().crossVectors(right, tan).normalize();
-
-    const sideSign = (mIdx + map.index) % 2 === 0 ? 1 : -1;
-    let offX = sideSign * (15.5 + (mIdx % 2) * 3.0);
-    let offY = 6.0;
-
-    if (challenge === 'high_climb') {
-      // High-altitude missile climb: burns cruise speed vs rivals in exchange for a lethal rocket!
-      offX = sideSign * (10.5 + (mIdx % 2) * 4.0);
-      offY = 21.0;
-    } else if (challenge === 'low_dive') {
-      // Danger surface skim over water/lava (glows red on ocean/lava maps!)
-      offX = sideSign * (13.0 + (mIdx % 2) * 3.5);
-      offY = -14.8;
-    } else {
-      // Carved mountain/armor side tunnel with glowing entry chevrons
-      offX = sideSign * 16.5;
-      offY = mIdx % 2 === 0 ? 4.5 : -4.5;
-    }
-
-    const center = pt.clone().addScaledVector(right, offX).addScaledVector(up, offY);
-    const group = new THREE.Group();
-    group.position.copy(center);
-    group.lookAt(center.clone().add(tan));
-
-    const isRedSurfaceDanger = challenge === 'low_dive' && surfaceDanger !== 'none';
-    const glowSprite = new THREE.Sprite(isRedSurfaceDanger ? mRedGlowMat : mGlowMat);
-    glowSprite.position.set(0, 0, 2.2);
-    glowSprite.scale.set(isRedSurfaceDanger ? 28 : 24, isRedSurfaceDanger ? 28 : 24, 1);
-    glowSprite.renderOrder = -2;
-    group.add(glowSprite);
-
-    const rocketPivot = new THREE.Group();
-    const rocketModel = new THREE.Group();
-    const bodyMesh = new THREE.Mesh(mBodyGeo, isRedSurfaceDanger ? mDangerBodyMat : mBodyMat);
-    bodyMesh.renderOrder = 2;
-    rocketModel.add(bodyMesh);
-
-    const noseMesh = new THREE.Mesh(mNoseGeo, mNoseMat);
-    noseMesh.position.y = 4.1;
-    noseMesh.renderOrder = 2;
-    rocketModel.add(noseMesh);
-
-    const finA = new THREE.Mesh(mFinGeo, isRedSurfaceDanger ? mNoseMat : mFinMat);
-    finA.position.y = -2.35;
-    finA.renderOrder = 2;
-    rocketModel.add(finA);
-    const finB = new THREE.Mesh(mFinGeo, isRedSurfaceDanger ? mNoseMat : mFinMat);
-    finB.position.y = -2.35;
-    finB.rotation.y = Math.PI / 2;
-    finB.renderOrder = 2;
-    rocketModel.add(finB);
-
-    rocketModel.rotation.z = -Math.PI * 0.2;
-    rocketPivot.add(rocketModel);
-
-    const outerHalo = new THREE.Mesh(mHaloGeo, isRedSurfaceDanger ? mDangerHaloMat : mHaloMat);
-    outerHalo.rotation.z = Math.PI / 4;
-    group.add(outerHalo);
-
-    const rocketBadge = new THREE.Sprite(rocketBadgeMat);
-    rocketBadge.position.set(5.8, 5.4, -0.5);
-    rocketBadge.scale.set(5.8, 5.8, 1);
-    rocketBadge.renderOrder = 4;
-    group.add(rocketBadge);
-
-    group.add(rocketPivot);
-    worldGroup.add(group);
-
-    if (challenge === 'high_climb') {
-      // Smooth translucent rising cyan/gold UP-arrows underneath high missile climb
-      const flareCol = new THREE.Group();
-      flareCol.position.copy(center);
-      flareCol.lookAt(center.clone().add(tan));
-      for (let step = 1; step <= 3; step++) {
-        const arrow = createTranslucentArrowMesh(step === 1 ? 0xfbbf24 : 0x38bdf8, 'up', 1.85, 0.84);
-        const baseY = -step * 5.2;
-        arrow.group.position.set(0, baseY, 0);
-        flareCol.add(arrow.group);
-        animatedArrows.push({
-          obj: arrow.group,
-          mat: arrow.mat,
-          axis: 'y',
-          dir: 1,
-          basePos: baseY,
-          phase: step * 0.85 + mIdx,
-          baseOpacity: 0.84,
-        });
-      }
-      worldGroup.add(flareCol);
-    } else if (challenge === 'low_dive') {
-      // Translucent RED/gold DOWN-arrows pointing directly toward low surface-skim rocket!
-      const diveFrame = new THREE.Group();
-      diveFrame.position.copy(center);
-      diveFrame.lookAt(center.clone().add(tan));
-      const arrowColor = isRedSurfaceDanger ? 0xff2b3d : 0xfbbf24;
-      for (let step = 1; step <= 2; step++) {
-        const arrow = createTranslucentArrowMesh(arrowColor, 'down', 2.0, 0.88);
-        const baseY = 5.4 + step * 3.8;
-        arrow.group.position.set(0, baseY, 0);
-        diveFrame.add(arrow.group);
-        animatedArrows.push({
-          obj: arrow.group,
-          mat: arrow.mat,
-          axis: 'y',
-          dir: -1,
-          basePos: baseY,
-          phase: step * 0.8 + mIdx,
-          baseOpacity: 0.88,
-        });
-      }
-      for (const sx of [-10.8, 10.8]) {
-        const buoy = new THREE.Mesh(new THREE.OctahedronGeometry(2.4, 0), mNoseMat);
-        buoy.position.set(sx, 0, 0);
-        diveFrame.add(buoy);
-      }
-      worldGroup.add(diveFrame);
-    } else {
-      // Open asteroid-scree shortcut: a risky side line marked by drifting fragments, never an arch or tunnel.
-      const debrisGroup = new THREE.Group();
-      debrisGroup.position.copy(center);
-      debrisGroup.lookAt(center.clone().add(tan));
-      for (let fragment = 0; fragment < 7; fragment++) {
-        const angle = fragment * 2.399;
-        const radius = 4.5 + (fragment % 3) * 2.2;
-        const rock = new THREE.Mesh(
-          new THREE.IcosahedronGeometry(1.7 + (fragment % 3) * 0.9, 1),
-          fragment % 2 ? mTunnelShellMat : mBodyMat
-        );
-        rock.position.set(Math.cos(angle) * radius, Math.sin(angle) * radius * 0.8, (fragment - 3) * 4.2);
-        rock.rotation.set(angle * 0.7, angle, angle * 0.35);
-        debrisGroup.add(rock);
-      }
-      const intoDir = offX >= 0 ? 'right' : 'left';
-      const sideArrow = createTranslucentArrowMesh(0x38bdf8, intoDir, 1.8, 0.88);
-      sideArrow.group.position.set(-Math.sign(offX) * 10, 0, -18);
-      debrisGroup.add(sideArrow.group);
-      animatedArrows.push({
-        obj: sideArrow.group,
-        mat: sideArrow.mat,
-        axis: 'x',
-        dir: Math.sign(offX) || 1,
-        basePos: -Math.sign(offX) * 10,
-        phase: mIdx * 0.9,
-        baseOpacity: 0.88,
-      });
-      worldGroup.add(debrisGroup);
-    }
-
-    gates.push({
-      index: gateCount + mIdx,
-      t,
-      center,
-      radius: challenge === 'tunnel_risk' ? 8.8 : 9.4,
-      group,
-      innerMesh: rocketPivot,
-      glowSprite,
-      passed: false,
-      kind: 'missile',
-      challengeKind: challenge,
-    });
-  }
+  // 7b. Legacy orange floating pickups and track arrows removed cleanly per user request.
+  void computeMapMissilePickupCount;
+  void getMapSurfaceDangerKind;
+  void createTranslucentArrowMesh;
+  void makeRadialGlowTex;
+  void makeRocketBadgeTex;
+  void tier;
 
   // ZERO artificial 3D cloud blobs anywhere!
   void cloudGroup;
@@ -2483,6 +2215,8 @@ export function buildRaceWorld(
     turrets,
     militaryBlastEvents,
     startLights: startGantry.lights,
+    portalVortexUniforms,
+    cargoNode,
     skyMesh,
     waterTex,
     ambientParticles,

@@ -636,11 +636,11 @@ export function App() {
     [commitSave]
   );
 
-  // Global keyboard shortcuts
+  // Global keyboard shortcuts (Space / Escape / Tab toggles pause cleanly during flight)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
-      if (e.code === 'Tab') {
+      if (e.code === 'Space' || e.code === 'Escape' || e.code === 'Tab') {
         if (storeOpen || modalKind === 'paused' || hud.mode === 'playing' || hud.mode === 'countdown') {
           e.preventDefault();
           if (document.activeElement instanceof HTMLElement) {

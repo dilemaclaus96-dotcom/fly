@@ -517,31 +517,218 @@ function createAccretionTexture(profile: SpaceWorldProfile, mapIndex: number, wo
   return registerSpaceTexture(worldGroup, texture) as THREE.CanvasTexture;
 }
 
+function createRadialRingGeometry(
+  innerRadius: number,
+  outerRadius: number,
+  thetaSegments = 220,
+  radialSegments = 4
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let r = 0; r <= radialSegments; r++) {
+    const v = r / radialSegments;
+    const rad = THREE.MathUtils.lerp(innerRadius, outerRadius, v);
+    for (let t = 0; t <= thetaSegments; t++) {
+      const u = t / thetaSegments;
+      const angle = u * Math.PI * 2;
+      positions.push(Math.cos(angle) * rad, Math.sin(angle) * rad, 0);
+      normals.push(0, 0, 1);
+      // uv.x = radial 0..1 (inner -> outer), uv.y = angular 0..1
+      uvs.push(v, u);
+    }
+  }
+
+  const stride = thetaSegments + 1;
+  for (let r = 0; r < radialSegments; r++) {
+    for (let t = 0; t < thetaSegments; t++) {
+      const a = r * stride + t;
+      const b = (r + 1) * stride + t;
+      const c = (r + 1) * stride + (t + 1);
+      const d = r * stride + (t + 1);
+      indices.push(a, b, d, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
+}
+
 function createPlanetRingTexture(profile: SpaceWorldProfile, mapIndex: number, worldGroup: THREE.Group): THREE.CanvasTexture {
-  const width = 64;
-  const height = 512;
+  // High-resolution 1024px radial strip (x = inner -> outer) with authentic Saturn/Cassini multi-band ringlets!
+  const width = 1024;
+  const height = 16;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D context is unavailable for planetary rings.');
-  const random = seededRandom(mapIndex * 41 + 17);
-  for (let y = 0; y < height; y++) {
-    const band = Math.sin(y * 0.13 + mapIndex) * 0.5 + 0.5;
-    const alpha = (0.12 + band * 0.42) * (random() > 0.91 ? 0.08 : 1);
-    ctx.fillStyle = `rgba(255,255,255,${alpha})`;
-    ctx.fillRect(0, y, width, 1);
+
+  const random = seededRandom(mapIndex * 137 + 29);
+  const isSaturnLike = profile.body === 'gas';
+  const warmIvory = isSaturnLike
+    ? new THREE.Color(0xe6d6bc)
+    : new THREE.Color(profile.primary).lerp(new THREE.Color(0xdbe6f2), 0.65);
+  const ochreDust = isSaturnLike
+    ? new THREE.Color(0xb89b72)
+    : new THREE.Color(profile.atmosphere).lerp(new THREE.Color(0x9aa8b8), 0.55);
+  const darkSlate = isSaturnLike
+    ? new THREE.Color(0x6e5d47)
+    : new THREE.Color(profile.secondary).lerp(new THREE.Color(0x526275), 0.5);
+
+  const img = ctx.createImageData(width, height);
+  const col = new THREE.Color();
+
+  for (let x = 0; x < width; x++) {
+    const r = x / (width - 1); // 0 = inner edge, 1 = outer edge
+    // Fine multi-frequency concentric ringlets + subtle dust granulation
+    const f1 = Math.sin(r * 190 + mapIndex * 1.7) * 0.5 + 0.5;
+    const f2 = Math.sin(r * 520 + mapIndex * 3.1) * 0.5 + 0.5;
+    const f3 = Math.sin(r * 1240 + mapIndex * 0.9) * 0.5 + 0.5;
+    const micro = 0.72 + (f1 * 0.45 + f2 * 0.35 + f3 * 0.2) * 0.42;
+
+    let density = 0;
+    let tone = 0.5;
+
+    if (r < 0.04) {
+      // Soft feather at inner C-ring boundary
+      density = (r / 0.04) * 0.14;
+      tone = 0.15;
+    } else if (r < 0.20) {
+      // Faint translucent C-ring (crepe ring)
+      density = (0.14 + (r - 0.04) * 1.1) * micro;
+      tone = 0.22 + f1 * 0.18;
+    } else if (r < 0.57) {
+      // Dense bright finely-banded B-ring
+      const bCurve = Math.sin(((r - 0.20) / 0.37) * Math.PI);
+      density = (0.58 + bCurve * 0.34) * micro;
+      tone = 0.55 + f1 * 0.28 + f2 * 0.14;
+      // Subtle internal B-ring division dip
+      if (r > 0.38 && r < 0.395) density *= 0.35;
+    } else if (r < 0.635) {
+      // Iconic sharp dark Cassini Division!
+      const edge = Math.min((r - 0.57) / 0.012, (0.635 - r) / 0.012);
+      density = Math.max(0.03, (1 - Math.min(1, edge)) * 0.32);
+      tone = 0.1;
+    } else if (r < 0.935) {
+      // Textured outer A-ring with sharp Encke Gap at r ~ 0.85
+      density = (0.42 + (1 - (r - 0.635) / 0.30) * 0.26) * micro;
+      tone = 0.42 + f2 * 0.26;
+      if (r > 0.842 && r < 0.858) density *= 0.08; // Encke Gap
+      if (r > 0.905 && r < 0.912) density *= 0.22; // Keeler Gap
+    } else if (r > 0.962 && r < 0.982) {
+      // Razor-thin braided outer F-ring
+      const fPeak = 1 - Math.abs(r - 0.972) / 0.01;
+      density = fPeak * 0.42;
+      tone = 0.72;
+    } else {
+      density = 0;
+    }
+
+    const grain = 0.92 + random() * 0.16;
+    density = THREE.MathUtils.clamp(density * grain, 0, 0.94);
+
+    col.copy(darkSlate).lerp(ochreDust, THREE.MathUtils.clamp(tone * 1.15, 0, 1)).lerp(warmIvory, THREE.MathUtils.clamp((tone - 0.35) * 1.4, 0, 1));
+    const rB = Math.round(THREE.MathUtils.clamp(col.r, 0, 1) * 255);
+    const gB = Math.round(THREE.MathUtils.clamp(col.g, 0, 1) * 255);
+    const bB = Math.round(THREE.MathUtils.clamp(col.b, 0, 1) * 255);
+    const aB = Math.round(density * 255);
+
+    for (let y = 0; y < height; y++) {
+      const idx = (y * width + x) * 4;
+      img.data[idx] = rB;
+      img.data[idx + 1] = gB;
+      img.data[idx + 2] = bB;
+      img.data[idx + 3] = aB;
+    }
   }
-  ctx.fillStyle = `#${profile.accent.toString(16).padStart(6, '0')}`;
-  ctx.globalAlpha = 0.13;
-  ctx.fillRect(0, 180, width, 5);
-  ctx.globalAlpha = 1;
+  ctx.putImageData(img, 0, 0);
+
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
   return registerSpaceTexture(worldGroup, texture) as THREE.CanvasTexture;
 }
+
+const PLANET_RING_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vLocalPos;
+  void main() {
+    vUv = uv;
+    // Position in the planet group's local frame for exact planet-sphere shadow casting!
+    vLocalPos = (modelMatrix * vec4(position, 1.0)).xyz;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const PLANET_RING_FRAGMENT = /* glsl */ `
+  uniform sampler2D uRingTex;
+  uniform vec3 uPlanetCenter;
+  uniform float uPlanetRadius;
+  uniform vec3 uSunDir;
+  varying vec2 vUv;
+  varying vec3 vLocalPos;
+
+  void main() {
+    vec4 tex = texture2D(uRingTex, vec2(vUv.x, 0.5));
+    if (tex.a < 0.015) discard;
+
+    // Exact ray-sphere shadow cast by the planet onto the back side of its rings!
+    vec3 rel = vLocalPos - uPlanetCenter;
+    float proj = dot(rel, uSunDir);
+    float shadow = 1.0;
+    if (proj < 0.0) {
+      vec3 perp = rel - uSunDir * proj;
+      float distFromAxis = length(perp);
+      // Soft penumbra edge across the ring plane
+      shadow = smoothstep(uPlanetRadius * 0.96, uPlanetRadius * 1.045, distFromAxis);
+      shadow = mix(0.08, 1.0, shadow);
+    }
+
+    // Natural subtle phase scatter along the ring
+    vec3 ringCol = tex.rgb * (0.28 + 0.86 * shadow);
+    gl_FragColor = vec4(ringCol, tex.a * 0.92);
+  }
+`;
+
+const PLANET_LIMB_VERTEX = /* glsl */ `
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  varying vec3 vWorldNormal;
+  void main() {
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    vNormalView = normalize(normalMatrix * normal);
+    vViewDir = normalize(-mvPos.xyz);
+    vWorldNormal = normalize(mat3(modelMatrix) * normal);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const PLANET_LIMB_FRAGMENT = /* glsl */ `
+  uniform vec3 uAtmoColor;
+  uniform vec3 uSunDir;
+  uniform float uIntensity;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  varying vec3 vWorldNormal;
+
+  void main() {
+    float ndotv = clamp(dot(normalize(vNormalView), normalize(vViewDir)), 0.0, 1.0);
+    float rim = pow(1.0 - ndotv, 4.6);
+    float sunFacing = smoothstep(-0.12, 0.55, dot(normalize(vWorldNormal), normalize(uSunDir)));
+    float alpha = rim * sunFacing * uIntensity;
+    if (alpha < 0.004) discard;
+    gl_FragColor = vec4(uAtmoColor, alpha);
+  }
+`;
 
 export function getPlanetTextureUFromNormal(x: number, z: number): number {
   // Three.js SphereGeometry starts its longitude seam on the negative X axis.
@@ -756,41 +943,53 @@ function addCelestialBody(
       group.add(innerCorona);
     }
 
-    const atmosphere = new THREE.Mesh(
-      new THREE.SphereGeometry(radius * 1.075, 96, 64),
-      new THREE.MeshBasicMaterial({
-        color: profile.atmosphere,
-        transparent: true,
-        opacity: profile.body === 'star' ? 0.14 : 0.3,
-        side: THREE.BackSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        toneMapped: false,
-      })
-    );
-    group.add(atmosphere);
+    // REMOVED harsh BackSide toneMapped:false white halo sphere that caused the white outline around Saturn & planets!
+    // Apply ONLY a whisper-subtle sunlit directional Rayleigh rim on atmospheric rocky/ice worlds (ZERO white outline on Saturn/gas giants!).
+    const sunDirWorld = new THREE.Vector3(0.55, 0.42, 0.72).normalize();
+    if (profile.body !== 'star' && profile.body !== 'gas') {
+      const softLimb = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.016, 72, 48),
+        new THREE.ShaderMaterial({
+          vertexShader: PLANET_LIMB_VERTEX,
+          fragmentShader: PLANET_LIMB_FRAGMENT,
+          uniforms: {
+            uAtmoColor: { value: new THREE.Color(profile.atmosphere) },
+            uSunDir: { value: sunDirWorld },
+            uIntensity: { value: profile.body === 'ice' ? 0.24 : 0.18 },
+          },
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.FrontSide,
+        })
+      );
+      group.add(softLimb);
+    }
 
+    // Photorealistic multi-band Cassini-division planetary ring with TRUE radial UVs & real planet-cast shadow!
     if (profile.body === 'gas' || profile.rings) {
       const ringTexture = createPlanetRingTexture(profile, map.index, worldGroup);
-      const ringCount = profile.body === 'gas' ? 4 : 3;
-      for (let i = 0; i < ringCount; i++) {
-        const inner = radius * (1.34 + i * 0.11);
-        const outer = radius * (1.43 + i * 0.11);
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(inner, outer, 192),
-          new THREE.MeshBasicMaterial({
-            map: ringTexture,
-            color: i % 2 === 0 ? profile.accent : profile.atmosphere,
-            transparent: true,
-            opacity: 0.36 + i * 0.055,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          })
-        );
-        ring.rotation.x = Math.PI / 2.28;
-        ring.rotation.z = (i - 1) * 0.025;
-        group.add(ring);
-      }
+      const innerR = radius * (profile.body === 'gas' ? 1.24 : 1.32);
+      const outerR = radius * (profile.body === 'gas' ? 2.38 : 2.12);
+      const ringGeo = createRadialRingGeometry(innerR, outerR, 240, 4);
+      const ringMat = new THREE.ShaderMaterial({
+        vertexShader: PLANET_RING_VERTEX,
+        fragmentShader: PLANET_RING_FRAGMENT,
+        uniforms: {
+          uRingTex: { value: ringTexture },
+          uPlanetCenter: { value: center.clone() },
+          uPlanetRadius: { value: radius },
+          uSunDir: { value: sunDirWorld },
+        },
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.name = `planet-ring-realistic-${map.index}`;
+      ring.rotation.x = Math.PI / 2.26;
+      ring.rotation.y = (map.index % 2 === 0 ? 1 : -1) * 0.12;
+      group.add(ring);
     }
   }
 
@@ -1878,6 +2077,202 @@ function addVolumetricNebulaField(
   worldGroup.add(filaments);
 }
 
+function createStarSpriteTexture(worldGroup: THREE.Group): THREE.CanvasTexture {
+  // Optical astronomical pinpoint star sprite (hot circular core + realistic diffraction halo, ZERO square pixels!)
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context is unavailable for star sprites.');
+  const half = size / 2;
+  const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+  grad.addColorStop(0.14, 'rgba(255,255,255,0.92)');
+  grad.addColorStop(0.32, 'rgba(220,238,255,0.34)');
+  grad.addColorStop(0.64, 'rgba(180,212,255,0.07)');
+  grad.addColorStop(1.0, 'rgba(0,0,0,0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return registerSpaceTexture(worldGroup, texture) as THREE.CanvasTexture;
+}
+
+function addDistantStarClusters(
+  map: MapDef,
+  spline: THREE.CatmullRomCurve3,
+  splineLength: number,
+  worldGroup: THREE.Group,
+  starSprite: THREE.CanvasTexture
+): void {
+  const profile = getSpaceWorldProfile(map.index);
+  const random = seededRandom(map.index * 811 + 53);
+  const gauss = () => (random() + random() + random() + random() - 2.0) * 0.65;
+
+  // 1. 12 rich distant globular & open star clusters scattered across deep space!
+  const clusterCount = 12;
+  const starsPerCluster = 240;
+  const totalClusterStars = clusterCount * starsPerCluster;
+  const cPos = new Float32Array(totalClusterStars * 3);
+  const cCol = new Float32Array(totalClusterStars * 3);
+
+  const spectral = [
+    new THREE.Color(0x9bb8ff), // O/B blue-white
+    new THREE.Color(0xdbe8ff), // A bright white-blue
+    new THREE.Color(0xffffff), // F crisp white
+    new THREE.Color(0xfff1d6), // G solar cream
+    new THREE.Color(0xffcfa0), // K warm gold-orange
+  ];
+
+  const coreGlowTex = createNebulaParticleTexture(worldGroup);
+
+  for (let c = 0; c < clusterCount; c++) {
+    const t = 0.06 + (c / clusterCount) * 0.88;
+    const base = spline.getPointAt(t);
+    const azimuth = (c * 2.39996 + map.index * 0.7) % (Math.PI * 2);
+    const elev = (random() - 0.32) * 1.15;
+    const dist = 3600 + random() * 3400;
+    const center = new THREE.Vector3(
+      base.x + Math.cos(azimuth) * Math.cos(elev) * dist,
+      base.y + Math.sin(elev) * dist,
+      base.z + Math.sin(azimuth) * Math.cos(elev) * dist - splineLength * 0.04
+    );
+    const spread = 180 + random() * 310;
+    const isWarmCluster = c % 3 === 0;
+    const clusterTint = isWarmCluster
+      ? new THREE.Color(0xffe0b2)
+      : c % 3 === 1
+      ? new THREE.Color(0xbce0ff)
+      : new THREE.Color(profile.accent).lerp(new THREE.Color(0xffffff), 0.55);
+
+    // Soft unresolved starlight haze in the dense center of each distant globular cluster
+    const coreHaze = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: coreGlowTex,
+        color: clusterTint,
+        transparent: true,
+        opacity: 0.16 + random() * 0.12,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    coreHaze.position.copy(center);
+    coreHaze.scale.setScalar(spread * 2.4);
+    worldGroup.add(coreHaze);
+
+    for (let s = 0; s < starsPerCluster; s++) {
+      const idx = c * starsPerCluster + s;
+      // Cubic concentration pulls dense stars into the cluster core while leaving a realistic resolved halo
+      const radialFalloff = Math.pow(random(), 1.85);
+      const sx = center.x + gauss() * spread * (0.28 + radialFalloff * 1.45);
+      const sy = center.y + gauss() * spread * (0.28 + radialFalloff * 1.45);
+      const sz = center.z + gauss() * spread * (0.28 + radialFalloff * 1.45);
+      cPos.set([sx, sy, sz], idx * 3);
+
+      const baseSpec = spectral[Math.floor(random() * spectral.length)];
+      const bright = (0.45 + (1 - radialFalloff) * 0.72) * (0.75 + random() * 0.5);
+      const col = baseSpec.clone().lerp(clusterTint, 0.32).multiplyScalar(bright);
+      cCol.set([col.r, col.g, col.b], idx * 3);
+    }
+  }
+
+  const clusterGeo = new THREE.BufferGeometry();
+  clusterGeo.setAttribute('position', new THREE.BufferAttribute(cPos, 3));
+  clusterGeo.setAttribute('color', new THREE.BufferAttribute(cCol, 3));
+  const clusterPoints = new THREE.Points(
+    clusterGeo,
+    new THREE.PointsMaterial({
+      map: starSprite,
+      size: 16.5,
+      sizeAttenuation: true,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.94,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    })
+  );
+  clusterPoints.name = `distant-star-clusters-${map.index}`;
+  worldGroup.add(clusterPoints);
+
+  // 2. 3 realistic tilted distant spiral galaxies with warm golden bulges & blue star-forming arms!
+  for (let gIdx = 0; gIdx < 3; gIdx++) {
+    const gStars = 1400;
+    const gPos = new Float32Array(gStars * 3);
+    const gCol = new Float32Array(gStars * 3);
+    const gCenter = spline.getPointAt(0.25 + gIdx * 0.28).add(
+      new THREE.Vector3(
+        (gIdx % 2 === 0 ? 1 : -1) * (4800 + gIdx * 950),
+        1750 + gIdx * 520,
+        -splineLength * (0.08 + gIdx * 0.05)
+      )
+    );
+    const tiltQ = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(0.42 + gIdx * 0.38, gIdx * 1.1, 0.28 - gIdx * 0.35)
+    );
+    const armHue = gIdx === 1 ? new THREE.Color(0x9ecaff) : new THREE.Color(profile.accent).lerp(new THREE.Color(0xdbeafe), 0.55);
+    const bulgeHue = new THREE.Color(0xffe4b8);
+    const vTmp = new THREE.Vector3();
+
+    for (let i = 0; i < gStars; i++) {
+      const arm = i % 4;
+      const frac = Math.pow(random(), 1.35);
+      const rad = 22 + frac * (760 + gIdx * 140);
+      const angle = frac * 5.2 + arm * (Math.PI * 0.5) + gauss() * (0.28 + frac * 0.32);
+      vTmp.set(
+        Math.cos(angle) * rad,
+        gauss() * (42 * (1 - frac * 0.72) + 12),
+        Math.sin(angle) * rad
+      );
+      vTmp.applyQuaternion(tiltQ).add(gCenter);
+      gPos.set([vTmp.x, vTmp.y, vTmp.z], i * 3);
+
+      const col = bulgeHue
+        .clone()
+        .lerp(armHue, smooth01((frac - 0.12) * 1.6))
+        .multiplyScalar(0.42 + (1 - frac) * 0.65 + random() * 0.28);
+      gCol.set([col.r, col.g, col.b], i * 3);
+    }
+
+    const gGeo = new THREE.BufferGeometry();
+    gGeo.setAttribute('position', new THREE.BufferAttribute(gPos, 3));
+    gGeo.setAttribute('color', new THREE.BufferAttribute(gCol, 3));
+    const galaxyMesh = new THREE.Points(
+      gGeo,
+      new THREE.PointsMaterial({
+        map: starSprite,
+        size: 13.5,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        sizeAttenuation: true,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    galaxyMesh.name = `distant-spiral-galaxy-${map.index}-${gIdx}`;
+    worldGroup.add(galaxyMesh);
+
+    const bulgeGlow = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: coreGlowTex,
+        color: bulgeHue,
+        transparent: true,
+        opacity: 0.24,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      })
+    );
+    bulgeGlow.position.copy(gCenter);
+    bulgeGlow.scale.setScalar(420 + gIdx * 90);
+    worldGroup.add(bulgeGlow);
+  }
+}
+
 export function buildSpaceEnvironment(
   map: MapDef,
   spline: THREE.CatmullRomCurve3,
@@ -1906,10 +2301,11 @@ export function buildSpaceEnvironment(
   worldGroup.add(skyMesh);
 
   const random = seededRandom(map.index * 409 + 7);
+  const starSprite = createStarSpriteTexture(worldGroup);
   const starLayers = [
-    { count: 2600, radius: 9800, size: 2.2, opacity: 0.72 },
-    { count: 3400, radius: 7400, size: 3.4, opacity: 0.88 },
-    { count: 1800, radius: 5400, size: 5.4, opacity: 0.96 },
+    { count: 5200, radius: 9800, size: 14.0, opacity: 0.78 },
+    { count: 4800, radius: 7600, size: 19.0, opacity: 0.90 },
+    { count: 2400, radius: 5600, size: 26.0, opacity: 0.98 },
   ];
   let ambientParticles: THREE.Points | null = null;
 
@@ -1919,9 +2315,9 @@ export function buildSpaceEnvironment(
     const palette = [
       new THREE.Color(0xffffff),
       new THREE.Color(0xb9dcff),
-      new THREE.Color(0xffd4a3),
-      new THREE.Color(profile.accent),
-      new THREE.Color(profile.atmosphere),
+      new THREE.Color(0x9bb8ff),
+      new THREE.Color(0xfff1d6),
+      new THREE.Color(0xffcfa0),
     ];
     for (let i = 0; i < layer.count; i++) {
       const t = random() * 0.98 + 0.01;
@@ -1934,18 +2330,20 @@ export function buildSpaceEnvironment(
       const pos = point.clone().addScaledVector(right, side).add(new THREE.Vector3(0, up, depth));
       positions.set([pos.x, pos.y, pos.z], i * 3);
       const color = palette[Math.floor(random() * palette.length)];
-      const brightness = 0.55 + random() * 0.75;
+      const brightness = 0.48 + random() * 0.72;
       colors.set([color.r * brightness, color.g * brightness, color.b * brightness], i * 3);
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     const material = new THREE.PointsMaterial({
+      map: starSprite,
       size: layer.size,
       sizeAttenuation: true,
       vertexColors: true,
       transparent: true,
       opacity: layer.opacity,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false,
     });
@@ -1955,51 +2353,8 @@ export function buildSpaceEnvironment(
     if (layerIndex === 1) ambientParticles = stars;
   });
 
-  // Rectangular PlaneGeometry nebula billboards removed completely (eliminated visible square sky corners!).
-  // Cosmic depth comes purely from the seamless 360° nebula sky dome, volumetric radial particle clouds, and spiral galaxy.
-
-  // A distant spiral galaxy gives the sky a readable focal point and scale.
-  const galaxyCount = 1900;
-  const galaxyPositions = new Float32Array(galaxyCount * 3);
-  const galaxyColors = new Float32Array(galaxyCount * 3);
-  const galaxyCenter = spline.getPointAt(0.64).add(new THREE.Vector3(
-    (map.index % 2 === 0 ? 1 : -1) * 6300,
-    2550 + (map.index % 4) * 210,
-    -splineLength * 0.12
-  ));
-  const galaxyHue = new THREE.Color(profile.accent);
-  for (let i = 0; i < galaxyCount; i++) {
-    const arm = i % 5;
-    const along = random() * 1700;
-    const angle = along * 0.004 + arm * (Math.PI * 2 / 5) + random() * 0.42;
-    const radius = 30 + random() * 820;
-    const p = new THREE.Vector3(
-      Math.cos(angle) * radius,
-      (random() - 0.5) * (120 + radius * 0.08),
-      Math.sin(angle) * radius
-    );
-    p.add(galaxyCenter);
-    galaxyPositions.set([p.x, p.y, p.z], i * 3);
-    const color = galaxyHue.clone().lerp(new THREE.Color(0xe4efff), random() * 0.7).multiplyScalar(0.48 + random() * 0.75);
-    galaxyColors.set([color.r, color.g, color.b], i * 3);
-  }
-  const galaxyGeometry = new THREE.BufferGeometry();
-  galaxyGeometry.setAttribute('position', new THREE.BufferAttribute(galaxyPositions, 3));
-  galaxyGeometry.setAttribute('color', new THREE.BufferAttribute(galaxyColors, 3));
-  const galaxy = new THREE.Points(
-    galaxyGeometry,
-    new THREE.PointsMaterial({
-      size: 4.1,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.84,
-      sizeAttenuation: true,
-      depthWrite: false,
-      fog: false,
-    })
-  );
-  galaxy.name = `distant-spiral-galaxy-${map.index}`;
-  worldGroup.add(galaxy);
+  // Rich distant globular & open star clusters + 3 tilted multi-arm spiral galaxies
+  addDistantStarClusters(map, spline, splineLength, worldGroup, starSprite);
 
   addVolumetricNebulaField(map, spline, worldGroup);
   addCelestialBody(map, spline, worldGroup, textures);

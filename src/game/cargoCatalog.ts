@@ -362,3 +362,95 @@ export function computeCargoPayoutCredits(
   const medalBonus = medal === 'gold' ? 1.45 : medal === 'silver' ? 1.2 : 1.0;
   return Math.round(mission.baseCredits * integrityFactor * medalBonus);
 }
+
+export type CargoInteriorKind =
+  | 'alien_tentacle'
+  | 'bio_jellyfish'
+  | 'quantum_core'
+  | 'plasma_crystal'
+  | 'microchip_vault'
+  | 'cryo_vials'
+  | 'singularity_ring'
+  | 'relic_cube'
+  | 'antimatter_coil'
+  | 'spore_colony';
+
+export interface CargoManifestItem {
+  index: number;
+  mapId: MapId;
+  nameRu: string;
+  nameEn: string;
+  crateStyle: 'glass' | 'armored';
+  interiorKind: CargoInteriorKind;
+  accentHex: number;
+  frameHex: number;
+  bonusFlys: number;
+}
+
+/**
+ * 30 unique cargo containers (1 bespoke payload per map across all 30 maps).
+ * Every container keeps a crisp square aerospace crate silhouette; glass crates
+ * reveal live animated specimens, alien lifeforms, or high-value hardware inside.
+ */
+const CARGO_MANIFEST_SPECS: Array<[
+  MapId,
+  string,
+  string,
+  'glass' | 'armored',
+  CargoInteriorKind,
+  number,
+  number
+]> = [
+  ['canyon', 'Квантовый реактор МК-IV', 'Quantum Reactor MK-IV', 'glass', 'quantum_core', 0x38e8ff, 0x334155],
+  ['emerald_bay', 'Астероидный кристалл Ксенона', 'Xenon Asteroid Crystal', 'glass', 'plasma_crystal', 0x34d399, 0x1f3a3a],
+  ['alpine', 'Крио-модуль нейрочипов', 'Cryo Microchip Vault', 'armored', 'microchip_vault', 0x60a5fa, 0x2b3648],
+  ['glacier', 'Глубоководный ксено-моллюск', 'Abyssal Xeno-Mollusk', 'glass', 'alien_tentacle', 0x4ade80, 0x1e322e],
+  ['sunset_city', 'Био-медуза Пелагеи', 'Pelagia Bio-Jellyfish', 'glass', 'bio_jellyfish', 0x22d3ee, 0x1e3a4c],
+  ['sahara', 'Нано-сыворотка «Горизонт»', 'Horizon Nano-Serum', 'glass', 'cryo_vials', 0xfb7185, 0x3f242c],
+  ['neon_city', 'Сверхпроводящая матрица', 'Superconducting Matrix', 'glass', 'microchip_vault', 0xfacc15, 0x332d1c],
+  ['storm_sea', 'Светящийся ксено-симбионт', 'Luminous Xeno-Symbiont', 'glass', 'alien_tentacle', 0x38bdf8, 0x1e2c3e],
+  ['volcano', 'Сейф шифров Ориона', 'Orion Cipher Vault', 'armored', 'relic_cube', 0xf97316, 0x3d241b],
+  ['stratosphere', 'Микро-сингулярность «Гелиос»', 'Helios Micro-Singularity', 'glass', 'singularity_ring', 0xfbbf24, 0x382e1e],
+
+  ['red_mesa_rally', 'Плазменные ампулы стабилизации', 'Plasma Stabilizer Vials', 'glass', 'cryo_vials', 0xf43f5e, 0x3a2026],
+  ['iron_fortress', 'Рубиновый гиперкристалл', 'Ruby Hyper-Crystal', 'glass', 'plasma_crystal', 0xef4444, 0x382022],
+  ['pine_avalanche', 'Катушка антиматерии Т-9', 'T-9 Antimatter Coil', 'glass', 'antimatter_coil', 0x38e8ff, 0x243342],
+  ['aurora_drift', 'Полярная био-спора', 'Polar Bio-Spore', 'glass', 'spore_colony', 0x5eead4, 0x1b3636],
+  ['crimson_pagoda', 'Живой инопланетный организм', 'Living Alien Specimen', 'glass', 'bio_jellyfish', 0xc084fc, 0x2e213d],
+  ['mirage_dunes', 'Чёрный ящик крейсера', 'Cruiser Black Box', 'armored', 'microchip_vault', 0xe2e8f0, 0x2d323b],
+  ['cyber_grid', 'Артефакт тессеракта', 'Tesseract Artifact', 'glass', 'relic_cube', 0xa78bfa, 0x272040],
+  ['maelstrom_dive', 'Криогенный генный контейнер', 'Cryo Gene Container', 'armored', 'cryo_vials', 0x38bdf8, 0x1f3042],
+  ['magma_ridge', 'Ядро термоядерного синтеза', 'Fusion Ignition Core', 'glass', 'quantum_core', 0xfb923c, 0x3b2619],
+  ['solar_ring', 'Золотой солнечный накопитель', 'Solar Gold Capacitor', 'glass', 'antimatter_coil', 0xfde047, 0x38321b],
+
+  ['obsidian_canyon', 'Капсула тёмной материи', 'Dark Matter Capsule', 'glass', 'singularity_ring', 0xa855f7, 0x261a38],
+  ['bunker_gauntlet', 'Хроно-кристалл стазиса', 'Chrono Stasis Crystal', 'glass', 'plasma_crystal', 0x67e8f9, 0x1e353e],
+  ['thunder_peaks', 'Бронированный архив сектора', 'Armored Sector Archive', 'armored', 'relic_cube', 0x94a3b8, 0x252b36],
+  ['frostbite_chasm', 'Ледяной инопланетный эмбрион', 'Cryo Alien Embryo', 'glass', 'alien_tentacle', 0x7dd3fc, 0x1c3140],
+  ['amber_metropolis', 'Процессор квантового ИИ', 'Quantum AI Processor', 'glass', 'microchip_vault', 0xf59e0b, 0x362a19],
+  ['sirocco_sprint', 'Споры левиафана', 'Leviathan Spore Colony', 'glass', 'spore_colony', 0x4ade80, 0x1e3628],
+  ['midnight_overdrive', 'Фазовый грави-двигатель', 'Phase Gravi-Drive', 'armored', 'quantum_core', 0x818cf8, 0x222642],
+  ['kraken_trench', 'Реликтовый куб Древних', 'Ancient Relic Cube', 'glass', 'relic_cube', 0xfbbf24, 0x332b1c],
+  ['inferno_core', 'Сверхплотный энерго-конденсатор', 'Hyper-Dense Energy Cell', 'armored', 'antimatter_coil', 0xf97316, 0x382218],
+  ['zenith_orbit', 'Королевский артефакт Зенита', 'Zenith Royal Artifact', 'glass', 'singularity_ring', 0xfef08a, 0x302b1c],
+];
+
+export const CARGO_MANIFEST_30: CargoManifestItem[] = CARGO_MANIFEST_SPECS.map((s, idx) => ({
+  index: idx + 1,
+  mapId: s[0],
+  nameRu: s[1],
+  nameEn: s[2],
+  crateStyle: s[3],
+  interiorKind: s[4],
+  accentHex: s[5],
+  frameHex: s[6],
+  bonusFlys: 85 + idx * 10,
+}));
+
+const MANIFEST_BY_MAP_ID = new Map<MapId, CargoManifestItem>(
+  CARGO_MANIFEST_30.map((item) => [item.mapId, item])
+);
+
+export function getCargoManifestForMap(mapId: MapId): CargoManifestItem {
+  return MANIFEST_BY_MAP_ID.get(mapId) ?? CARGO_MANIFEST_30[0];
+}
