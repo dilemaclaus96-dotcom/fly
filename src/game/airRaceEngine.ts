@@ -1876,15 +1876,32 @@ export class AirRaceEngine {
       } else {
         this.hangarMissilesFired++;
       }
-      // Hide corresponding underwing missile mesh so wing rack visually empties!
-      if (this.playerRig && this.playerRig.missileMeshes[this.raceMissiles]) {
-        this.playerRig.missileMeshes[this.raceMissiles].visible = false;
+
+      // Launch directly from an actual visible hardpoint rack mesh & hide it so the rail visually empties!
+      let launchedSlotMesh: THREE.Object3D | null = null;
+      if (this.playerRig && this.playerRig.missileMeshes.length > 0) {
+        const meshes = this.playerRig.missileMeshes;
+        const slotIdx = Math.min(meshes.length - 1, Math.max(0, this.raceMissiles));
+        // Find the highest currently visible missile mesh to detach on launch
+        for (let k = meshes.length - 1; k >= 0; k--) {
+          if (meshes[k].visible) {
+            launchedSlotMesh = meshes[k];
+            break;
+          }
+        }
+        if (this.raceMissiles < meshes.length) {
+          meshes[slotIdx].visible = false;
+        }
+        // Sync all rack slots strictly to remaining raceMissiles
+        for (let k = 0; k < meshes.length; k++) {
+          meshes[k].visible = k < this.raceMissiles;
+        }
       }
 
-      const rocket = createPlaneMatchedMissile(this.planeDef.id, 1.48);
+      const rocket = createPlaneMatchedMissile(this.planeDef.id, 1.32);
 
       const plume = new THREE.Mesh(
-        new THREE.ConeGeometry(0.24, 1.45, 8),
+        new THREE.ConeGeometry(0.22, 1.35, 8),
         new THREE.MeshBasicMaterial({
           color: this.planeDef.id === 'sokol_x_gold' ? 0xfbbf24 : 0xff5a1f,
           transparent: true,
@@ -1892,19 +1909,27 @@ export class AirRaceEngine {
         })
       );
       plume.rotation.x = Math.PI / 2;
-      plume.position.z = 2.05;
+      plume.position.z = 1.9;
       rocket.add(plume);
 
       if (this.playerRig) {
         this.playerRig.root.updateMatrixWorld(true);
-        rocket.position.copy(this.playerRig.root.position);
+        if (launchedSlotMesh) {
+          launchedSlotMesh.getWorldPosition(rocket.position);
+        } else {
+          rocket.position.copy(this.playerRig.root.position);
+        }
         rocket.quaternion.copy(this.playerRig.root.quaternion);
       }
 
       const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(rocket.quaternion).normalize();
       const rightVec = new THREE.Vector3(1, 0, 0).applyQuaternion(rocket.quaternion).normalize();
-      rocket.position.addScaledVector(forward, 3.4);
-      rocket.position.addScaledVector(rightVec, lateralOffsets[s]);
+      if (!launchedSlotMesh) {
+        rocket.position.addScaledVector(rightVec, lateralOffsets[s] || 0);
+        rocket.position.addScaledVector(forward, 3.4);
+      } else {
+        rocket.position.addScaledVector(forward, 0.9);
+      }
       this.fxGroup.add(rocket);
 
       const target = s === 0 ? primaryTarget : secondaryTarget;

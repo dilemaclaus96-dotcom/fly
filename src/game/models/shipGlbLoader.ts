@@ -21,7 +21,7 @@ interface StarshipGlbSpec {
   exhaustStyle: StarshipExhaustStyle;
   wakeTrail?: boolean;
   missileScale: number;
-  mountStyle: 'twin_struts' | 'side_struts' | 'wingtip_collar';
+  mountStyle: 'twin_struts' | 'side_struts' | 'wingtip_side_rail' | 'top_rail' | 'wingtip_over_under';
   /** Exact surface-measured missile positions [x, y, z] */
   hardpoints: [number, number, number][];
   /** Offset from missile center to the actual hull/wing contact point */
@@ -47,10 +47,10 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     ],
     nozzleRadius: 0.22,
     exhaustStyle: 'clean_flame',
-    missileScale: 1.0,
+    missileScale: 0.82,
     mountStyle: 'twin_struts',
-    hardpoints: [[0, -1.04, -1.85]],
-    strutAnchorOffset: [0, 0.34, 0],
+    hardpoints: [[0, -0.92, -1.85]],
+    strutAnchorOffset: [0, 0.26, 0],
     emissiveBoost: 0.08,
   },
   korsar_2: {
@@ -59,18 +59,18 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     lengthAxis: 'z',
     rotationY: 0,
     spanHalf: 4.1,
-    wingY: -0.58,
-    // #2: SR-71 Blackbird — twin fiery flames dead-center out of both silver J58 engine nacelles
+    wingY: -0.52,
+    // #2: SR-71 Blackbird — twin fiery flames dead-center out of both brushed-titanium J58 nacelles
     nozzlePositions: [
-      [-2.24, -0.53, 4.24],
-      [2.24, -0.53, 4.24],
+      [-2.23, -0.52, 4.38],
+      [2.23, -0.52, 4.38],
     ],
-    nozzleRadius: 0.36,
+    nozzleRadius: 0.35,
     exhaustStyle: 'clean_flame',
-    missileScale: 1.0,
+    missileScale: 0.78,
     mountStyle: 'twin_struts',
-    hardpoints: [[0, -0.96, -0.2]],
-    strutAnchorOffset: [0, 0.28, 0],
+    hardpoints: [[0, -0.84, -0.2]],
+    strutAnchorOffset: [0, 0.22, 0],
     emissiveBoost: 0.1,
   },
   typhoon_s: {
@@ -78,24 +78,25 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     targetLength: 9.8,
     lengthAxis: 'z',
     rotationY: 0,
-    spanHalf: 3.1,
-    wingY: -0.05,
+    spanHalf: 3.2,
+    wingY: -0.08,
     // #3: Crimson-White-Cyan Racer — twin vivid cyan flames dead-center inside recessed rear bores
     nozzlePositions: [
-      [-0.83, -0.05, 4.21],
-      [0.83, -0.05, 4.21],
+      [-0.83, -0.21, 4.17],
+      [0.83, -0.21, 4.17],
     ],
     nozzleRadius: 0.3,
     exhaustStyle: 'clean_flame',
     missileScale: 0.94,
-    mountStyle: 'twin_struts',
+    mountStyle: 'top_rail',
+    // #3: Mounted cleanly ON TOP-SIDES of the crimson swept wings (zero clash with lower wing contour!)
     hardpoints: [
-      [-1.56, -0.52, 1.35],
-      [1.56, -0.52, 1.35],
-      [-2.15, -0.52, 1.95],
-      [2.15, -0.52, 1.95],
+      [-1.58, 0.18, 1.58],
+      [1.58, 0.18, 1.58],
+      [-2.18, 0.11, 2.08],
+      [2.18, 0.11, 2.08],
     ],
-    strutAnchorOffset: [0, 0.3, 0],
+    strutAnchorOffset: [0, -0.22, 0],
     emissiveBoost: 0.1,
   },
   yastreb_m: {
@@ -103,22 +104,22 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     targetLength: 9.6,
     lengthAxis: 'z',
     rotationY: 0,
-    spanHalf: 4.2,
+    spanHalf: 4.15,
     wingY: 0.0,
-    // #4: Crisp Red-White X-Wing — single bold central reactor flame dead-center at [0, 0, 4.57]
-    nozzlePositions: [[0, 0.0, 4.57]],
-    nozzleRadius: 0.42,
+    // #4: Crisp Red-White X-Wing — single bold central reactor flame dead-center at [0, 0, 4.53]
+    nozzlePositions: [[0, 0.0, 4.53]],
+    nozzleRadius: 0.41,
     exhaustStyle: 'clean_flame',
-    missileScale: 0.94,
-    mountStyle: 'wingtip_collar',
-    // #4: 4 unique X-wing proton torpedoes mounted flush on all 4 exact wingtip mounts
+    missileScale: 0.74,
+    mountStyle: 'wingtip_side_rail',
+    // #4: 4 clearly separate proton torpedoes clipped onto exterior wingtip launch rail brackets!
     hardpoints: [
-      [-4.07, 1.49, 1.77],
-      [4.07, 1.49, 1.77],
-      [-4.07, -1.49, 1.77],
-      [4.07, -1.49, 1.77],
+      [-4.24, 1.49, 1.72],
+      [4.24, 1.49, 1.72],
+      [-4.24, -1.49, 1.72],
+      [4.24, -1.49, 1.72],
     ],
-    strutAnchorOffset: [0, 0, 0],
+    strutAnchorOffset: [0.22, 0, 0],
     emissiveBoost: 0.1,
   },
   valkyrie_gt: {
@@ -128,21 +129,21 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     rotationY: 0,
     spanHalf: 4.75,
     wingY: -0.45,
-    // #5: Stealth Gunmetal Twin-Boom — monolithic rear shroud slit at [0, -0.08, 1.73] (ZERO gap!)
+    // #5: Stealth Gunmetal Twin-Boom — monolithic rectangular 2D thrust-vectoring slit at [0, -0.08, 1.73]
     nozzlePositions: [[0, -0.08, 1.73]],
     nozzleRadius: 0.28,
     exhaustStyle: 'narrow_slit',
     wakeTrail: true,
-    missileScale: 0.9,
+    missileScale: 0.72,
     mountStyle: 'twin_struts',
-    // Cleanly suspended below & behind the drooping swept wings
+    // Compact proportional stealth darts suspended cleanly beneath the swept wings
     hardpoints: [
-      [-1.72, -0.82, 0.72],
-      [1.72, -0.82, 0.72],
-      [-2.85, -1.08, 0.98],
-      [2.85, -1.08, 0.98],
+      [-1.72, -0.78, 0.72],
+      [1.72, -0.78, 0.72],
+      [-2.82, -1.02, 0.96],
+      [2.82, -1.02, 0.96],
     ],
-    strutAnchorOffset: [0, 0.34, -0.22],
+    strutAnchorOffset: [0, 0.30, -0.18],
     emissiveBoost: 0.1,
   },
   buran_9: {
@@ -151,20 +152,20 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     lengthAxis: 'z',
     rotationY: 0,
     spanHalf: 2.65,
-    wingY: -0.45,
-    // #6: Midnight-Navy & Electric-Blue Corvette — monolithic central rear thruster at [0, -0.37, 4.29]
-    nozzlePositions: [[0, -0.37, 4.29]],
-    nozzleRadius: 0.36,
+    wingY: -0.48,
+    // #6: Faceted Midnight-Navy & Electric-Blue Interceptor — monolithic central rear thruster
+    nozzlePositions: [[0, -0.41, 4.39]],
+    nozzleRadius: 0.33,
     exhaustStyle: 'clean_flame',
-    missileScale: 0.92,
-    mountStyle: 'side_struts',
+    missileScale: 0.72,
+    mountStyle: 'twin_struts',
     hardpoints: [
-      [-2.15, -0.92, 0.65],
-      [2.15, -0.92, 0.65],
-      [-2.42, -0.88, 1.45],
-      [2.42, -0.88, 1.45],
+      [-1.68, -0.84, 0.52],
+      [1.68, -0.84, 0.52],
+      [-2.18, -0.82, 1.25],
+      [2.18, -0.82, 1.25],
     ],
-    strutAnchorOffset: [-0.26, 0.24, 0],
+    strutAnchorOffset: [0, 0.22, 0],
     emissiveBoost: 0.1,
   },
   phantom_x: {
@@ -172,24 +173,25 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     targetLength: 9.2,
     lengthAxis: 'z',
     rotationY: 0,
-    spanHalf: 3.55,
-    wingY: -0.32,
-    // #7: Matte-Black & Electric-Cyan Gunship — twin vivid cyan flames dead-center out of upper ribbed barrels
+    spanHalf: 3.65,
+    wingY: -0.36,
+    // #7: Matte-Black & Electric-Cyan Gunship — twin vivid cyan flames out of upper ribbed barrels
     nozzlePositions: [
-      [-0.73, 0.32, 4.48],
-      [0.73, 0.32, 4.48],
+      [-0.73, 0.31, 4.44],
+      [0.73, 0.31, 4.44],
     ],
     nozzleRadius: 0.33,
     exhaustStyle: 'clean_flame',
-    missileScale: 0.92,
-    mountStyle: 'twin_struts',
+    missileScale: 0.68,
+    mountStyle: 'wingtip_over_under',
+    // #7: Stacked cleanly OVER and UNDER the outer wingtip weapon blocks (zero collision with inner wing pods!)
     hardpoints: [
-      [-1.7, -0.78, 0.72],
-      [1.7, -0.78, 0.72],
-      [-2.62, -0.68, 1.05],
-      [2.62, -0.68, 1.05],
+      [-3.49, -0.66, 0.98],
+      [3.49, -0.66, 0.98],
+      [-3.49, -0.06, 0.98],
+      [3.49, -0.06, 0.98],
     ],
-    strutAnchorOffset: [0, 0.32, 0],
+    strutAnchorOffset: [0, 0.20, 0],
     emissiveBoost: 0.12,
   },
   mirage_v: {
@@ -197,24 +199,25 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     targetLength: 9.4,
     lengthAxis: 'z',
     rotationY: 0,
-    spanHalf: 3.1,
-    wingY: -0.92,
-    // #8: Glossy Obsidian Orbital Interceptor — twin blue flames strictly out of BOTH side-wing engine pods!
+    spanHalf: 2.8,
+    wingY: -0.54,
+    // #8: Sleek Glossy Obsidian Orbital Interceptor — twin blue flames strictly out of BOTH side-wing engine pods!
     nozzlePositions: [
-      [-2.46, -1.12, 2.19],
-      [2.46, -1.12, 2.19],
+      [-2.46, -0.73, 2.16],
+      [2.46, -0.73, 2.16],
     ],
-    nozzleRadius: 0.34,
+    nozzleRadius: 0.24,
     exhaustStyle: 'clean_flame',
-    missileScale: 0.88,
+    missileScale: 0.58,
     mountStyle: 'twin_struts',
+    // #8: 2 compact proportional missiles neatly side-by-side UNDER EACH WING (NEVER under outer turbine pods!)
     hardpoints: [
-      [-1.45, -1.05, 1.38],
-      [1.45, -1.05, 1.38],
-      [-2.46, -1.78, 0.85],
-      [2.46, -1.78, 0.85],
+      [-1.02, -0.56, 1.15],
+      [1.02, -0.56, 1.15],
+      [-1.58, -0.70, 1.32],
+      [1.58, -0.70, 1.32],
     ],
-    strutAnchorOffset: [0, 0.28, 0],
+    strutAnchorOffset: [0, 0.20, 0],
     emissiveBoost: 0.12,
     isGlossyHull: true,
   },
@@ -223,24 +226,24 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     targetLength: 9.6,
     lengthAxis: 'z',
     rotationY: 0,
-    spanHalf: 4.15,
-    wingY: -0.65,
-    // #9: Hypersonic Matte-Slate Darkstar — twin flush stealth flames tucked neatly under trailing deck
+    spanHalf: 4.35,
+    wingY: -0.60,
+    // #9: Hypersonic SR-72 Darkstar — twin flush stealth flames tucked neatly inside rear trapezoidal shrouds
     nozzlePositions: [
-      [-1.14, -0.71, 4.46],
-      [1.14, -0.71, 4.46],
+      [-1.18, -0.67, 4.76],
+      [1.18, -0.67, 4.76],
     ],
-    nozzleRadius: 0.3,
+    nozzleRadius: 0.24,
     exhaustStyle: 'clean_flame',
-    missileScale: 0.9,
+    missileScale: 0.68,
     mountStyle: 'twin_struts',
     hardpoints: [
-      [-1.66, -1.05, 1.35],
-      [1.66, -1.05, 1.35],
-      [-2.45, -1.05, 2.1],
-      [2.45, -1.05, 2.1],
+      [-1.98, -0.86, 1.85],
+      [1.98, -0.86, 1.85],
+      [-2.82, -0.84, 2.55],
+      [2.82, -0.84, 2.55],
     ],
-    strutAnchorOffset: [0, 0.28, 0],
+    strutAnchorOffset: [0, 0.22, 0],
     emissiveBoost: 0.12,
   },
   sokol_x_gold: {
@@ -258,15 +261,15 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     ],
     nozzleRadius: 0.42,
     exhaustStyle: 'clean_flame',
-    missileScale: 1.0,
+    missileScale: 0.84,
     mountStyle: 'twin_struts',
     hardpoints: [
-      [-2.15, -0.58, 1.45],
-      [2.15, -0.58, 1.45],
-      [-3.15, -0.58, 2.15],
-      [3.15, -0.58, 2.15],
+      [-2.15, -0.56, 1.45],
+      [2.15, -0.56, 1.45],
+      [-3.15, -0.56, 2.15],
+      [3.15, -0.56, 2.15],
     ],
-    strutAnchorOffset: [0, 0.32, 0],
+    strutAnchorOffset: [0, 0.30, 0],
     emissiveBoost: 0.1,
   },
 };
@@ -282,29 +285,48 @@ function createTwinMicroStruts(
   hx: number,
   hy: number,
   hz: number,
+  slotIndex: number,
   spec: StarshipGlbSpec,
   strutMat: THREE.Material
 ): THREE.Group {
   const g = new THREE.Group();
-  if (spec.mountStyle === 'wingtip_collar') {
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.38, 12), strutMat);
-    collar.rotation.x = Math.PI / 2;
-    collar.position.set(hx, hy, hz + 0.12);
-    g.add(collar);
+  const sideSign = hx < 0 ? -1 : hx > 0 ? 1 : 0;
+
+  if (spec.mountStyle === 'wingtip_side_rail') {
+    // Crisp exterior horizontal wingtip launch rail bracket (#4 X-Wing): clearly shows missile clipped onto tip!
+    const railBar = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.05, 0.72), strutMat);
+    railBar.position.set(hx - sideSign * 0.12, hy, hz);
+    g.add(railBar);
+    for (const dz of [-0.26, 0.26]) {
+      const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.036, 0.06), strutMat);
+      clamp.position.set(hx - sideSign * 0.11, hy, hz + dz);
+      g.add(clamp);
+    }
     return g;
   }
 
   const [ox, oy, oz] = spec.strutAnchorOffset;
-  const sideSign = hx < 0 ? -1 : hx > 0 ? 1 : 0;
-  const targetX = spec.mountStyle === 'side_struts' ? hx - sideSign * Math.abs(ox) : hx;
-  const targetY = hy + oy;
+  let targetY = hy + oy;
+  let startYOffset = oy >= 0 ? 0.05 : -0.05;
 
-  const rodGeo = new THREE.CylinderGeometry(0.02, 0.02, 1.0, 8);
-  for (const dz of [-0.34, 0.34]) {
-    const pStart = new THREE.Vector3(hx, hy + 0.06, hz + dz);
+  if (spec.mountStyle === 'wingtip_over_under') {
+    // Slots 0,1 sit BELOW wingtip block (struts reach UP); slots 2,3 sit ABOVE wingtip block (struts reach DOWN)
+    const isUpperSlot = slotIndex >= 2;
+    targetY = isUpperSlot ? hy - Math.abs(oy) : hy + Math.abs(oy);
+    startYOffset = isUpperSlot ? -0.05 : 0.05;
+  } else if (spec.mountStyle === 'top_rail') {
+    targetY = hy - Math.abs(oy);
+    startYOffset = -0.05;
+  }
+
+  const targetX = spec.mountStyle === 'side_struts' ? hx - sideSign * Math.abs(ox) : hx;
+  const rodGeo = new THREE.CylinderGeometry(0.018, 0.018, 1.0, 8);
+  const spreadZ = spec.missileScale < 0.7 ? 0.22 : 0.30;
+  for (const dz of [-spreadZ, spreadZ]) {
+    const pStart = new THREE.Vector3(hx, hy + startYOffset, hz + dz);
     const pEnd = new THREE.Vector3(targetX, targetY, hz + dz + oz);
     const dir = pEnd.clone().sub(pStart);
-    const len = Math.max(0.06, dir.length());
+    const len = Math.max(0.05, dir.length());
     const rod = new THREE.Mesh(rodGeo, strutMat);
     rod.position.copy(pStart).addScaledVector(dir, 0.5);
     rod.scale.set(1, len, 1);
@@ -367,19 +389,29 @@ function normalizeShipTemplate(rawScene: THREE.Group, def: PlaneDef, spec: Stars
           phys.needsUpdate = true;
           return phys;
         }
-        // Preserve authored Blender PBR materials (e.g. White Cruiser #1, CockpitMirrorGlass, TitaniumNozzleRim)
+        // Preserve authored Blender PBR materials: true metallic alloys (silver/titanium/steel/chrome)
+        // keep crisp metallic sheen (ZERO plastic look!), while painted hulls keep saturated aerospace color!
         const isMirrorGlass = m.roughness < 0.08 || /glass|window|mirror/i.test(m.name || '');
+        const isTrueMetal =
+          !isMirrorGlass &&
+          (m.metalness >= 0.55 || /silver|titanium|steel|chrome|metal|gunmetal|iron/i.test(m.name || ''));
         const hasOwnEmissive = m.emissive.r + m.emissive.g + m.emissive.b > 0.05;
-        // Painted hull: keep the authored paint color rich & saturated (no color-mixed glow,
-        // tamed metal/env reflections so red stays red, navy stays navy, black stays black).
         const phys = new THREE.MeshPhysicalMaterial({
           color: m.color.clone(),
-          metalness: isMirrorGlass ? m.metalness : Math.min(m.metalness, 0.35),
-          roughness: isMirrorGlass ? m.roughness : Math.max(m.roughness, 0.32),
-          clearcoat: isMirrorGlass ? 1.0 : spec.isGlossyHull ? 0.7 : 0.18,
-          clearcoatRoughness: isMirrorGlass ? 0.03 : 0.22,
-          reflectivity: isMirrorGlass ? 0.98 : 0.45,
-          envMapIntensity: isMirrorGlass ? 1.6 : spec.isGlossyHull ? 0.9 : 0.55,
+          metalness: isMirrorGlass
+            ? m.metalness
+            : isTrueMetal
+            ? Math.min(0.94, Math.max(0.62, m.metalness))
+            : Math.min(m.metalness, 0.35),
+          roughness: isMirrorGlass
+            ? m.roughness
+            : isTrueMetal
+            ? Math.max(0.14, Math.min(0.36, m.roughness))
+            : Math.max(m.roughness, 0.28),
+          clearcoat: isMirrorGlass ? 1.0 : spec.isGlossyHull ? 0.85 : isTrueMetal ? 0.24 : 0.22,
+          clearcoatRoughness: isMirrorGlass ? 0.02 : spec.isGlossyHull ? 0.05 : 0.20,
+          reflectivity: isMirrorGlass ? 0.98 : isTrueMetal ? 0.86 : 0.50,
+          envMapIntensity: isMirrorGlass ? 1.65 : isTrueMetal ? 1.15 : spec.isGlossyHull ? 1.05 : 0.62,
           emissive: hasOwnEmissive ? m.emissive.clone() : new THREE.Color(0x000000),
           emissiveIntensity: hasOwnEmissive ? m.emissiveIntensity : 0,
           flatShading: false,
@@ -490,7 +522,7 @@ export function buildStarshipGlbRig(
     : 0;
   for (let i = 0; i < baySlots; i++) {
     const [hx, hy, hz] = spec.hardpoints[i];
-    const struts = createTwinMicroStruts(hx, hy, hz, spec, strutMat);
+    const struts = createTwinMicroStruts(hx, hy, hz, i, spec, strutMat);
     root.add(struts);
     const m = createPlaneMatchedMissile(def.id, spec.missileScale);
     m.position.set(hx, hy, hz);
