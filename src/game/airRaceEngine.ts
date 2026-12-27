@@ -31,6 +31,7 @@ import {
   buildPlaneFromDef,
 } from './aircraftBuilder';
 import { createPlaneMatchedMissile } from './models/aircraftGeoUtils';
+import { createBespokeBlenderMissile } from './models/shipGlbLoader';
 import {
   canEnemyFireForward,
   computeCombatIntensityProfile,
@@ -484,6 +485,10 @@ export class AirRaceEngine {
   private hitFlashTimer = 0;
   private cameraFov = 60;
   private cameraTrauma = 0;
+  private camSmoothFollowDist = 8.6;
+  private camSmoothBankShift = 0;
+  private camSmoothPitchLift = 0;
+  private camClock = 0;
   // Short, damped aircraft attitude response after a direct hit; forward speed is untouched.
   private hitWobbleTime = -1;
   private hitWobbleStrength = 0;
@@ -1403,9 +1408,9 @@ export class AirRaceEngine {
           glowLevel === 3 ? 6.2 * pulse : glowLevel === 2 ? 3.2 * pulse : glowLevel === 1 ? 1.45 * pulse : 0;
       }
 
-      // High-altitude hero 3/4 camera framing the jet cleanly against sky & distant horizon with canyon valley below
-      this.camera.position.set(anchor.x + 8.6, anchor.y - 1.35, anchor.z + 10.4);
-      this.camera.lookAt(anchor.x, anchor.y + 0.35, anchor.z);
+      // Elevated hero 3/4 showcase camera angled gently downward (~18 deg) so top hull, cockpit, wings & missiles read clearly!
+      this.camera.position.set(anchor.x + 8.6, anchor.y + 3.45, anchor.z + 10.6);
+      this.camera.lookAt(anchor.x, anchor.y - 0.15, anchor.z);
       if (Math.abs(this.camera.fov - 42) > 0.2) {
         this.camera.fov = 42;
         this.camera.updateProjectionMatrix();
@@ -1898,18 +1903,33 @@ export class AirRaceEngine {
         }
       }
 
-      const rocket = createPlaneMatchedMissile(this.planeDef.id, 1.32);
+      const rocket = createBespokeBlenderMissile(this.planeDef.id, 1.38);
 
+      // Punchy twin-layer plasma ignition plume on the launched futuristic rocket
+      const plumeColor =
+        this.planeDef.id === 'sokol_x_gold' || this.planeDef.id === 'thunder_s'
+          ? 0xfbbf24
+          : this.planeDef.id === 'typhoon_s' || this.planeDef.id === 'yastreb_m'
+          ? 0x38e8ff
+          : 0xff6a24;
       const plume = new THREE.Mesh(
-        new THREE.ConeGeometry(0.22, 1.35, 8),
+        new THREE.ConeGeometry(0.26, 1.85, 10),
         new THREE.MeshBasicMaterial({
-          color: this.planeDef.id === 'sokol_x_gold' ? 0xfbbf24 : 0xff5a1f,
+          color: plumeColor,
           transparent: true,
-          opacity: 0.9,
+          opacity: 0.88,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
         })
       );
       plume.rotation.x = Math.PI / 2;
-      plume.position.z = 1.9;
+      plume.position.z = 2.05;
+      const innerPlume = new THREE.Mesh(
+        new THREE.ConeGeometry(0.12, 1.05, 8),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.92 })
+      );
+      innerPlume.position.y = 0.28;
+      plume.add(innerPlume);
       rocket.add(plume);
 
       if (this.playerRig) {
@@ -1930,6 +1950,10 @@ export class AirRaceEngine {
       } else {
         rocket.position.addScaledVector(forward, 0.9);
       }
+
+      // Crisp launch ignition burst & subtle recoil kick so firing missiles feels visceral & distinct!
+      this.spawnSmokePuff(rocket.position.clone(), false, 1.55, forward.clone().multiplyScalar(-18));
+      this.cameraTrauma = Math.min(0.65, this.cameraTrauma + 0.14);
       this.fxGroup.add(rocket);
 
       const target = s === 0 ? primaryTarget : secondaryTarget;
@@ -2236,50 +2260,89 @@ export class AirRaceEngine {
     const group = new THREE.Group();
     group.position.copy(pos);
 
+    // Multi-layered cinematic impact / takedown blast: blinding flash core + fiery plasma sphere + dual shock rings + hot shards + dark smoke!
     const fireball = new THREE.Mesh(
-      new THREE.SphereGeometry(huge ? 2.3 : 1.45, 12, 10),
+      new THREE.SphereGeometry(huge ? 2.9 : 1.75, 16, 12),
       new THREE.MeshBasicMaterial({
-        color: 0xf97316,
+        color: huge ? 0xff6a1a : 0xf97316,
         transparent: true,
-        opacity: 0.64,
+        opacity: 0.78,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
+    const whiteFlash = new THREE.Mesh(
+      new THREE.SphereGeometry(huge ? 1.55 : 0.95, 12, 10),
+      new THREE.MeshBasicMaterial({
+        color: 0xfff8dc,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    fireball.add(whiteFlash);
     group.add(fireball);
 
     const shockRing = new THREE.Mesh(
-      new THREE.TorusGeometry(huge ? 2.6 : 1.55, 0.34, 8, 22),
+      new THREE.TorusGeometry(huge ? 3.2 : 1.85, huge ? 0.42 : 0.28, 10, 28),
       new THREE.MeshBasicMaterial({
-        color: 0xfef08a,
+        color: huge ? 0x7dd3fc : 0xfef08a,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.85,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
     shockRing.lookAt(this.camera.position);
+    if (huge) {
+      const innerRing = new THREE.Mesh(
+        new THREE.TorusGeometry(2.1, 0.24, 8, 24),
+        new THREE.MeshBasicMaterial({
+          color: 0xfde047,
+          transparent: true,
+          opacity: 0.82,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      innerRing.rotation.x = Math.PI * 0.42;
+      shockRing.add(innerRing);
+    }
     group.add(shockRing);
 
     const shards: { mesh: THREE.Mesh; vel: THREE.Vector3 }[] = [];
-    const shardGeo = new THREE.BoxGeometry(0.65, 0.35, 1.1);
-    const shardMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.4 });
-    const count = huge ? 12 : 6;
+    const shardGeo = new THREE.BoxGeometry(0.72, 0.34, 1.25);
+    const hotShardMat = new THREE.MeshBasicMaterial({ color: 0xffb347 });
+    const darkShardMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.82, roughness: 0.32 });
+    const count = huge ? 18 : 8;
     for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(shardGeo, shardMat);
+      const m = new THREE.Mesh(shardGeo, i % 3 === 0 ? hotShardMat : darkShardMat);
+      m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
       group.add(m);
+      const speed = huge ? 62 : 42;
       shards.push({
         mesh: m,
         vel: new THREE.Vector3(
-          (Math.random() - 0.5) * 44,
-          (Math.random() - 0.2) * 34,
-          (Math.random() - 0.5) * 44
+          (Math.random() - 0.5) * speed,
+          (Math.random() - 0.25) * speed * 0.8,
+          (Math.random() - 0.5) * speed
         ),
       });
     }
 
+    // Immediate billowing dark smoke burst for tactile impact weight
+    const smokeCount = huge ? 4 : 2;
+    for (let k = 0; k < smokeCount; k++) {
+      this.spawnSmokePuff(
+        pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 4)),
+        true,
+        huge ? 2.4 : 1.45
+      );
+    }
+
     this.fxGroup.add(group);
-    this.explosions.push({ group, fireball, shockRing, shards, age: 0, maxAge: huge ? 0.72 : 0.45 });
+    this.explosions.push({ group, fireball, shockRing, shards, age: 0, maxAge: huge ? 0.86 : 0.52 });
   }
 
   private spawnSmokePuff(
@@ -2826,8 +2889,23 @@ export class AirRaceEngine {
     }
 
     const agility = computeFlightAgility(this.planeDef.index, this.stats.handling);
-    const latSpeed = agility.lateralSpeed;
-    const vertSpeed = agility.verticalSpeed;
+    // Bespoke aerodynamic weight, inertia & roll feel per ship silhouette so every starship flies distinctly!
+    const shipFeelById: Record<string, { latMult: number; vertMult: number; dampMult: number; rollDamp: number; bankMult: number }> = {
+      strizh_1:     { latMult: 0.90, vertMult: 0.88, dampMult: 0.76, rollDamp: 7.5,  bankMult: 0.86 }, // Heavy Starfleet cruiser: stately smooth glide
+      korsar_2:     { latMult: 0.96, vertMult: 0.92, dampMult: 0.84, rollDamp: 9.2,  bankMult: 0.92 }, // SR-71 Blackbird: high-speed straight stability
+      typhoon_s:    { latMult: 1.08, vertMult: 1.06, dampMult: 1.12, rollDamp: 14.5, bankMult: 1.12 }, // Crimson Racer: snappy racing carve
+      yastreb_m:    { latMult: 1.05, vertMult: 1.08, dampMult: 1.08, rollDamp: 13.8, bankMult: 1.08 }, // X-Wing: agile dogfighter pitch/roll
+      valkyrie_gt:  { latMult: 1.12, vertMult: 1.10, dampMult: 1.18, rollDamp: 16.0, bankMult: 1.16 }, // Stealth Twin-Boom: featherweight razor reflexes
+      buran_9:      { latMult: 0.94, vertMult: 0.95, dampMult: 0.82, rollDamp: 8.6,  bankMult: 0.90 }, // Armored Corvette: weighty confident inertia
+      phantom_x:    { latMult: 0.98, vertMult: 1.00, dampMult: 0.90, rollDamp: 10.2, bankMult: 0.95 }, // Heavy Gunship: rock-steady weapons platform
+      mirage_v:     { latMult: 1.10, vertMult: 1.06, dampMult: 1.15, rollDamp: 16.5, bankMult: 1.18 }, // Glossy Needle Interceptor: ultra-low-drag snap roll
+      thunder_s:    { latMult: 1.12, vertMult: 1.12, dampMult: 1.14, rollDamp: 15.2, bankMult: 1.12 }, // SR-72 Darkstar: hypersonic precision sweep
+      sokol_x_gold: { latMult: 1.14, vertMult: 1.14, dampMult: 1.22, rollDamp: 15.8, bankMult: 1.10 }, // Flagship Zenith: effortless apex control
+    };
+    const feel = shipFeelById[this.planeDef.id] ?? { latMult: 1, vertMult: 1, dampMult: 1, rollDamp: 12, bankMult: 1 };
+    const latSpeed = agility.lateralSpeed * feel.latMult;
+    const vertSpeed = agility.verticalSpeed * feel.vertMult;
+    const responseDamp = agility.responseDamping * feel.dampMult;
     let visualRollInput = 0;
     let visualPitchInput = 0;
 
@@ -2848,15 +2926,15 @@ export class AirRaceEngine {
         -vertSpeed,
         vertSpeed
       );
-      this.velX = THREE.MathUtils.damp(this.velX, desiredVelX, agility.responseDamping, dt);
-      this.velY = THREE.MathUtils.damp(this.velY, desiredVelY, agility.responseDamping, dt);
+      this.velX = THREE.MathUtils.damp(this.velX, desiredVelX, responseDamp, dt);
+      this.velY = THREE.MathUtils.damp(this.velY, desiredVelY, responseDamp, dt);
       visualRollInput = THREE.MathUtils.clamp(this.velX / (latSpeed * 0.62), -1, 1);
       visualPitchInput = THREE.MathUtils.clamp(this.velY / (vertSpeed * 0.6), -1, 1);
     } else {
       const inputX = THREE.MathUtils.clamp(steerRight + this.touchSteer.x, -1, 1);
       const inputY = THREE.MathUtils.clamp(steerUp + this.touchSteer.y, -1, 1);
-      this.velX = THREE.MathUtils.damp(this.velX, inputX * latSpeed, agility.responseDamping, dt);
-      this.velY = THREE.MathUtils.damp(this.velY, inputY * vertSpeed, agility.responseDamping, dt);
+      this.velX = THREE.MathUtils.damp(this.velX, inputX * latSpeed, responseDamp, dt);
+      this.velY = THREE.MathUtils.damp(this.velY, inputY * vertSpeed, responseDamp, dt);
       visualRollInput = inputX;
       visualPitchInput = inputY;
     }
@@ -2875,8 +2953,8 @@ export class AirRaceEngine {
     this.offsetX = THREE.MathUtils.clamp(this.offsetX + this.velX * dt, -38, 38);
     this.offsetY = THREE.MathUtils.clamp(this.offsetY + this.velY * dt, -18, 24);
 
-    this.bankRoll = THREE.MathUtils.damp(this.bankRoll, visualRollInput * agility.maxBankRad, 13.0, dt);
-    this.pitchAngle = THREE.MathUtils.damp(this.pitchAngle, visualPitchInput * agility.maxPitchRad, 13.0, dt);
+    this.bankRoll = THREE.MathUtils.damp(this.bankRoll, visualRollInput * agility.maxBankRad * feel.bankMult, feel.rollDamp, dt);
+    this.pitchAngle = THREE.MathUtils.damp(this.pitchAngle, visualPitchInput * agility.maxPitchRad, feel.rollDamp * 0.92, dt);
 
     // Advance along Start -> Finish spline (speedKmh * 0.32 units/sec gives crisp 45..60s)
     const worldSpeedUnits = this.speedKmh * 0.32;
@@ -4024,27 +4102,33 @@ export class AirRaceEngine {
       return;
     }
 
-    // DEFAULT: ORIGINAL CLOSE-UP HEROIC OVER-THE-TAIL CHASE CAM
+    // SILKY-SMOOTH ZERO-JITTER OVER-THE-TAIL CHASE CAM:
+    // Lock longitudinal position strictly to pPos along _tangent (eliminates 100% of dt-lag ship jitter!),
+    // while smoothly damping ONLY local follow distance, lateral bank swing, and vertical pitch lift!
+    this.camClock += dt;
     const isPortrait = this.camera.aspect < 0.9;
-    const baseDist = isPortrait ? 11.4 : 8.6;
-    const followDist = this.boosting ? baseDist + 1.05 : baseDist;
-    const camUp = isPortrait ? 3.2 : 2.55;
-    _v1
+    const baseDist = isPortrait ? 11.4 : 8.8;
+    const targetDist = this.boosting ? baseDist + 1.15 : baseDist;
+    const camUp = isPortrait ? 3.2 : 2.65;
+
+    this.camSmoothFollowDist = THREE.MathUtils.damp(this.camSmoothFollowDist, targetDist, 7.5, dt);
+    this.camSmoothBankShift = THREE.MathUtils.damp(this.camSmoothBankShift, -this.bankRoll * 1.15, 9.5, dt);
+    this.camSmoothPitchLift = THREE.MathUtils.damp(this.camSmoothPitchLift, -this.pitchAngle * 0.85, 9.5, dt);
+
+    this.camera.position
       .copy(pPos)
-      .addScaledVector(_tangent, -followDist)
-      .addScaledVector(_up, camUp)
-      .addScaledVector(_right, -this.bankRoll * 1.15);
+      .addScaledVector(_tangent, -this.camSmoothFollowDist)
+      .addScaledVector(_up, camUp + this.camSmoothPitchLift)
+      .addScaledVector(_right, this.camSmoothBankShift);
 
-    const k = 1 - Math.exp(-13.0 * dt);
-    this.camera.position.lerp(_v1, k);
-
+    // Smooth sinusoidal damped impact camera kick ONLY on real hits/launches (ZERO random frame-to-frame jitter!)
     if (this.cameraTrauma > 0.01) {
-      const sh = this.cameraTrauma * this.cameraTrauma * 0.55;
-      this.camera.position.x += (Math.random() - 0.5) * sh;
-      this.camera.position.y += (Math.random() - 0.5) * sh;
+      const sh = this.cameraTrauma * this.cameraTrauma * 0.42;
+      this.camera.position.addScaledVector(_right, Math.sin(this.camClock * 38.0) * sh);
+      this.camera.position.addScaledVector(_up, Math.cos(this.camClock * 44.0) * sh * 0.72);
     }
 
-    _v2.copy(pPos).addScaledVector(_tangent, 24).addScaledVector(_up, 0.9);
+    _v2.copy(pPos).addScaledVector(_tangent, 24).addScaledVector(_up, 0.85);
     if (this.slowMoTimer > 0) {
       _v2.lerp(this.slowMoFocus, 0.55);
     }

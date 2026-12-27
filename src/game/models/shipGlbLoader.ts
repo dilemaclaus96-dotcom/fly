@@ -47,10 +47,11 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     ],
     nozzleRadius: 0.22,
     exhaustStyle: 'clean_flame',
-    missileScale: 0.82,
+    missileScale: 0.86,
     mountStyle: 'twin_struts',
-    hardpoints: [[0, -0.92, -1.85]],
-    strutAnchorOffset: [0, 0.26, 0],
+    // #1: Mounted cleanly under the center of the rectangular engineering hull (slightly back from saucer!)
+    hardpoints: [[0, -0.82, 0.28]],
+    strutAnchorOffset: [0, 0.30, 0],
     emissiveBoost: 0.08,
   },
   korsar_2: {
@@ -67,10 +68,10 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     ],
     nozzleRadius: 0.35,
     exhaustStyle: 'clean_flame',
-    missileScale: 0.78,
+    missileScale: 0.92,
     mountStyle: 'twin_struts',
-    hardpoints: [[0, -0.84, -0.2]],
-    strutAnchorOffset: [0, 0.22, 0],
+    hardpoints: [[0, -0.88, -0.2]],
+    strutAnchorOffset: [0, 0.24, 0],
     emissiveBoost: 0.1,
   },
   typhoon_s: {
@@ -276,6 +277,86 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
 
 const loader = new GLTFLoader();
 const templateCache = new Map<PlaneId, Promise<THREE.Group>>();
+const missileGlbCache = new Map<string, Promise<THREE.Group>>();
+
+const MISSILE_GLB_URLS: Record<PlaneId, string> = {
+  strizh_1: '/assets/missiles/missile_01.glb',
+  korsar_2: '/assets/missiles/missile_02.glb',
+  typhoon_s: '/assets/missiles/missile_03.glb',
+  yastreb_m: '/assets/missiles/missile_04.glb',
+  valkyrie_gt: '/assets/missiles/missile_05.glb',
+  buran_9: '/assets/missiles/missile_06.glb',
+  phantom_x: '/assets/missiles/missile_07.glb',
+  mirage_v: '/assets/missiles/missile_08.glb',
+  thunder_s: '/assets/missiles/missile_09.glb',
+  sokol_x_gold: '/assets/missiles/missile_10.glb',
+};
+
+function loadMissileGlbTemplate(url: string): Promise<THREE.Group> {
+  const cached = missileGlbCache.get(url);
+  if (cached) return cached;
+  const p = new Promise<THREE.Group>((resolve, reject) => {
+    loader.load(
+      url,
+      (gltf) => {
+        gltf.scene.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.castShadow = false;
+          mesh.receiveShadow = false;
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          const upgraded = mats.map((m) => {
+            if (m instanceof THREE.MeshStandardMaterial) {
+              const hasEmit = m.emissive.r + m.emissive.g + m.emissive.b > 0.05;
+              const phys = new THREE.MeshPhysicalMaterial({
+                color: m.color.clone(),
+                metalness: m.metalness,
+                roughness: Math.max(0.12, m.roughness),
+                clearcoat: 0.35,
+                clearcoatRoughness: 0.12,
+                envMapIntensity: 1.15,
+                emissive: hasEmit ? m.emissive.clone() : new THREE.Color(0x000000),
+                emissiveIntensity: hasEmit ? m.emissiveIntensity : 0,
+              });
+              phys.needsUpdate = true;
+              return phys;
+            }
+            return m;
+          });
+          mesh.material = Array.isArray(mesh.material) ? upgraded : upgraded[0];
+        });
+        resolve(gltf.scene);
+      },
+      undefined,
+      (err) => reject(err)
+    );
+  });
+  missileGlbCache.set(url, p);
+  return p;
+}
+
+/**
+ * Creates a bespoke futuristic Blender 5.3.1 missile for the given ship (with instant procedural fallback
+ * replaced seamlessly once the tiny ~18 KB .glb loads).
+ */
+export function createBespokeBlenderMissile(planeId: PlaneId, scale = 1.0): THREE.Group {
+  const holder = new THREE.Group();
+  const fallback = createPlaneMatchedMissile(planeId, scale);
+  holder.add(fallback);
+
+  const url = MISSILE_GLB_URLS[planeId];
+  if (url && typeof window !== 'undefined' && typeof fetch === 'function') {
+    void loadMissileGlbTemplate(url)
+      .then((tpl) => {
+        const inst = tpl.clone(true);
+        inst.scale.setScalar(scale);
+        holder.remove(fallback);
+        holder.add(inst);
+      })
+      .catch(() => {});
+  }
+  return holder;
+}
 
 /**
  * Slim twin aerodynamic micro-struts ("две палочки") attaching a missile directly to the
@@ -524,7 +605,7 @@ export function buildStarshipGlbRig(
     const [hx, hy, hz] = spec.hardpoints[i];
     const struts = createTwinMicroStruts(hx, hy, hz, i, spec, strutMat);
     root.add(struts);
-    const m = createPlaneMatchedMissile(def.id, spec.missileScale);
+    const m = createBespokeBlenderMissile(def.id, spec.missileScale);
     m.position.set(hx, hy, hz);
     m.visible = i < visibleMissiles;
     root.add(m);
