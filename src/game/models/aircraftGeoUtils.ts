@@ -643,6 +643,7 @@ export interface PlaneMissileStyleSpec {
   band2Hex: number;
   finHex: number;
   finTrimHex?: number;
+  plasmaHex?: number;
   metalness: number;
   roughness: number;
   radialSegs: number;
@@ -652,10 +653,187 @@ export interface PlaneMissileStyleSpec {
   xCruciform: boolean;
   stealthChined?: boolean;
   goldGlowTip?: boolean;
+  finStyle?:
+    | 'stubby_pod'
+    | 'needle_strake'
+    | 'spear_blade'
+    | 'proton_pod'
+    | 'stealth_forward'
+    | 'heavy_pod'
+    | 'stealth_rail'
+    | 'orbital_dart'
+    | 'diamond_blade'
+    | 'royal_hyper';
 }
 
 const PLANE_MISSILE_STYLES: Record<string, PlaneMissileStyleSpec> = {
-  // Falcon Gold (X-99 GOLD): Powerful, angular obsidian-black & burnished-gold stealth hyper-dart
+  // #1 Strizh / Iskra: Medium-length, slightly stout white-grey-orange tactical pod missile with cyan plasma collars
+  strizh_1: {
+    bodyHex: 0xe6edf5,
+    noseHex: 0xf97316,
+    bandHex: 0x38e8ff,
+    band2Hex: 0x334155,
+    finHex: 0x475569,
+    finTrimHex: 0xf97316,
+    plasmaHex: 0x38e8ff,
+    metalness: 0.56,
+    roughness: 0.28,
+    radialSegs: 12,
+    radius: 0.112,
+    length: 1.56,
+    noseLen: 0.36,
+    xCruciform: true,
+    finStyle: 'stubby_pod',
+  },
+  // #2 Korsar / SR-71: Sleek long carbon-black & silver titanium Mach-5 needle dart
+  korsar_2: {
+    bodyHex: 0x1c2129,
+    noseHex: 0xcbd5e1,
+    bandHex: 0x94a3b8,
+    band2Hex: 0xff9556,
+    finHex: 0x262d38,
+    finTrimHex: 0xe2e8f0,
+    plasmaHex: 0xffa64d,
+    metalness: 0.84,
+    roughness: 0.24,
+    radialSegs: 10,
+    radius: 0.072,
+    length: 2.04,
+    noseLen: 0.52,
+    xCruciform: false,
+    stealthChined: true,
+    finStyle: 'needle_strake',
+  },
+  // #3 Typhoon: Crimson-red & pearl-white spear torpedo with glowing cyan ion rings
+  typhoon_s: {
+    bodyHex: 0xc81e30,
+    noseHex: 0xf8fafc,
+    bandHex: 0x38e8ff,
+    band2Hex: 0xe2e8f0,
+    finHex: 0x991b29,
+    finTrimHex: 0x38e8ff,
+    plasmaHex: 0x38e8ff,
+    metalness: 0.58,
+    roughness: 0.26,
+    radialSegs: 10,
+    radius: 0.078,
+    length: 1.88,
+    noseLen: 0.44,
+    xCruciform: false,
+    finStyle: 'spear_blade',
+  },
+  // #4 Yastreb / X-Wing: Red & white wingtip proton torpedo with stepped accelerator collar
+  yastreb_m: {
+    bodyHex: 0xf1f5f9,
+    noseHex: 0xdc2626,
+    bandHex: 0xdc2626,
+    band2Hex: 0x334155,
+    finHex: 0xdc2626,
+    finTrimHex: 0xf8fafc,
+    plasmaHex: 0xff6b4a,
+    metalness: 0.52,
+    roughness: 0.3,
+    radialSegs: 12,
+    radius: 0.088,
+    length: 1.72,
+    noseLen: 0.38,
+    xCruciform: true,
+    finStyle: 'proton_pod',
+  },
+  // #5 Valkyrie: Medium faceted stealth gunmetal-silver interceptor dart with violet guidance bands
+  valkyrie_gt: {
+    bodyHex: 0x6b7788,
+    noseHex: 0x1e2430,
+    bandHex: 0xa78bfa,
+    band2Hex: 0x3b4454,
+    finHex: 0x2d3544,
+    finTrimHex: 0xc4b5fd,
+    plasmaHex: 0xa78bfa,
+    metalness: 0.72,
+    roughness: 0.28,
+    radialSegs: 6,
+    radius: 0.076,
+    length: 1.66,
+    noseLen: 0.4,
+    xCruciform: true,
+    stealthChined: true,
+    finStyle: 'stealth_forward',
+  },
+  // #6 Buran: Heavy armored light-silver & electric-blue side-pod torpedo (keeps 0xe2e8f0 hull)
+  buran_9: {
+    bodyHex: 0xe2e8f0,
+    noseHex: 0x1e3a8a,
+    bandHex: 0x38bdf8,
+    band2Hex: 0x1d4ed8,
+    finHex: 0x1e40af,
+    finTrimHex: 0x38bdf8,
+    plasmaHex: 0x38bdf8,
+    metalness: 0.68,
+    roughness: 0.26,
+    radialSegs: 8,
+    radius: 0.092,
+    length: 1.72,
+    noseLen: 0.36,
+    xCruciform: false,
+    finStyle: 'heavy_pod',
+  },
+  // #7 Phantom: Matte-black & electric-cyan octagonal stealth rail-missile
+  phantom_x: {
+    bodyHex: 0x1b202a,
+    noseHex: 0x0f172a,
+    bandHex: 0x22d3ee,
+    band2Hex: 0x334155,
+    finHex: 0x111827,
+    finTrimHex: 0x22d3ee,
+    plasmaHex: 0x22d3ee,
+    metalness: 0.76,
+    roughness: 0.3,
+    radialSegs: 8,
+    radius: 0.08,
+    length: 1.76,
+    noseLen: 0.42,
+    xCruciform: true,
+    stealthChined: true,
+    finStyle: 'stealth_rail',
+  },
+  // #8 Mirage: Compact glossy-black & chrome-white orbital teardrop torpedo
+  mirage_v: {
+    bodyHex: 0x11151d,
+    noseHex: 0xe2e8f0,
+    bandHex: 0x60a5fa,
+    band2Hex: 0xf8fafc,
+    finHex: 0x1e293b,
+    finTrimHex: 0xe2e8f0,
+    plasmaHex: 0x60a5fa,
+    metalness: 0.88,
+    roughness: 0.16,
+    radialSegs: 14,
+    radius: 0.082,
+    length: 1.56,
+    noseLen: 0.4,
+    xCruciform: false,
+    finStyle: 'orbital_dart',
+  },
+  // #9 Thunder / Darkstar: Matte-slate razor diamond hypersonic stealth blade-missile
+  thunder_s: {
+    bodyHex: 0x2b3140,
+    noseHex: 0x121622,
+    bandHex: 0xc084fc,
+    band2Hex: 0x475569,
+    finHex: 0x1b2030,
+    finTrimHex: 0xc084fc,
+    plasmaHex: 0xc084fc,
+    metalness: 0.82,
+    roughness: 0.28,
+    radialSegs: 4,
+    radius: 0.08,
+    length: 1.84,
+    noseLen: 0.48,
+    xCruciform: true,
+    stealthChined: true,
+    finStyle: 'diamond_blade',
+  },
+  // #10 Falcon Gold (X-99 GOLD): Obsidian-black & burnished-gold stealth hyper-dart (keeps 0x161923 hull)
   sokol_x_gold: {
     bodyHex: 0x161923,
     noseHex: 0xe5c07b,
@@ -663,6 +841,7 @@ const PLANE_MISSILE_STYLES: Record<string, PlaneMissileStyleSpec> = {
     band2Hex: 0xd4a64a,
     finHex: 0x11151e,
     finTrimHex: 0xe5c07b,
+    plasmaHex: 0xfbbf24,
     metalness: 0.86,
     roughness: 0.24,
     radialSegs: 6,
@@ -672,119 +851,7 @@ const PLANE_MISSILE_STYLES: Record<string, PlaneMissileStyleSpec> = {
     xCruciform: true,
     stealthChined: true,
     goldGlowTip: true,
-  },
-  // Striker (YF-23X): Faceted gunmetal-titanium stealth interceptor dart with brass collars
-  thunder_s: {
-    bodyHex: 0x2d343f,
-    noseHex: 0x161a22,
-    bandHex: 0xc89b42,
-    band2Hex: 0x475569,
-    finHex: 0x1f252e,
-    finTrimHex: 0xc89b42,
-    metalness: 0.8,
-    roughness: 0.3,
-    radialSegs: 6,
-    radius: 0.084,
-    length: 2.02,
-    noseLen: 0.45,
-    xCruciform: true,
-    stealthChined: true,
-  },
-  // Mirage (M-2000V): Sleek white-silver supersonic needle with cobalt-blue aero delta fins
-  mirage_v: {
-    bodyHex: 0xdce4ee,
-    noseHex: 0x17202b,
-    bandHex: 0x2563eb,
-    band2Hex: 0x93c5fd,
-    finHex: 0x2563eb,
-    finTrimHex: 0xe2e8f0,
-    metalness: 0.48,
-    roughness: 0.26,
-    radialSegs: 12,
-    radius: 0.068,
-    length: 1.98,
-    noseLen: 0.44,
-    xCruciform: false,
-  },
-  // Phantom (F-22X): Low-observable matte stealth gray fuselage + brushed amber-gold seeker collar
-  phantom_x: {
-    bodyHex: 0x5c6572,
-    noseHex: 0x2c333d,
-    bandHex: 0xd4a64a,
-    band2Hex: 0x3b424d,
-    finHex: 0x282e38,
-    finTrimHex: 0xd4a64a,
-    metalness: 0.65,
-    roughness: 0.36,
-    radialSegs: 8,
-    radius: 0.074,
-    length: 1.92,
-    noseLen: 0.42,
-    xCruciform: true,
-    stealthChined: true,
-  },
-  // Buran (F-15EX): Preserved crisp light-silver tactical air-to-air missile with red fins
-  buran_9: {
-    bodyHex: 0xe2e8f0,
-    noseHex: 0xcbd5e1,
-    bandHex: 0xeab308,
-    band2Hex: 0xdc2626,
-    finHex: 0xdc2626,
-    metalness: 0.38,
-    roughness: 0.34,
-    radialSegs: 10,
-    radius: 0.07,
-    length: 1.88,
-    noseLen: 0.38,
-    xCruciform: false,
-  },
-  // Valkyrie (SU-47): Arctic ice-steel interceptor missile with deep navy fins & crimson band
-  valkyrie_gt: {
-    bodyHex: 0x9bb2c7,
-    noseHex: 0xe2e8f0,
-    bandHex: 0xc81e1e,
-    band2Hex: 0x335370,
-    finHex: 0x314d68,
-    finTrimHex: 0x9bb2c7,
-    metalness: 0.56,
-    roughness: 0.3,
-    radialSegs: 10,
-    radius: 0.072,
-    length: 1.92,
-    noseLen: 0.4,
-    xCruciform: true,
-  },
-  // Hawk (MIG-31): Heavy long-range Mach-6 titanium missile with black radome & crimson chevron ring
-  yastreb_m: {
-    bodyHex: 0xb2bcc7,
-    noseHex: 0x1a2029,
-    bandHex: 0xdc2626,
-    band2Hex: 0x262b33,
-    finHex: 0x262b33,
-    finTrimHex: 0xdc2626,
-    metalness: 0.52,
-    roughness: 0.32,
-    radialSegs: 10,
-    radius: 0.084,
-    length: 2.04,
-    noseLen: 0.44,
-    xCruciform: false,
-  },
-  // Typhoon (SU-35S): Crisp sky-slate Flanker missile with Flanker-blue collar & red seeker ring
-  typhoon_s: {
-    bodyHex: 0xdbe7f2,
-    noseHex: 0xf8fafc,
-    bandHex: 0x3b82f6,
-    band2Hex: 0xdc2626,
-    finHex: 0x334155,
-    finTrimHex: 0x3b82f6,
-    metalness: 0.42,
-    roughness: 0.32,
-    radialSegs: 10,
-    radius: 0.072,
-    length: 1.88,
-    noseLen: 0.38,
-    xCruciform: false,
+    finStyle: 'royal_hyper',
   },
 };
 
@@ -895,30 +962,50 @@ export function createPlaneMatchedMissile(planeId?: string, scale = 1.0): THREE.
       })
     : finMat;
 
-  const finCluster = new THREE.Group();
-  const rearFinGeo = createSweptDeltaFinGeo(0.32, 0.16, 0.17, 0.016);
-  const foreFinGeo = createSweptDeltaFinGeo(0.2, 0.1, 0.11, 0.014);
+  // Glowing plasma energy collar / warhead rings customized per ship silhouette
+  const plasmaGlowMat = spec.plasmaHex
+    ? new THREE.MeshBasicMaterial({ color: spec.plasmaHex, toneMapped: false })
+    : null;
 
-  for (let i = 0; i < 4; i++) {
-    const angle = (i * Math.PI) / 2;
+  const finCluster = new THREE.Group();
+  const isStubby = spec.finStyle === 'stubby_pod' || spec.finStyle === 'proton_pod' || spec.finStyle === 'heavy_pod';
+  const isLongStrake = spec.finStyle === 'needle_strake' || spec.finStyle === 'diamond_blade' || spec.finStyle === 'stealth_rail';
+  const rearFinGeo = isStubby
+    ? createSweptDeltaFinGeo(0.28, 0.2, 0.14, 0.022)
+    : isLongStrake
+    ? createSweptDeltaFinGeo(0.46, 0.14, 0.15, 0.015)
+    : createSweptDeltaFinGeo(0.32, 0.16, 0.17, 0.016);
+  const foreFinGeo = createSweptDeltaFinGeo(0.2, 0.1, 0.11, 0.014);
+  const finCount = spec.finStyle === 'heavy_pod' ? 2 : spec.finStyle === 'orbital_dart' ? 3 : 4;
+
+  for (let i = 0; i < finCount; i++) {
+    const angle = (i * Math.PI * 2) / finCount + (spec.finStyle === 'heavy_pod' ? Math.PI / 2 : 0);
     const arm = new THREE.Group();
     arm.rotation.z = angle;
 
     const rFin = new THREE.Mesh(rearFinGeo, finMat);
     rFin.rotation.y = Math.PI / 2;
-    rFin.position.set(0, spec.radius * 0.92 + 0.08, spec.length * 0.38);
+    rFin.position.set(0, spec.radius * 0.92 + (isStubby ? 0.06 : 0.08), spec.length * 0.36);
     arm.add(rFin);
 
     if (spec.finTrimHex) {
-      const tipStrip = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.025, 0.16), trimMat);
-      tipStrip.position.set(0, spec.radius * 0.92 + 0.165, spec.length * 0.4);
+      const tipStrip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.019, 0.024, isLongStrake ? 0.24 : 0.16),
+        plasmaGlowMat && (spec.finStyle === 'stealth_rail' || spec.finStyle === 'spear_blade') ? plasmaGlowMat : trimMat
+      );
+      tipStrip.position.set(0, spec.radius * 0.92 + (isStubby ? 0.13 : 0.165), spec.length * 0.38);
       arm.add(tipStrip);
     }
 
-    const fFin = new THREE.Mesh(foreFinGeo, trimMat);
-    fFin.rotation.y = Math.PI / 2;
-    fFin.position.set(0, spec.radius * 0.92 + 0.048, -spec.length * 0.28);
-    arm.add(fFin);
+    if (spec.finStyle !== 'orbital_dart') {
+      const fFin = new THREE.Mesh(foreFinGeo, trimMat);
+      fFin.rotation.y = Math.PI / 2;
+      if (spec.finStyle === 'stealth_forward') {
+        fFin.scale.z = -1;
+      }
+      fFin.position.set(0, spec.radius * 0.92 + 0.048, -spec.length * 0.26);
+      arm.add(fFin);
+    }
 
     finCluster.add(arm);
   }
@@ -926,6 +1013,16 @@ export function createPlaneMatchedMissile(planeId?: string, scale = 1.0): THREE.
     finCluster.rotation.z = Math.PI / 4;
   }
   g.add(finCluster);
+
+  // Bespoke silhouette hardware: accelerator ring on #4, glowing ion rail on #1/#3/#6/#7
+  if (plasmaGlowMat) {
+    const glowRing = new THREE.Mesh(
+      new THREE.TorusGeometry(spec.radius * 1.03, spec.radius * 0.1, 8, 16),
+      plasmaGlowMat
+    );
+    glowRing.position.z = spec.finStyle === 'proton_pod' ? -spec.length * 0.42 : spec.length * 0.16;
+    g.add(glowRing);
+  }
 
   // Recessed metallic rocket motor nozzle at rear
   const nozzleRing = new THREE.Mesh(
@@ -939,7 +1036,7 @@ export function createPlaneMatchedMissile(planeId?: string, scale = 1.0): THREE.
   const nozzleCore = new THREE.Mesh(
     new THREE.CircleGeometry(spec.radius * 0.58, 10),
     new THREE.MeshBasicMaterial({
-      color: spec.goldGlowTip ? 0xfbbf24 : 0xf97316,
+      color: spec.plasmaHex ?? (spec.goldGlowTip ? 0xfbbf24 : 0xf97316),
       side: THREE.DoubleSide,
     })
   );
@@ -1164,6 +1261,182 @@ export function createJetExhaustNozzle(
   throatGlow.position.z = flatStealth ? 0.35 : 0.72;
   g.add(throatGlow);
 
+  return { group: g, flame };
+}
+
+export type StarshipExhaustStyle = 'recessed_round' | 'narrow_slit' | 'protruding_stealth';
+
+/**
+ * Sculpts a recessed futuristic thruster cavity ("дырка вглубь") with organic
+ * layered volumetric plasma jet plume, hot ion core, Mach shock diamonds, and optional
+ * long luminous exhaust wake trail (no crude protruding cones).
+ */
+export function createRecessedStarshipExhaust(
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  flameColorHex: number,
+  style: StarshipExhaustStyle = 'recessed_round',
+  wakeTrail = false
+): { group: THREE.Group; flame: THREE.Mesh } {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+
+  const isSlit = style === 'narrow_slit';
+  const isProud = style === 'protruding_stealth';
+  const sx = isSlit ? 2.15 : isProud ? 1.28 : 1.0;
+  const sy = isSlit ? 0.28 : isProud ? 0.78 : 1.0;
+
+  const bezelMat = new THREE.MeshStandardMaterial({
+    color: 0x262e3c,
+    metalness: 0.88,
+    roughness: 0.24,
+  });
+  const boreWallMat = new THREE.MeshStandardMaterial({
+    color: 0x05070c,
+    metalness: 0.35,
+    roughness: 0.88,
+    side: THREE.DoubleSide,
+  });
+
+  // Flush chamfered dark bezel rim (only slightly proud on Ship #9 as requested)
+  const rimZ = isProud ? 0.26 : 0.02;
+  const rim = new THREE.Mesh(
+    new THREE.TorusGeometry(radius * 0.98, radius * (isSlit ? 0.16 : 0.12), 10, 24),
+    bezelMat
+  );
+  rim.scale.set(sx, sy, isProud ? 1.45 : 0.72);
+  rim.position.z = rimZ;
+  g.add(rim);
+
+  if (isProud) {
+    const shroud = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 0.96, radius * 1.08, 0.38, 20, 1, true),
+      bezelMat
+    );
+    shroud.rotation.x = Math.PI / 2;
+    shroud.scale.set(sx, 1.0, sy);
+    shroud.position.z = 0.08;
+    g.add(shroud);
+  }
+
+  // Deep recessed combustion chamber wall extending inward into the hull ("вглубь")
+  const boreDepth = isSlit ? 0.5 : 0.62;
+  const boreWall = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 0.9, radius * 0.68, boreDepth, 20, 1, true),
+    boreWallMat
+  );
+  boreWall.rotation.x = Math.PI / 2;
+  boreWall.scale.set(sx, 1.0, sy);
+  boreWall.position.z = rimZ - boreDepth * 0.5;
+  g.add(boreWall);
+
+  // Pitch-black deep cavity backing plate
+  const cavityBack = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.68, 20), boreWallMat);
+  cavityBack.scale.set(sx, sy, 1.0);
+  cavityBack.position.z = rimZ - boreDepth + 0.02;
+  g.add(cavityBack);
+
+  // Glowing reactor plasma ring deep inside the dark throat
+  const innerColor = new THREE.Color(flameColorHex);
+  const hotCoreColor = innerColor.clone().lerp(new THREE.Color(0xffffff), 0.55);
+  const innerGlow = new THREE.Mesh(
+    new THREE.CircleGeometry(radius * 0.62, 20),
+    new THREE.MeshBasicMaterial({
+      color: hotCoreColor,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  innerGlow.scale.set(sx, sy, 1.0);
+  innerGlow.position.z = rimZ - boreDepth * 0.58;
+  g.add(innerGlow);
+
+  // Sculpted organic teardrop plasma plume (LatheGeometry — smooth curved jet, zero sharp cone edges!)
+  const plumeLen = wakeTrail ? 4.4 : 3.2;
+  const plumePts = [
+    new THREE.Vector2(0.001, 0),
+    new THREE.Vector2(radius * 0.22, plumeLen * 0.18),
+    new THREE.Vector2(radius * 0.48, plumeLen * 0.45),
+    new THREE.Vector2(radius * 0.72, plumeLen * 0.74),
+    new THREE.Vector2(radius * 0.78, plumeLen * 0.92),
+    new THREE.Vector2(radius * 0.66, plumeLen),
+  ];
+  const outerGeo = new THREE.LatheGeometry(plumePts, 18);
+  outerGeo.translate(0, -plumeLen * 0.5, 0);
+
+  const outerMat = new THREE.MeshBasicMaterial({
+    color: flameColorHex,
+    transparent: true,
+    opacity: 0.62,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  const flame = new THREE.Mesh(outerGeo, outerMat);
+  flame.rotation.x = Math.PI / 2;
+  flame.scale.set(sx * 0.92, 1.0, sy * 0.92);
+  flame.position.z = rimZ + plumeLen * 0.5 - 0.16;
+
+  // Inner brilliant plasma jet needle
+  const coreGeo = new THREE.LatheGeometry(
+    plumePts.map((p) => new THREE.Vector2(p.x * 0.54, p.y * 0.72)),
+    14
+  );
+  coreGeo.translate(0, -plumeLen * 0.72 * 0.5, 0);
+  const coreMesh = new THREE.Mesh(
+    coreGeo,
+    new THREE.MeshBasicMaterial({
+      color: hotCoreColor,
+      transparent: true,
+      opacity: 0.86,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  coreMesh.position.y = plumeLen * 0.16;
+  flame.add(coreMesh);
+
+  // Soft supersonic Mach shock diamonds pulsing inside the jet
+  const diamondGeo = new THREE.OctahedronGeometry(radius * 0.2, 1);
+  const shockMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.42,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  for (let d = 0; d < 4; d++) {
+    const diamond = new THREE.Mesh(diamondGeo, shockMat);
+    const shrink = 1 - d * 0.2;
+    diamond.scale.set(shrink * 0.85, shrink * 1.65, shrink * 0.85);
+    diamond.position.y = plumeLen * 0.34 - d * (plumeLen * 0.19);
+    flame.add(diamond);
+  }
+
+  // Translucent extended plasma slipstream wake trail (especially prominent on Ship #5)
+  const wakeLen = wakeTrail ? 7.2 : 3.6;
+  const wakeGeo = new THREE.CylinderGeometry(radius * 0.08, radius * 0.58, wakeLen, 14, 1, true);
+  const wakeMesh = new THREE.Mesh(
+    wakeGeo,
+    new THREE.MeshBasicMaterial({
+      color: flameColorHex,
+      transparent: true,
+      opacity: wakeTrail ? 0.34 : 0.16,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  wakeMesh.position.y = -wakeLen * 0.5 + plumeLen * 0.25;
+  flame.add(wakeMesh);
+
+  g.add(flame);
   return { group: g, flame };
 }
 
