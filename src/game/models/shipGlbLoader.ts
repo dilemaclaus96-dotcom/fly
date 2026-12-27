@@ -28,6 +28,8 @@ interface StarshipGlbSpec {
   strutAnchorOffset: [number, number, number];
   /** Subtle self-illumination of baked albedo so dark hulls read clearly in space */
   emissiveBoost: number;
+  /** High-gloss ceramic/lacquer hull clearcoat (only for glossy black orbital ships like #8) */
+  isGlossyHull?: boolean;
 }
 
 export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
@@ -38,19 +40,19 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     rotationY: Math.PI,
     spanHalf: 4.55,
     wingY: -0.1,
-    // #1: cohesive cyan flames straight out of the ship's own twin rear thruster ports (no added rings!)
+    // #1: vivid cyan flames dead-center inside the ship's own twin rear thruster openings (y=0.50)
     nozzlePositions: [
-      [-0.76, 0.32, 1.88],
-      [0.76, 0.32, 1.88],
+      [-0.73, 0.5, 1.94],
+      [0.73, 0.5, 1.94],
     ],
-    nozzleRadius: 0.36,
+    nozzleRadius: 0.28,
     exhaustStyle: 'clean_flame',
     missileScale: 1.06,
     mountStyle: 'twin_struts',
-    // #1: medium-stout bespoke missile hanging forward under the front chin with nothing blocking its nose!
-    hardpoints: [[0, -1.56, -3.55]],
-    strutAnchorOffset: [0, 0.36, 0.38],
-    emissiveBoost: 0.14,
+    // #1: medium-stout bespoke missile hanging forward under the front chin with nothing blocking its nose
+    hardpoints: [[0, -1.62, -3.62]],
+    strutAnchorOffset: [0, 0.34, 0.34],
+    emissiveBoost: 0.12,
   },
   korsar_2: {
     url: '/assets/ships/ship_02_dispatcher.glb',
@@ -59,19 +61,19 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     rotationY: Math.PI,
     spanHalf: 3.85,
     wingY: -0.05,
-    // #2: flames emerging from the indented rear bores of both SR-71 engine nacelles
+    // #2: flames centered inside the rear bores of both SR-71 engine nacelles (y=-0.34, z=3.74)
     nozzlePositions: [
-      [-2.07, -0.1, 3.92],
-      [2.07, -0.1, 3.92],
+      [-2.16, -0.34, 3.74],
+      [2.16, -0.34, 3.74],
     ],
-    nozzleRadius: 0.4,
+    nozzleRadius: 0.34,
     exhaustStyle: 'recessed_bore',
     missileScale: 1.0,
     mountStyle: 'twin_struts',
-    // #2: single SR-71 stealth dart cleanly tucked under belly centerline (side belly nubs removed in GLB!)
-    hardpoints: [[0, -0.88, -0.3]],
-    strutAnchorOffset: [0, 0.28, 0],
-    emissiveBoost: 0.16,
+    // #2: single SR-71 stealth dart cleanly tucked under belly centerline (nose whisker & belly nubs removed in GLB)
+    hardpoints: [[0, -0.84, -0.3]],
+    strutAnchorOffset: [0, 0.26, 0],
+    emissiveBoost: 0.14,
   },
   typhoon_s: {
     url: '/assets/ships/ship_03_insurgent.glb',
@@ -82,10 +84,10 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     wingY: -0.04,
     // #3: twin deep recessed rear thruster openings (no protruding cones)
     nozzlePositions: [
-      [-0.74, -0.02, 3.42],
-      [0.74, -0.02, 3.42],
+      [-0.76, -0.04, 3.48],
+      [0.76, -0.04, 3.48],
     ],
-    nozzleRadius: 0.34,
+    nozzleRadius: 0.3,
     exhaustStyle: 'recessed_bore',
     missileScale: 0.94,
     mountStyle: 'twin_struts',
@@ -96,7 +98,7 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
       [1.96, -0.4, 1.42],
     ],
     strutAnchorOffset: [0, 0.28, 0],
-    emissiveBoost: 0.15,
+    emissiveBoost: 0.13,
   },
   yastreb_m: {
     url: '/assets/ships/ship_04_spitfire.glb',
@@ -105,13 +107,13 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     rotationY: Math.PI,
     spanHalf: 4.35,
     wingY: -0.04,
-    // #4: single bold central reactor exhaust dead-center in the ship's real rear turbine (y=-0.32!)
+    // #4: single central reactor exhaust dead-center in the ship's real rear turbine (y=-0.32)
     nozzlePositions: [[0, -0.32, 4.55]],
-    nozzleRadius: 0.48,
+    nozzleRadius: 0.42,
     exhaustStyle: 'clean_flame',
     missileScale: 0.94,
     mountStyle: 'wingtip_collar',
-    // #4: 4 unique X-wing proton torpedoes mounted flush on the EXACT 4 wingtips (gun spikes trimmed in GLB!)
+    // #4: 4 unique X-wing proton torpedoes mounted flush on the EXACT 4 wingtips (gun spikes trimmed in GLB)
     hardpoints: [
       [-3.98, 1.46, 1.55],
       [3.98, 1.46, 1.55],
@@ -119,7 +121,7 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
       [3.98, -1.46, 1.55],
     ],
     strutAnchorOffset: [0, 0, 0],
-    emissiveBoost: 0.15,
+    emissiveBoost: 0.14,
   },
   valkyrie_gt: {
     url: '/assets/ships/ship_05_challenger.glb',
@@ -130,20 +132,20 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     wingY: -0.02,
     // #5: narrow stealth exhaust slot monolithically seated inside the real rear hull edge (z=1.95) + wake trail
     nozzlePositions: [[0, 0.28, 1.95]],
-    nozzleRadius: 0.36,
+    nozzleRadius: 0.34,
     exhaustStyle: 'narrow_slit',
     wakeTrail: true,
-    missileScale: 0.92,
+    missileScale: 0.9,
     mountStyle: 'twin_struts',
-    // Flush under the real drooping wings (inner y=-0.34, outer y=-0.84)
+    // Cleanly suspended below and behind the swept drooping wings (zero clipping into wing undersides)
     hardpoints: [
-      [-1.62, -0.34, -0.18],
-      [1.62, -0.34, -0.18],
-      [-2.75, -0.84, 0.08],
-      [2.75, -0.84, 0.08],
+      [-1.62, -0.74, 0.2],
+      [1.62, -0.74, 0.2],
+      [-2.75, -1.04, 0.28],
+      [2.75, -1.04, 0.28],
     ],
-    strutAnchorOffset: [0, 0.28, 0],
-    emissiveBoost: 0.16,
+    strutAnchorOffset: [0, 0.28, -0.26],
+    emissiveBoost: 0.14,
   },
   buran_9: {
     url: '/assets/ships/ship_06_bob.glb',
@@ -152,9 +154,9 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     rotationY: Math.PI / 2,
     spanHalf: 2.65,
     wingY: -0.06,
-    // #6: single recessed rear thruster cavity dead-center at y=0.30, z=4.42
-    nozzlePositions: [[0, 0.3, 4.42]],
-    nozzleRadius: 0.46,
+    // #6: single recessed rear thruster cavity monolithically seated inside the solid rear engine hull (y=0.12, z=4.18)
+    nozzlePositions: [[0, 0.12, 4.18]],
+    nozzleRadius: 0.34,
     exhaustStyle: 'recessed_bore',
     missileScale: 0.92,
     mountStyle: 'side_struts',
@@ -166,7 +168,7 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
       [2.52, -0.38, 1.05],
     ],
     strutAnchorOffset: [-0.26, 0.12, 0],
-    emissiveBoost: 0.18,
+    emissiveBoost: 0.12,
   },
   phantom_x: {
     url: '/assets/ships/ship_07_omen.glb',
@@ -175,12 +177,12 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     rotationY: Math.PI,
     spanHalf: 3.55,
     wingY: -0.04,
-    // #7: twin bold flames emerging dead-center out of the ship's own upper round barrels (y=0.59, z=4.42)
+    // #7: twin flames emerging dead-center out of the ship's own upper round barrels (y=0.59, z=4.42)
     nozzlePositions: [
       [-0.68, 0.59, 4.42],
       [0.68, 0.59, 4.42],
     ],
-    nozzleRadius: 0.38,
+    nozzleRadius: 0.34,
     exhaustStyle: 'clean_flame',
     missileScale: 0.92,
     mountStyle: 'twin_struts',
@@ -191,7 +193,7 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
       [2.62, -0.36, 1.05],
     ],
     strutAnchorOffset: [0, 0.28, 0],
-    emissiveBoost: 0.2,
+    emissiveBoost: 0.18,
   },
   mirage_v: {
     url: '/assets/ships/ship_08_imperial.glb',
@@ -200,9 +202,9 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     rotationY: Math.PI,
     spanHalf: 3.35,
     wingY: -0.04,
-    // #8: pure flame emerging flush out of the ship's own real top 3D dorsal turbine pod (no fake mesh!)
-    nozzlePositions: [[0, 1.02, 1.52]],
-    nozzleRadius: 0.36,
+    // #8: flame dead-center straight out of the ship's real top 3D dorsal turbine pod (y=1.22, z=0.94)
+    nozzlePositions: [[0, 1.22, 0.94]],
+    nozzleRadius: 0.27,
     exhaustStyle: 'clean_flame',
     missileScale: 0.88,
     mountStyle: 'twin_struts',
@@ -213,7 +215,8 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
       [2.52, -1.26, 1.52],
     ],
     strutAnchorOffset: [0, 0.26, 0],
-    emissiveBoost: 0.2,
+    emissiveBoost: 0.18,
+    isGlossyHull: true,
   },
   thunder_s: {
     url: '/assets/ships/ship_09_executioner.glb',
@@ -222,12 +225,12 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     rotationY: Math.PI,
     spanHalf: 3.7,
     wingY: -0.04,
-    // #9: twin subtle proud stealth rear exhaust openings tucked under rear wings
+    // #9: twin subtle proud stealth rear exhaust openings tucked flush under rear wing deck (z=4.18)
     nozzlePositions: [
-      [-1.02, -0.1, 4.52],
-      [1.02, -0.1, 4.52],
+      [-1.08, -0.14, 4.18],
+      [1.08, -0.14, 4.18],
     ],
-    nozzleRadius: 0.38,
+    nozzleRadius: 0.34,
     exhaustStyle: 'slight_lip',
     missileScale: 0.9,
     mountStyle: 'twin_struts',
@@ -238,7 +241,7 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
       [2.35, -0.52, 1.9],
     ],
     strutAnchorOffset: [0, 0.26, 0],
-    emissiveBoost: 0.2,
+    emissiveBoost: 0.16,
   },
   sokol_x_gold: {
     url: '/assets/ships/ship_10_zenith.glb',
@@ -343,18 +346,20 @@ function normalizeShipTemplate(rawScene: THREE.Group, def: PlaneDef, spec: Stars
       if (m instanceof THREE.MeshStandardMaterial) {
         if (m.map) {
           m.map.anisotropy = 8;
-          // Upgrade to realistic MeshPhysicalMaterial with clearcoat + embedded per-pixel glass/metal PBR map
+          // Upgrade to realistic MeshPhysicalMaterial: embedded 3D-masked PBR map drives true
+          // glass/mirror physics ONLY on windows while keeping hull paint crisp & satin (no oily blobs!)
+          const glossy = Boolean(spec.isGlossyHull);
           const phys = new THREE.MeshPhysicalMaterial({
             color: m.color.clone(),
             map: m.map,
             roughnessMap: m.roughnessMap,
             metalnessMap: m.metalnessMap,
-            metalness: m.metalnessMap ? 1.0 : 0.38,
-            roughness: m.roughnessMap ? 1.0 : 0.34,
-            clearcoat: 0.45,
-            clearcoatRoughness: 0.12,
-            reflectivity: 0.95,
-            envMapIntensity: 1.75,
+            metalness: m.metalnessMap ? 1.0 : 0.32,
+            roughness: m.roughnessMap ? 1.0 : 0.38,
+            clearcoat: glossy ? 0.78 : 0.1,
+            clearcoatRoughness: glossy ? 0.08 : 0.34,
+            reflectivity: glossy ? 0.96 : 0.55,
+            envMapIntensity: glossy ? 1.55 : 1.05,
             emissive: new THREE.Color(0xffffff),
             emissiveMap: m.map,
             emissiveIntensity: spec.emissiveBoost,
@@ -500,11 +505,13 @@ export function buildStarshipGlbRig(
     new THREE.MeshBasicMaterial({ color: 0xff2d55, toneMapped: false })
   );
   strobeLightLeft.position.copy(wingtipLeft.position);
+  strobeLightLeft.visible = false;
   const strobeLightRight = new THREE.Mesh(
     strobeGeo,
     new THREE.MeshBasicMaterial({ color: 0x38e8ff, toneMapped: false })
   );
   strobeLightRight.position.copy(wingtipRight.position);
+  strobeLightRight.visible = false;
   root.add(strobeLightLeft, strobeLightRight);
 
   const { cockpitFrame, cockpitAnchor } = makeDefaultCockpitFrame(def.hullColor);

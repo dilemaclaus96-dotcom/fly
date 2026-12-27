@@ -1336,74 +1336,74 @@ export function createRecessedStarshipExhaust(
     }
   }
 
-  // Intense internal burner core glow seated inside the engine exit
+  // Intense internal burner core glow recessed cleanly inside the engine exit (no rim clipping)
   const innerColor = new THREE.Color(flameColorHex);
-  const hotCoreColor = innerColor.clone().lerp(new THREE.Color(0xffffff), 0.52);
+  const hotCoreColor = innerColor.clone().lerp(new THREE.Color(0xffffff), 0.45);
   const throatGlow = new THREE.Mesh(
-    new THREE.CircleGeometry(radius * 0.82, 20),
+    new THREE.CircleGeometry(radius * 0.62, 20),
     new THREE.MeshBasicMaterial({
-      color: hotCoreColor,
+      color: flameColorHex,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.72,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     })
   );
   throatGlow.scale.set(sx, sy, 1.0);
-  throatGlow.position.z = rimZ - 0.04;
+  throatGlow.position.z = rimZ - 0.06;
   g.add(throatGlow);
 
-  // Bold, cohesive, full-bodied angled supersonic plasma cone (restores solid presence!)
+  // Cohesive, richly colored supersonic plasma plume (saturated hue, never blown-out flat white)
   const plumeLen = wakeTrail ? 4.3 : 3.55;
   const flameMat = new THREE.MeshBasicMaterial({
     color: flameColorHex,
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.56,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
 
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.9, plumeLen, 18), flameMat);
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.86, plumeLen, 18), flameMat);
   flame.rotation.x = Math.PI / 2;
   flame.scale.set(sx, 1.0, sy);
-  flame.position.z = rimZ + plumeLen * 0.5 - 0.08;
+  flame.position.z = rimZ + plumeLen * 0.5 - 0.06;
 
-  // Cohesive mid plasma layer (adds solid luminous volume without gaps)
+  // Saturated mid plasma core (NormalBlending preserves vivid per-ship flame color)
   const midCone = new THREE.Mesh(
-    new THREE.ConeGeometry(radius * 0.66, plumeLen * 0.76, 16),
+    new THREE.ConeGeometry(radius * 0.62, plumeLen * 0.78, 16),
     new THREE.MeshBasicMaterial({
-      color: innerColor.clone().lerp(new THREE.Color(0xffffff), 0.28),
+      color: innerColor,
       transparent: true,
-      opacity: 0.85,
-      blending: THREE.AdditiveBlending,
+      opacity: 0.68,
+      blending: THREE.NormalBlending,
       depthWrite: false,
     })
   );
-  midCone.position.y = plumeLen * 0.12;
+  midCone.position.y = plumeLen * 0.11;
   flame.add(midCone);
 
-  // Hot white-tinted inner supersonic jet core
+  // Slim intense inner supersonic jet core
   const coreMesh = new THREE.Mesh(
-    new THREE.ConeGeometry(radius * 0.42, plumeLen * 0.52, 14),
+    new THREE.ConeGeometry(radius * 0.34, plumeLen * 0.48, 14),
     new THREE.MeshBasicMaterial({
       color: hotCoreColor,
       transparent: true,
-      opacity: 0.92,
-      blending: THREE.AdditiveBlending,
+      opacity: 0.78,
+      blending: THREE.NormalBlending,
       depthWrite: false,
     })
   );
-  coreMesh.position.y = plumeLen * 0.24;
+  coreMesh.position.y = plumeLen * 0.25;
   flame.add(coreMesh);
 
   // Crisp Mach shock diamonds spaced inside the jet core
-  const diamondGeo = new THREE.OctahedronGeometry(radius * 0.24, 1);
+  const diamondGeo = new THREE.OctahedronGeometry(radius * 0.2, 1);
   const shockMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
+    color: innerColor.clone().lerp(new THREE.Color(0xffffff), 0.7),
     transparent: true,
-    opacity: 0.46,
+    opacity: 0.52,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
