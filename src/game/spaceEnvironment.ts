@@ -1864,24 +1864,14 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
 
   // 4 distinct cratered sculpted asteroid shapes reused across moving rocks for 60 FPS + rich realism
   const asteroidGeos = [0, 1, 2, 3].map((k) => createSculptedAsteroidGeometry(map.index * 13 + k * 7 + 1));
-  const darkIronRockMat = new THREE.MeshStandardMaterial({
-    color: 0x5c6472,
-    map: rockMap,
-    bumpMap: rockMap ?? textures.bumpTex,
-    bumpScale: 0.72,
-    roughness: 0.78,
-    metalness: 0.28,
-  });
   const pickMaterial = (i: number) => {
     if (profile.body === 'ice' || profile.body === 'crystal') {
       return i % 3 === 0 ? rockMat : iceMat;
     }
-    if (map.theme === 'volcano') {
-      return i % 3 === 0 ? lavaMat : rockMat;
-    }
-    // Authentic natural rocky basalt & dark metallic asteroids (ZERO glowing orange lava rocks on space maps!)
-    return i % 3 === 0 ? darkIronRockMat : rockMat;
+    // Natural stone meteorites + iconic glowing blue icy meteorites (ZERO metallic, ZERO orange lava!)
+    return i % 3 === 0 ? iceMat : rockMat;
   };
+  void lavaMat;
 
   // Track placed asteroid centers so ZERO asteroids ever overlap or clump together!
   const placedAsteroids: Array<{ pos: THREE.Vector3; rad: number }> = [];
