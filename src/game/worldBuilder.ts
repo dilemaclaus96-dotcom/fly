@@ -927,8 +927,16 @@ function buildBiomeObstacle(
   let bonusVisual: THREE.Object3D | undefined;
 
   const spaceProfile = getSpaceWorldProfile(map.index);
-  // Natural matte stone meteorites + blue icy meteorites (ZERO orange magma rocks, ZERO metallic rocks!)
-  const pickMeteorMat = (seed: number) => (seed % 3 === 0 ? mats.blueMeteorMat : mats.stoneMeteorMat);
+  // Map-dependent stone, blue icy, and orange lava meteorites (ZERO metallic asteroids!)
+  const pickMeteorMat = (seed: number) => {
+    if (spaceProfile.body === 'ice' || spaceProfile.body === 'crystal') {
+      return seed % 3 === 0 ? mats.stoneMeteorMat : mats.blueMeteorMat;
+    }
+    if (spaceProfile.body === 'star' || map.theme === 'volcano') {
+      return seed % 3 === 0 ? mats.stoneMeteorMat : mats.magmaMat;
+    }
+    return seed % 4 === 0 ? mats.magmaMat : seed % 4 === 3 ? mats.blueMeteorMat : mats.stoneMeteorMat;
+  };
   const rockMat = pickMeteorMat(spec.id);
   const hazardMat = new THREE.MeshBasicMaterial({
     color: 0xff4b2b,

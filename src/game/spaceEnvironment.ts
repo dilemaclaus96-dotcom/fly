@@ -1868,10 +1868,12 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
     if (profile.body === 'ice' || profile.body === 'crystal') {
       return i % 3 === 0 ? rockMat : iceMat;
     }
-    // Natural stone meteorites + iconic glowing blue icy meteorites (ZERO metallic, ZERO orange lava!)
-    return i % 3 === 0 ? iceMat : rockMat;
+    if (profile.body === 'star' || map.theme === 'volcano') {
+      return i % 3 === 0 ? rockMat : lavaMat;
+    }
+    // Natural stone + blue icy meteorites + orange lava meteorites depending on map (ZERO metallic!)
+    return i % 4 === 0 ? lavaMat : i % 4 === 3 ? iceMat : rockMat;
   };
-  void lavaMat;
 
   // Track placed asteroid centers so ZERO asteroids ever overlap or clump together!
   const placedAsteroids: Array<{ pos: THREE.Vector3; rad: number }> = [];
