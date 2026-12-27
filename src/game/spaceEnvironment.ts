@@ -1874,24 +1874,37 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
     return i % 4 === 0 ? lavaMat : i % 4 === 3 ? iceMat : rockMat;
   };
 
-  // 1. 18 Hero Near-Corridor Moving & Tumbling Photorealistic Asteroids (dramatic, clean, never overcrowded!)
-  for (let i = 0; i < 18; i++) {
-    const t = 0.04 + (i / 18) * 0.92 + (random() - 0.5) * 0.018;
+  // Track placed asteroid centers so ZERO asteroids ever overlap or clump together!
+  const placedAsteroids: Array<{ pos: THREE.Vector3; rad: number }> = [];
+  const hasClearance = (pos: THREE.Vector3, rad: number, extraGap = 75) =>
+    placedAsteroids.every((a) => a.pos.distanceTo(pos) > a.rad + rad + extraGap);
+
+  // 1. 14 Hero Near-Corridor Moving & Tumbling Photorealistic Asteroids (well-spaced, ZERO clumping!)
+  for (let i = 0; i < 14; i++) {
+    const t = 0.05 + (i / 14) * 0.90 + (random() - 0.5) * 0.014;
     const clampedT = THREE.MathUtils.clamp(t, 0.02, 0.98);
     const point = spline.getPointAt(clampedT);
     const tangent = spline.getTangentAt(clampedT).normalize();
     const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
     const side = i % 2 === 0 ? 1 : -1;
-    // Keep wide open majestic space while placing dramatic sculpted rocks flanking the flight path
-    const lateralDist = 88 + random() * 215;
-    const verticalOff = (random() - 0.48) * 145;
-    const basePos = point
-      .clone()
-      .addScaledVector(right, side * lateralDist)
-      .add(new THREE.Vector3(0, verticalOff, (random() - 0.5) * 60));
+    const radius = 14 + random() * 24;
+    let basePos: THREE.Vector3 | null = null;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const lateralDist = 115 + random() * 260;
+      const verticalOff = (random() - 0.48) * 185;
+      const cand = point
+        .clone()
+        .addScaledVector(right, side * lateralDist)
+        .add(new THREE.Vector3(0, verticalOff, (random() - 0.5) * 80));
+      if (hasClearance(cand, radius, 95)) {
+        basePos = cand;
+        break;
+      }
+    }
+    if (!basePos) continue;
+    placedAsteroids.push({ pos: basePos, rad: radius });
 
     const rock = new THREE.Mesh(asteroidGeos[i % asteroidGeos.length], pickMaterial(i));
-    const radius = 14 + random() * 28;
     rock.scale.set(
       radius * (0.85 + random() * 0.35),
       radius * (0.75 + random() * 0.35),
@@ -1904,32 +1917,41 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
       baseX: basePos.x,
       baseY: basePos.y,
       baseZ: basePos.z,
-      ampX: 9 + random() * 18,
-      ampY: 7 + random() * 14,
-      ampZ: 6 + random() * 12,
-      speed: 0.28 + random() * 0.45,
+      ampX: 8 + random() * 14,
+      ampY: 6 + random() * 12,
+      ampZ: 5 + random() * 10,
+      speed: 0.24 + random() * 0.38,
       phase: random() * Math.PI * 2,
-      rotX: (random() - 0.5) * 0.65,
-      rotY: (random() - 0.5) * 0.72,
-      rotZ: (random() - 0.5) * 0.52,
+      rotX: (random() - 0.5) * 0.55,
+      rotY: (random() - 0.5) * 0.62,
+      rotZ: (random() - 0.5) * 0.45,
     };
     worldGroup.add(rock);
   }
 
-  // 2. 20 Distant Drifting Asteroid Belt Rocks (wide cosmic depth field, uncluttered)
-  for (let i = 0; i < 20; i++) {
-    const t = random() * 0.96 + 0.02;
+  // 2. 16 Distant Drifting Asteroid Belt Rocks (strictly separated, uncluttered cosmic depth)
+  for (let i = 0; i < 16; i++) {
+    const t = random() * 0.94 + 0.03;
     const point = spline.getPointAt(t);
     const tangent = spline.getTangentAt(t).normalize();
     const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
     const side = random() > 0.5 ? 1 : -1;
-    const basePos = point
-      .clone()
-      .addScaledVector(right, side * (320 + random() * 1100))
-      .add(new THREE.Vector3((random() - 0.5) * 180, (random() - 0.5) * 680, (random() - 0.5) * 180));
+    const radius = 20 + random() * 38;
+    let basePos: THREE.Vector3 | null = null;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const cand = point
+        .clone()
+        .addScaledVector(right, side * (420 + random() * 1250))
+        .add(new THREE.Vector3((random() - 0.5) * 240, (random() - 0.5) * 760, (random() - 0.5) * 240));
+      if (hasClearance(cand, radius, 145)) {
+        basePos = cand;
+        break;
+      }
+    }
+    if (!basePos) continue;
+    placedAsteroids.push({ pos: basePos, rad: radius });
 
     const rock = new THREE.Mesh(asteroidGeos[(i + 1) % asteroidGeos.length], pickMaterial(i + 1));
-    const radius = 22 + random() * 48;
     rock.scale.set(
       radius * (0.85 + random() * 0.35),
       radius * (0.78 + random() * 0.32),
@@ -1941,14 +1963,14 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
       baseX: basePos.x,
       baseY: basePos.y,
       baseZ: basePos.z,
-      ampX: 10 + random() * 22,
-      ampY: 8 + random() * 18,
-      ampZ: 6 + random() * 14,
-      speed: 0.14 + random() * 0.25,
+      ampX: 10 + random() * 18,
+      ampY: 8 + random() * 14,
+      ampZ: 6 + random() * 12,
+      speed: 0.12 + random() * 0.22,
       phase: random() * Math.PI * 2,
-      rotX: (random() - 0.5) * 0.28,
-      rotY: (random() - 0.5) * 0.32,
-      rotZ: (random() - 0.5) * 0.24,
+      rotX: (random() - 0.5) * 0.26,
+      rotY: (random() - 0.5) * 0.30,
+      rotZ: (random() - 0.5) * 0.22,
     };
     worldGroup.add(rock);
   }
@@ -1981,9 +2003,9 @@ function addVolumetricNebulaField(
 ): void {
   const profile = getSpaceWorldProfile(map.index);
   const random = seededRandom(map.index * 1237 + 211);
-  const clusterCount = 7;
-  const mainCount = 7600;
-  const filamentCount = 4200;
+  const clusterCount = 5;
+  const mainCount = 1600;
+  const filamentCount = 800;
   const mainPositions = new Float32Array(mainCount * 3);
   const mainColors = new Float32Array(mainCount * 3);
   const filamentPositions = new Float32Array(filamentCount * 3);
@@ -2039,11 +2061,11 @@ function addVolumetricNebulaField(
     mainGeometry,
     new THREE.PointsMaterial({
       map: sprite,
-      size: 178,
+      size: 210,
       sizeAttenuation: true,
       vertexColors: true,
       transparent: true,
-      opacity: 0.105,
+      opacity: 0.055,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false,
@@ -2061,11 +2083,11 @@ function addVolumetricNebulaField(
     filamentGeometry,
     new THREE.PointsMaterial({
       map: sprite,
-      size: 48,
+      size: 62,
       sizeAttenuation: true,
       vertexColors: true,
       transparent: true,
-      opacity: 0.2,
+      opacity: 0.065,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false,
@@ -2078,7 +2100,7 @@ function addVolumetricNebulaField(
 }
 
 function createStarSpriteTexture(worldGroup: THREE.Group): THREE.CanvasTexture {
-  // Optical astronomical pinpoint star sprite (hot circular core + realistic diffraction halo, ZERO square pixels!)
+  // Razor-crisp astronomical pinpoint star sprite (tiny hot core, minimal halo so stars NEVER blob together!)
   const size = 64;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
@@ -2087,9 +2109,9 @@ function createStarSpriteTexture(worldGroup: THREE.Group): THREE.CanvasTexture {
   const half = size / 2;
   const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
   grad.addColorStop(0.0, 'rgba(255,255,255,1.0)');
-  grad.addColorStop(0.14, 'rgba(255,255,255,0.92)');
-  grad.addColorStop(0.32, 'rgba(220,238,255,0.34)');
-  grad.addColorStop(0.64, 'rgba(180,212,255,0.07)');
+  grad.addColorStop(0.09, 'rgba(255,255,255,0.88)');
+  grad.addColorStop(0.22, 'rgba(215,236,255,0.22)');
+  grad.addColorStop(0.45, 'rgba(180,212,255,0.03)');
   grad.addColorStop(1.0, 'rgba(0,0,0,0.0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
@@ -2109,70 +2131,54 @@ function addDistantStarClusters(
   const random = seededRandom(map.index * 811 + 53);
   const gauss = () => (random() + random() + random() + random() - 2.0) * 0.65;
 
-  // 1. 12 rich distant globular & open star clusters scattered across deep space!
-  const clusterCount = 12;
-  const starsPerCluster = 240;
+  // 1. 6 delicate, ultra-distant airy open star fields (tiny crisp pinpoints, wide dispersion, ZERO clumped white balls!)
+  const clusterCount = 6;
+  const starsPerCluster = 85;
   const totalClusterStars = clusterCount * starsPerCluster;
   const cPos = new Float32Array(totalClusterStars * 3);
   const cCol = new Float32Array(totalClusterStars * 3);
 
   const spectral = [
-    new THREE.Color(0x9bb8ff), // O/B blue-white
-    new THREE.Color(0xdbe8ff), // A bright white-blue
-    new THREE.Color(0xffffff), // F crisp white
-    new THREE.Color(0xfff1d6), // G solar cream
-    new THREE.Color(0xffcfa0), // K warm gold-orange
+    new THREE.Color(0x9bb8ff),
+    new THREE.Color(0xdbe8ff),
+    new THREE.Color(0xffffff),
+    new THREE.Color(0xfff1d6),
+    new THREE.Color(0xffcfa0),
   ];
 
   const coreGlowTex = createNebulaParticleTexture(worldGroup);
 
   for (let c = 0; c < clusterCount; c++) {
-    const t = 0.06 + (c / clusterCount) * 0.88;
+    const t = 0.08 + (c / clusterCount) * 0.84;
     const base = spline.getPointAt(t);
     const azimuth = (c * 2.39996 + map.index * 0.7) % (Math.PI * 2);
-    const elev = (random() - 0.32) * 1.15;
-    const dist = 3600 + random() * 3400;
+    const elev = (random() - 0.3) * 1.05;
+    const dist = 6200 + random() * 2000;
     const center = new THREE.Vector3(
       base.x + Math.cos(azimuth) * Math.cos(elev) * dist,
       base.y + Math.sin(elev) * dist,
       base.z + Math.sin(azimuth) * Math.cos(elev) * dist - splineLength * 0.04
     );
-    const spread = 180 + random() * 310;
+    const spread = 620 + random() * 480;
     const isWarmCluster = c % 3 === 0;
     const clusterTint = isWarmCluster
       ? new THREE.Color(0xffe0b2)
       : c % 3 === 1
       ? new THREE.Color(0xbce0ff)
-      : new THREE.Color(profile.accent).lerp(new THREE.Color(0xffffff), 0.55);
-
-    // Soft unresolved starlight haze in the dense center of each distant globular cluster
-    const coreHaze = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: coreGlowTex,
-        color: clusterTint,
-        transparent: true,
-        opacity: 0.16 + random() * 0.12,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        fog: false,
-      })
-    );
-    coreHaze.position.copy(center);
-    coreHaze.scale.setScalar(spread * 2.4);
-    worldGroup.add(coreHaze);
+      : new THREE.Color(profile.accent).lerp(new THREE.Color(0xffffff), 0.62);
 
     for (let s = 0; s < starsPerCluster; s++) {
       const idx = c * starsPerCluster + s;
-      // Cubic concentration pulls dense stars into the cluster core while leaving a realistic resolved halo
-      const radialFalloff = Math.pow(random(), 1.85);
-      const sx = center.x + gauss() * spread * (0.28 + radialFalloff * 1.45);
-      const sy = center.y + gauss() * spread * (0.28 + radialFalloff * 1.45);
-      const sz = center.z + gauss() * spread * (0.28 + radialFalloff * 1.45);
+      // Wide airy dispersion so individual stars remain clearly separated and never clump into blobs
+      const radialSpread = 0.45 + Math.pow(random(), 0.85) * 1.45;
+      const sx = center.x + gauss() * spread * radialSpread;
+      const sy = center.y + gauss() * spread * radialSpread;
+      const sz = center.z + gauss() * spread * radialSpread;
       cPos.set([sx, sy, sz], idx * 3);
 
       const baseSpec = spectral[Math.floor(random() * spectral.length)];
-      const bright = (0.45 + (1 - radialFalloff) * 0.72) * (0.75 + random() * 0.5);
-      const col = baseSpec.clone().lerp(clusterTint, 0.32).multiplyScalar(bright);
+      const bright = 0.42 + random() * 0.55;
+      const col = baseSpec.clone().lerp(clusterTint, 0.25).multiplyScalar(bright);
       cCol.set([col.r, col.g, col.b], idx * 3);
     }
   }
@@ -2184,11 +2190,11 @@ function addDistantStarClusters(
     clusterGeo,
     new THREE.PointsMaterial({
       map: starSprite,
-      size: 16.5,
+      size: 6.2,
       sizeAttenuation: true,
       vertexColors: true,
       transparent: true,
-      opacity: 0.94,
+      opacity: 0.72,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false,
@@ -2197,33 +2203,33 @@ function addDistantStarClusters(
   clusterPoints.name = `distant-star-clusters-${map.index}`;
   worldGroup.add(clusterPoints);
 
-  // 2. 3 realistic tilted distant spiral galaxies with warm golden bulges & blue star-forming arms!
-  for (let gIdx = 0; gIdx < 3; gIdx++) {
-    const gStars = 1400;
+  // 2. 2 subtle faraway tilted spiral galaxies (fine pinpoint stars, whisper-soft core — ZERO white blotches!)
+  for (let gIdx = 0; gIdx < 2; gIdx++) {
+    const gStars = 460;
     const gPos = new Float32Array(gStars * 3);
     const gCol = new Float32Array(gStars * 3);
-    const gCenter = spline.getPointAt(0.25 + gIdx * 0.28).add(
+    const gCenter = spline.getPointAt(0.32 + gIdx * 0.36).add(
       new THREE.Vector3(
-        (gIdx % 2 === 0 ? 1 : -1) * (4800 + gIdx * 950),
-        1750 + gIdx * 520,
+        (gIdx % 2 === 0 ? 1 : -1) * (6600 + gIdx * 900),
+        2200 + gIdx * 550,
         -splineLength * (0.08 + gIdx * 0.05)
       )
     );
     const tiltQ = new THREE.Quaternion().setFromEuler(
-      new THREE.Euler(0.42 + gIdx * 0.38, gIdx * 1.1, 0.28 - gIdx * 0.35)
+      new THREE.Euler(0.45 + gIdx * 0.35, gIdx * 1.15, 0.26 - gIdx * 0.32)
     );
-    const armHue = gIdx === 1 ? new THREE.Color(0x9ecaff) : new THREE.Color(profile.accent).lerp(new THREE.Color(0xdbeafe), 0.55);
+    const armHue = gIdx === 1 ? new THREE.Color(0x9ecaff) : new THREE.Color(profile.accent).lerp(new THREE.Color(0xdbeafe), 0.6);
     const bulgeHue = new THREE.Color(0xffe4b8);
     const vTmp = new THREE.Vector3();
 
     for (let i = 0; i < gStars; i++) {
       const arm = i % 4;
-      const frac = Math.pow(random(), 1.35);
-      const rad = 22 + frac * (760 + gIdx * 140);
-      const angle = frac * 5.2 + arm * (Math.PI * 0.5) + gauss() * (0.28 + frac * 0.32);
+      const frac = Math.pow(random(), 1.1);
+      const rad = 55 + frac * (880 + gIdx * 160);
+      const angle = frac * 4.8 + arm * (Math.PI * 0.5) + gauss() * (0.34 + frac * 0.36);
       vTmp.set(
         Math.cos(angle) * rad,
-        gauss() * (42 * (1 - frac * 0.72) + 12),
+        gauss() * (46 * (1 - frac * 0.65) + 14),
         Math.sin(angle) * rad
       );
       vTmp.applyQuaternion(tiltQ).add(gCenter);
@@ -2231,8 +2237,8 @@ function addDistantStarClusters(
 
       const col = bulgeHue
         .clone()
-        .lerp(armHue, smooth01((frac - 0.12) * 1.6))
-        .multiplyScalar(0.42 + (1 - frac) * 0.65 + random() * 0.28);
+        .lerp(armHue, smooth01((frac - 0.14) * 1.5))
+        .multiplyScalar(0.34 + (1 - frac) * 0.48 + random() * 0.22);
       gCol.set([col.r, col.g, col.b], i * 3);
     }
 
@@ -2243,10 +2249,10 @@ function addDistantStarClusters(
       gGeo,
       new THREE.PointsMaterial({
         map: starSprite,
-        size: 13.5,
+        size: 5.4,
         vertexColors: true,
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.66,
         blending: THREE.AdditiveBlending,
         sizeAttenuation: true,
         depthWrite: false,
@@ -2261,14 +2267,14 @@ function addDistantStarClusters(
         map: coreGlowTex,
         color: bulgeHue,
         transparent: true,
-        opacity: 0.24,
+        opacity: 0.08,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         fog: false,
       })
     );
     bulgeGlow.position.copy(gCenter);
-    bulgeGlow.scale.setScalar(420 + gIdx * 90);
+    bulgeGlow.scale.setScalar(340 + gIdx * 70);
     worldGroup.add(bulgeGlow);
   }
 }
@@ -2303,9 +2309,9 @@ export function buildSpaceEnvironment(
   const random = seededRandom(map.index * 409 + 7);
   const starSprite = createStarSpriteTexture(worldGroup);
   const starLayers = [
-    { count: 5200, radius: 9800, size: 14.0, opacity: 0.78 },
-    { count: 4800, radius: 7600, size: 19.0, opacity: 0.90 },
-    { count: 2400, radius: 5600, size: 26.0, opacity: 0.98 },
+    { count: 2200, radius: 9800, size: 5.0, opacity: 0.68 },
+    { count: 1600, radius: 7600, size: 7.4, opacity: 0.80 },
+    { count: 800, radius: 5600, size: 10.2, opacity: 0.90 },
   ];
   let ambientParticles: THREE.Points | null = null;
 

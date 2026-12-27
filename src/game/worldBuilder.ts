@@ -980,12 +980,11 @@ function buildBiomeObstacle(
     marker.position.set(0, 8.5, 0);
     group.add(marker);
   } else if (spec.kind === 'beam' || spec.kind === 'blocked_climb_ridge' || spec.kind === 'bridge_underpass_skim') {
-    // Floating sculpted asteroid cluster / debris field occupying the blocked altitude layer (no walls, no bridges, no arches, no up/down arrows!)
+    // Clean well-separated individual sculpted asteroids occupying the blocked altitude layer (ZERO clumped/fused rocks!)
     const blockY = spec.kind === 'bridge_underpass_skim' ? spec.offsetY + 9 : -6.5;
-    for (let k = -2; k <= 2; k++) {
-      const r = 6.2 + (Math.abs(k) % 2) * 2.4;
-      const rock = makeMovingRock(r, spec.id * 11 + k + 7, k === 0 ? mats.magmaMat : rockMat);
-      rock.position.set(k * 12.5, blockY + (k % 2) * 2.5, (Math.abs(k) - 1) * 3.5);
+    for (const side of [-1, 1]) {
+      const rock = makeMovingRock(5.8, spec.id * 11 + side + 7, side === -1 ? mats.magmaMat : rockMat);
+      rock.position.set(side * 19.5, blockY + side * 1.8, side * 4.5);
       group.add(rock);
     }
   } else if (spec.kind === 'thermal_vortex' || spec.kind === 'jetstream_slingshot' || spec.kind === 'wall_boost_bank') {
@@ -998,16 +997,10 @@ function buildBiomeObstacle(
       group.add(crystal);
     }
   } else {
-    // Default authentic deep-space sculpted moving asteroid obstacle with magma/mineral glow (zero rings/arches!)
-    const coreRadius = Math.max(5.8, Math.min(11.5, spec.pillarRadius * 1.45));
+    // Single clean sculpted moving solo asteroid obstacle (ZERO clumped satellite blobs glued to it!)
+    const coreRadius = Math.max(5.5, Math.min(9.5, spec.pillarRadius * 1.3));
     const mainRock = makeMovingRock(coreRadius, spec.id * 17 + map.index, spec.id % 3 === 0 ? mats.magmaMat : rockMat);
     group.add(mainRock);
-    // 2 smaller satellite fragments orbiting the main asteroid
-    for (const s of [-1, 1]) {
-      const frag = makeMovingRock(coreRadius * 0.42, spec.id * 23 + s + 9, rockMat);
-      frag.position.set(s * (coreRadius + 4.8), s * 3.2, -s * 3.6);
-      group.add(frag);
-    }
   }
 
   void bonusVisual;
@@ -2063,138 +2056,8 @@ export function buildRaceWorld(
     return tex;
   };
 
-  // Soft cyan-gold holographic plasma halo behind energy crystal pickups
-  const coinCoronaCanvas = document.createElement('canvas');
-  coinCoronaCanvas.width = 128;
-  coinCoronaCanvas.height = 128;
-  const ccCtx = coinCoronaCanvas.getContext('2d')!;
-  const ccGrad = ccCtx.createRadialGradient(64, 64, 12, 64, 64, 62);
-  ccGrad.addColorStop(0.0, 'rgba(224, 249, 255, 0.22)');
-  ccGrad.addColorStop(0.36, 'rgba(56, 232, 255, 0.36)');
-  ccGrad.addColorStop(0.65, 'rgba(14, 165, 233, 0.26)');
-  ccGrad.addColorStop(0.86, 'rgba(251, 191, 36, 0.14)');
-  ccGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
-  ccCtx.fillStyle = ccGrad;
-  ccCtx.fillRect(0, 0, 128, 128);
-  const coinGlowTex = new THREE.CanvasTexture(coinCoronaCanvas);
-  coinGlowTex.colorSpace = THREE.SRGBColorSpace;
-  const coinGlowMat = new THREE.SpriteMaterial({
-    map: coinGlowTex,
-    transparent: true,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-
-  // 7. Holographic Space Energy Crystals (+10 Flys each — replaces legacy gold coins & circles!)
+  // 7. Track coins/crystals, legacy orange pickups, and track arrows removed cleanly per user request.
   const gates: RingGateNode[] = [];
-  const crystalShellMat = new THREE.MeshPhysicalMaterial({
-    color: 0x38e8ff,
-    emissive: 0x0ea5e9,
-    emissiveIntensity: 0.92,
-    metalness: 0.22,
-    roughness: 0.12,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
-    transparent: true,
-    opacity: 0.88,
-  });
-  const crystalCoreMat = new THREE.MeshBasicMaterial({
-    color: 0xfef08a,
-    toneMapped: false,
-  });
-  const crystalWireMat = new THREE.MeshBasicMaterial({
-    color: 0xe0f2fe,
-    wireframe: true,
-    transparent: true,
-    opacity: 0.55,
-    toneMapped: false,
-  });
-  const crystalOuterGeo = new THREE.OctahedronGeometry(3.2, 0);
-  crystalOuterGeo.scale(0.68, 1.48, 0.68);
-  const crystalCoreGeo = new THREE.OctahedronGeometry(1.55, 0);
-  crystalCoreGeo.scale(0.65, 1.38, 0.65);
-  const crystalCageGeo = new THREE.OctahedronGeometry(3.95, 0);
-  crystalCageGeo.scale(0.76, 1.56, 0.76);
-
-  const gateCount = map.ringCount;
-  for (let i = 0; i < gateCount; i++) {
-    const t = 0.045 + (i / Math.max(1, gateCount - 1)) * 0.905;
-    const pt = spline.getPointAt(t);
-    const tan = spline.getTangentAt(t).normalize();
-    const right = new THREE.Vector3().crossVectors(tan, WORLD_UP).normalize();
-    const up = new THREE.Vector3().crossVectors(right, tan).normalize();
-
-    let offX = Math.sin(i * 1.15 + map.index) * 14.5;
-    let offY = Math.cos(i * 0.9) * 5.2;
-
-    for (const obs of obstacles) {
-      if (Math.abs(obs.spec.t - t) < 0.032) {
-        if (obs.spec.kind === 'blocked_climb_ridge') {
-          offX = Math.sin(i * 1.15) * 10;
-          offY = obs.spec.gapRadius + 5.6;
-        } else if (obs.spec.kind === 'bridge_underpass_skim') {
-          offX = obs.spec.offsetX;
-          offY = obs.spec.offsetY - 6.8;
-        } else if (obs.spec.kind === 'roller_crest_hills') {
-          offX = obs.spec.offsetX;
-          offY = obs.spec.offsetY + 5.2;
-        } else if (
-          obs.spec.kind === 'tunnel_shortcut_missile' ||
-          obs.spec.kind === 'razor_canyon_slot' ||
-          obs.spec.kind === 'closing_blast_doors' ||
-          obs.spec.kind === 'jetstream_slingshot'
-        ) {
-          offX = obs.spec.offsetX;
-          offY = obs.spec.offsetY;
-        } else if (obs.spec.kind === 'aa_flak_curtain') {
-          offX = obs.spec.offsetX >= 0 ? -13 : 13;
-          offY = obs.spec.offsetY;
-        } else {
-          offX = obs.spec.offsetX >= 0 ? -15 : 15;
-          offY = 2;
-        }
-      }
-    }
-
-    const center = pt.clone().addScaledVector(right, offX).addScaledVector(up, offY);
-    const group = new THREE.Group();
-    group.position.copy(center);
-    group.lookAt(center.clone().add(tan));
-
-    // Positioned cleanly BEHIND the full 5.2-radius coin spin sphere (z = +6.8 > 5.2) so rotation NEVER clips half!
-    const glowSprite = new THREE.Sprite(coinGlowMat);
-    glowSprite.position.set(0, 0, 6.8);
-    glowSprite.scale.set(21, 21, 1);
-    glowSprite.renderOrder = -2;
-    group.add(glowSprite);
-
-    const coinPivot = new THREE.Group();
-    const crystalShell = new THREE.Mesh(crystalOuterGeo, crystalShellMat);
-    crystalShell.renderOrder = 2;
-    coinPivot.add(crystalShell);
-    const crystalCore = new THREE.Mesh(crystalCoreGeo, crystalCoreMat);
-    crystalCore.renderOrder = 3;
-    coinPivot.add(crystalCore);
-    void crystalCageGeo;
-    void crystalWireMat;
-
-    group.add(coinPivot);
-    worldGroup.add(group);
-
-    gates.push({
-      index: i,
-      t,
-      center,
-      radius: 10.8,
-      group,
-      innerMesh: coinPivot,
-      glowSprite,
-      passed: false,
-      kind: 'coin',
-    });
-  }
-
-  // 7b. Legacy orange floating pickups and track arrows removed cleanly per user request.
   void computeMapMissilePickupCount;
   void getMapSurfaceDangerKind;
   void createTranslucentArrowMesh;
