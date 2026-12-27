@@ -11,109 +11,131 @@ import {
 interface StarshipGlbSpec {
   url: string;
   targetLength: number;
+  lengthAxis: 'x' | 'z';
+  rotationY: number;
   spanHalf: number;
   wingY: number;
   nozzlePositions: [number, number, number][];
   nozzleRadius: number;
   bellyMissileY: number;
-  /** Subtle additive emissive accent for sci-fi material crispness */
+  /** Subtle self-illumination of baked albedo so dark hulls read clearly in space */
   emissiveBoost: number;
 }
 
 export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
   strizh_1: {
     url: '/assets/ships/ship_01_striker.glb',
-    targetLength: 8.6,
-    spanHalf: 2.45,
-    wingY: -0.78,
-    nozzlePositions: [[0, 0.05, 3.65]],
-    nozzleRadius: 0.42,
-    bellyMissileY: -0.82,
-    emissiveBoost: 0.08,
+    targetLength: 7.8,
+    lengthAxis: 'z',
+    rotationY: Math.PI,
+    spanHalf: 4.55,
+    wingY: -0.1,
+    nozzlePositions: [[-0.82, 0.1, 3.1], [0.82, 0.1, 3.1]],
+    nozzleRadius: 0.34,
+    bellyMissileY: -0.78,
+    emissiveBoost: 0.14,
   },
   korsar_2: {
     url: '/assets/ships/ship_02_dispatcher.glb',
-    targetLength: 8.8,
-    spanHalf: 3.4,
-    wingY: -0.06,
-    nozzlePositions: [[-0.82, 0.02, 3.65], [0.82, 0.02, 3.65]],
-    nozzleRadius: 0.36,
-    bellyMissileY: -0.86,
-    emissiveBoost: 0.08,
+    targetLength: 9.2,
+    lengthAxis: 'z',
+    rotationY: Math.PI,
+    spanHalf: 3.85,
+    wingY: -0.05,
+    nozzlePositions: [[-1.65, 0.04, 3.65], [1.65, 0.04, 3.65]],
+    nozzleRadius: 0.34,
+    bellyMissileY: -0.78,
+    emissiveBoost: 0.16,
   },
   typhoon_s: {
     url: '/assets/ships/ship_03_insurgent.glb',
-    targetLength: 9.0,
-    spanHalf: 3.7,
-    wingY: -0.05,
-    nozzlePositions: [[-0.75, 0.04, 3.75], [0.75, 0.04, 3.75]],
-    nozzleRadius: 0.38,
-    bellyMissileY: -0.85,
-    emissiveBoost: 0.1,
+    targetLength: 9.8,
+    lengthAxis: 'z',
+    rotationY: Math.PI,
+    spanHalf: 2.35,
+    wingY: -0.04,
+    nozzlePositions: [[-1.25, -0.02, 3.65], [1.25, -0.02, 3.65]],
+    nozzleRadius: 0.34,
+    bellyMissileY: -0.82,
+    emissiveBoost: 0.15,
   },
   yastreb_m: {
     url: '/assets/ships/ship_04_spitfire.glb',
-    targetLength: 9.2,
-    spanHalf: 3.85,
+    targetLength: 8.8,
+    lengthAxis: 'z',
+    rotationY: Math.PI,
+    spanHalf: 4.25,
     wingY: -0.04,
-    nozzlePositions: [[-0.85, 0.04, 3.85], [0.85, 0.04, 3.85]],
-    nozzleRadius: 0.4,
-    bellyMissileY: -0.88,
-    emissiveBoost: 0.1,
+    nozzlePositions: [[0, 0.04, 4.15]],
+    nozzleRadius: 0.42,
+    bellyMissileY: -0.84,
+    emissiveBoost: 0.15,
   },
   valkyrie_gt: {
     url: '/assets/ships/ship_05_challenger.glb',
-    targetLength: 9.3,
-    spanHalf: 4.0,
+    targetLength: 7.6,
+    lengthAxis: 'z',
+    rotationY: Math.PI,
+    spanHalf: 4.75,
     wingY: -0.02,
-    nozzlePositions: [[-0.78, 0.06, 3.9], [0.78, 0.06, 3.9]],
-    nozzleRadius: 0.42,
-    bellyMissileY: -0.88,
-    emissiveBoost: 0.1,
+    nozzlePositions: [[-0.58, 0.02, 3.35], [0.58, 0.02, 3.35]],
+    nozzleRadius: 0.34,
+    bellyMissileY: -0.82,
+    emissiveBoost: 0.16,
   },
   buran_9: {
     url: '/assets/ships/ship_06_bob.glb',
-    targetLength: 9.1,
-    spanHalf: 3.8,
-    wingY: -0.08,
-    nozzlePositions: [[-0.92, 0.02, 3.75], [0.92, 0.02, 3.75]],
-    nozzleRadius: 0.44,
-    bellyMissileY: -0.92,
-    emissiveBoost: 0.1,
+    targetLength: 9.6,
+    lengthAxis: 'x',
+    rotationY: Math.PI / 2,
+    spanHalf: 2.65,
+    wingY: -0.06,
+    nozzlePositions: [[-0.85, 0.02, 4.25], [0.85, 0.02, 4.25]],
+    nozzleRadius: 0.38,
+    bellyMissileY: -0.86,
+    emissiveBoost: 0.18,
   },
   phantom_x: {
     url: '/assets/ships/ship_07_omen.glb',
-    targetLength: 9.3,
-    spanHalf: 4.1,
+    targetLength: 9.2,
+    lengthAxis: 'z',
+    rotationY: Math.PI,
+    spanHalf: 3.55,
     wingY: -0.04,
-    nozzlePositions: [[-0.72, 0.05, 3.95], [0.72, 0.05, 3.95]],
-    nozzleRadius: 0.4,
-    bellyMissileY: -0.88,
-    emissiveBoost: 0.12,
+    nozzlePositions: [[-0.78, 0.18, 4.1], [0.78, 0.18, 4.1]],
+    nozzleRadius: 0.38,
+    bellyMissileY: -0.86,
+    emissiveBoost: 0.2,
   },
   mirage_v: {
     url: '/assets/ships/ship_08_imperial.glb',
-    targetLength: 9.5,
-    spanHalf: 4.0,
+    targetLength: 9.4,
+    lengthAxis: 'z',
+    rotationY: Math.PI,
+    spanHalf: 3.35,
     wingY: -0.04,
-    nozzlePositions: [[0, 0.05, 4.05], [-0.95, 0.0, 3.8], [0.95, 0.0, 3.8]],
-    nozzleRadius: 0.36,
-    bellyMissileY: -0.9,
-    emissiveBoost: 0.12,
+    nozzlePositions: [[-2.05, -0.04, 2.35], [2.05, -0.04, 2.35]],
+    nozzleRadius: 0.34,
+    bellyMissileY: -0.86,
+    emissiveBoost: 0.2,
   },
   thunder_s: {
     url: '/assets/ships/ship_09_executioner.glb',
     targetLength: 9.6,
-    spanHalf: 4.25,
-    wingY: -0.05,
-    nozzlePositions: [[-0.95, 0.05, 4.0], [0.95, 0.05, 4.0]],
-    nozzleRadius: 0.46,
-    bellyMissileY: -0.92,
-    emissiveBoost: 0.12,
+    lengthAxis: 'z',
+    rotationY: Math.PI,
+    spanHalf: 3.7,
+    wingY: -0.04,
+    nozzlePositions: [[-0.88, 0.04, 4.25], [0.88, 0.04, 4.25]],
+    nozzleRadius: 0.38,
+    bellyMissileY: -0.86,
+    emissiveBoost: 0.2,
   },
   sokol_x_gold: {
     url: '/assets/ships/ship_10_zenith.glb',
     targetLength: 9.8,
+    lengthAxis: 'z',
+    rotationY: Math.PI,
     spanHalf: 4.35,
     wingY: -0.02,
     nozzlePositions: [[0, 0.06, 4.1], [-1.08, 0.02, 3.85], [1.08, 0.02, 3.85]],
@@ -135,15 +157,14 @@ function normalizeShipTemplate(rawScene: THREE.Group, def: PlaneDef, spec: Stars
   box.getSize(size);
   box.getCenter(center);
 
-  // Center the raw model at origin, scale uniformly to target length, and face nose toward -Z
-  const maxZ = Math.max(0.01, size.z);
-  const scale = spec.targetLength / maxZ;
-  rawScene.position.sub(center);
+  // Center the raw model at origin, scale uniformly along its true nose-to-tail axis, and face nose toward -Z
+  const rawLength = Math.max(0.01, spec.lengthAxis === 'x' ? size.x : size.z);
+  const scale = spec.targetLength / rawLength;
   rawScene.scale.setScalar(scale);
+  rawScene.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
 
   const orientPivot = new THREE.Group();
-  // Quaternius spaceships face +Z natively -> rotate 180 deg around Y to face -Z (Fly forward)
-  orientPivot.rotation.y = Math.PI;
+  orientPivot.rotation.y = spec.rotationY;
   orientPivot.add(rawScene);
 
   const accentColor = new THREE.Color(def.accentColor);
@@ -156,12 +177,22 @@ function normalizeShipTemplate(rawScene: THREE.Group, def: PlaneDef, spec: Stars
     const upgraded = mats.map((m) => {
       if (m instanceof THREE.MeshStandardMaterial) {
         const clone = m.clone();
-        clone.metalness = Math.min(0.62, Math.max(0.32, clone.metalness || 0.42));
-        clone.roughness = Math.min(0.42, Math.max(0.22, clone.roughness || 0.34));
-        clone.envMapIntensity = 1.25;
-        if (clone.emissive.r + clone.emissive.g + clone.emissive.b < 0.05) {
-          clone.emissive.copy(accentColor);
+        if (clone.map) {
+          // Preserve exact baked TRELLIS colors & details while keeping dark hulls clearly readable in space
+          clone.metalness = Math.min(0.45, Math.max(0.24, clone.metalness || 0.34));
+          clone.roughness = Math.min(0.5, Math.max(0.3, clone.roughness || 0.42));
+          clone.envMapIntensity = 1.35;
+          clone.emissiveMap = clone.map;
+          clone.emissive.setHex(0xffffff);
           clone.emissiveIntensity = spec.emissiveBoost;
+        } else {
+          clone.metalness = Math.min(0.62, Math.max(0.32, clone.metalness || 0.42));
+          clone.roughness = Math.min(0.42, Math.max(0.22, clone.roughness || 0.34));
+          clone.envMapIntensity = 1.25;
+          if (clone.emissive.r + clone.emissive.g + clone.emissive.b < 0.05) {
+            clone.emissive.copy(accentColor);
+            clone.emissiveIntensity = spec.emissiveBoost;
+          }
         }
         clone.needsUpdate = true;
         return clone;
@@ -258,15 +289,18 @@ export function buildStarshipGlbRig(
   });
   const missileMeshes: THREE.Object3D[] = [];
   const isCenterlineSingle = def.id === 'strizh_1' || def.id === 'korsar_2';
+  const innerX = Math.min(1.75, Math.max(1.15, spec.spanHalf * 0.46));
+  const midX = Math.min(2.55, Math.max(1.65, spec.spanHalf * 0.68));
+  const outerX = Math.min(3.2, Math.max(2.05, spec.spanHalf * 0.84));
   const hardpoints: [number, number, number][] = isCenterlineSingle
     ? [[0, spec.bellyMissileY, 0.25]]
     : [
-        [-1.75, spec.wingY - 0.52, 0.45],
-        [1.75, spec.wingY - 0.52, 0.45],
-        [-2.55, spec.wingY - 0.52, 0.82],
-        [2.55, spec.wingY - 0.52, 0.82],
-        [-3.2, spec.wingY - 0.52, 1.1],
-        [3.2, spec.wingY - 0.52, 1.1],
+        [-innerX, spec.wingY - 0.52, 0.45],
+        [innerX, spec.wingY - 0.52, 0.45],
+        [-midX, spec.wingY - 0.52, 0.82],
+        [midX, spec.wingY - 0.52, 0.82],
+        [-outerX, spec.wingY - 0.52, 1.1],
+        [outerX, spec.wingY - 0.52, 1.1],
       ];
   const baySlots = def.hasMissiles
     ? Math.min(hardpoints.length, Math.max(def.baseMissileCapacity, visibleMissiles))
