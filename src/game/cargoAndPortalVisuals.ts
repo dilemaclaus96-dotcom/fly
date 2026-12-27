@@ -95,9 +95,9 @@ const PORTAL_VORTEX_FRAGMENT = /* glsl */ `
     float v = 0.0;
     float a = 0.52;
     mat2 m = mat2(0.8, 0.6, -0.6, 0.8);
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
       v += a * noise(p);
-      p = m * p * 2.05;
+      p = m * p * 2.04;
       a *= 0.5;
     }
     return v;
@@ -109,33 +109,43 @@ const PORTAL_VORTEX_FRAGMENT = /* glsl */ `
     if (r > 1.0) discard;
 
     float ang = atan(p.y, p.x);
-    // Gravitational-lensing spiral distortion pulling light inward toward the event horizon
-    float swirl = ang + 3.4 / (r + 0.32) - uTime * 1.15;
-    vec2 sp = vec2(cos(swirl), sin(swirl)) * (r * 2.8);
-    float n1 = fbm(sp + vec2(uTime * 0.25, -uTime * 0.18));
-    float n2 = fbm(sp * 1.8 - vec2(uTime * 0.42, uTime * 0.31));
-    float bands = sin(r * 16.0 - uTime * 2.8 + n1 * 4.2) * 0.5 + 0.5;
 
-    // Deep dark cosmic singularity core with bright relativistic Einstein photon ring near r ~ 0.84
-    float coreDark = smoothstep(0.08, 0.52, r);
-    float einsteinRing = exp(-pow((r - 0.86) * 9.5, 2.0));
-    float innerRipple = exp(-pow((r - 0.48) * 6.0, 2.0)) * (0.45 + 0.55 * n2);
-    float edgeFade = smoothstep(1.0, 0.88, r);
+    // Mesmerizing multi-arm Interstellar gravitational-lensing wormhole distortion
+    float swirl1 = ang + 4.2 / (r + 0.24) - uTime * 0.92;
+    float swirl2 = ang - 2.6 / (r + 0.36) + uTime * 0.54;
+    vec2 sp1 = vec2(cos(swirl1), sin(swirl1)) * (r * 3.1);
+    vec2 sp2 = vec2(cos(swirl2), sin(swirl2)) * (r * 2.1);
 
-    vec3 deepVoid = vec3(0.015, 0.03, 0.09);
-    vec3 plasma = mix(uColorA, uColorB, clamp(n1 * 0.7 + bands * 0.45, 0.0, 1.0));
-    vec3 hotWhite = vec3(0.92, 0.97, 1.0);
+    float n1 = fbm(sp1 + vec2(uTime * 0.22, -uTime * 0.16));
+    float n2 = fbm(sp2 - vec2(uTime * 0.30, uTime * 0.24));
+    float spiralArms = sin(swirl1 * 3.0 + n1 * 4.5) * 0.5 + 0.5;
+    float ripples = sin(r * 22.0 - uTime * 2.6 + n2 * 5.0) * 0.5 + 0.5;
 
-    vec3 col = mix(deepVoid, plasma * (0.55 + 0.85 * n2), coreDark * 0.82);
-    col += plasma * innerRipple * 0.72;
-    col += mix(uColorB, hotWhite, 0.55) * einsteinRing * (1.15 + 0.35 * n1);
+    // Deep velvety cosmic singularity core surrounded by luminous sapphire, violet & astral-cyan bands
+    float eventHorizon = smoothstep(0.11, 0.44, r);
+    float innerEinstein = exp(-pow((r - 0.46) * 8.0, 2.0)) * (0.55 + 0.45 * spiralArms);
+    float outerEinstein = exp(-pow((r - 0.86) * 11.0, 2.0));
+    float edgeFade = smoothstep(1.0, 0.90, r);
 
-    // Subtle deep-space starlight streaks warps visible through the wormhole throat
-    float streak = pow(max(0.0, n2 * n1), 2.4) * (1.0 - r * 0.55);
-    col += hotWhite * streak * 0.95;
+    vec3 voidCore = vec3(0.012, 0.015, 0.065);
+    vec3 deepSapphire = uColorA;
+    vec3 cosmicViolet = vec3(0.46, 0.24, 0.96);
+    vec3 astralCyan = uColorB;
+    vec3 starPearl = vec3(0.88, 0.96, 1.0);
 
-    float alpha = (0.34 + 0.42 * coreDark + 0.24 * einsteinRing) * edgeFade;
-    gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.92));
+    vec3 nebulaFlow = mix(deepSapphire, cosmicViolet, clamp(n1 * 0.85 + ripples * 0.25, 0.0, 1.0));
+    nebulaFlow = mix(nebulaFlow, astralCyan, clamp(spiralArms * n2 * 1.15, 0.0, 1.0));
+
+    vec3 col = mix(voidCore, nebulaFlow * (0.68 + 0.95 * n2), eventHorizon * 0.88);
+    col += mix(cosmicViolet, astralCyan, 0.65) * innerEinstein * 0.95;
+    col += mix(astralCyan, starPearl, 0.62) * outerEinstein * (1.28 + 0.42 * n1);
+
+    // Shimmering warped starlight streaks spiraling into the wormhole throat
+    float starStreak = pow(max(0.0, n1 * n2 * spiralArms), 2.3) * smoothstep(0.12, 0.72, r);
+    col += starPearl * starStreak * 1.85;
+
+    float alpha = (0.48 + 0.36 * eventHorizon + 0.26 * outerEinstein) * edgeFade;
+    gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.95));
   }
 `;
 
@@ -159,6 +169,10 @@ export function createRealisticPortalGate(
   group.position.copy(pos);
   group.lookAt(pos.clone().add(tangent));
   group.name = isFinish ? 'orbital-finish-gate' : 'orbital-start-gate';
+  // COLOSSAL monument scale on the Finish Portal so it towers majestically across the horizon!
+  if (isFinish) {
+    group.scale.setScalar(3.15);
+  }
 
   // Slot for the Blender 5.3.1 segmented industrial jumpgate ring (.glb)
   const ringSlot = new THREE.Group();
@@ -168,9 +182,9 @@ export function createRealisticPortalGate(
   const fallbackRing = new THREE.Mesh(
     new THREE.TorusGeometry(34, 2.4, 16, 64),
     new THREE.MeshStandardMaterial({
-      color: 0x2a313c,
-      metalness: 0.72,
-      roughness: 0.34,
+      color: 0x222936,
+      metalness: 0.78,
+      roughness: 0.28,
     })
   );
   ringSlot.add(fallbackRing);
@@ -179,15 +193,15 @@ export function createRealisticPortalGate(
     void loadPropGlb('/assets/props/space_portal_gate.glb')
       .then((template) => {
         const inst = template.clone(true);
-        // Tint portal emitter accent cleanly to match Start (cyan/sapphire) vs Finish (warm gold-amber/cyan)
-        const emitCol = new THREE.Color(isFinish ? 0xff9a44 : accentHex || 0x38dfff);
+        // Luminous astral sapphire-cyan field emitters (ZERO cheap orange-yellow!)
+        const emitCol = new THREE.Color(0x52ebff);
         inst.traverse((o) => {
           const m = (o as THREE.Mesh).material;
           if (m instanceof THREE.MeshStandardMaterial && /Portal_FieldEmitter/i.test(m.name)) {
             const c = m.clone();
             c.color.copy(emitCol);
             c.emissive.copy(emitCol);
-            c.emissiveIntensity = 2.4;
+            c.emissiveIntensity = 2.8;
             (o as THREE.Mesh).material = c;
           }
         });
@@ -201,9 +215,12 @@ export function createRealisticPortalGate(
       });
   }
 
-  // Hyper-realistic GLSL swirling gravitational-lensing wormhole event-horizon inside the gate!
-  const colorA = new THREE.Color(isFinish ? 0xff7b36 : 0x1d6ff2);
-  const colorB = new THREE.Color(isFinish ? 0xffd58a : accentHex || 0x56ecff);
+  // Mesmerizing deep-cosmic sapphire/violet/astral-cyan gravitational-lensing wormhole event-horizon!
+  const colorA = new THREE.Color(0x1644cc);
+  const colorB = new THREE.Color(accentHex && accentHex !== 0xff8a44 ? accentHex : 0x56f0ff).lerp(
+    new THREE.Color(0x63f2ff),
+    0.55
+  );
   const vortexUniforms = {
     uTime: { value: 0 },
     uColorA: { value: colorA },
@@ -218,28 +235,39 @@ export function createRealisticPortalGate(
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
   });
-  const vortexDisk = new THREE.Mesh(new THREE.CircleGeometry(30.8, 72), vortexMat);
+  const vortexDisk = new THREE.Mesh(new THREE.CircleGeometry(31.2, 84), vortexMat);
   vortexDisk.name = isFinish ? 'portal-finish-vortex' : 'portal-start-vortex';
   group.add(vortexDisk);
 
-  // Subtle recessed status lights kept for start countdown HUD light-controller contract
-  const lights: THREE.MeshBasicMaterial[] = [];
-  for (let i = 0; i < 3; i++) {
-    const mat = new THREE.MeshBasicMaterial({
-      color: isFinish ? 0xff9a44 : 0xff3b30,
-      toneMapped: false,
-    });
-    lights.push(mat);
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.1, 10, 8), mat);
-    lamp.position.set((i - 1) * 4.2, 37.5, 0);
-    group.add(lamp);
-  }
-  const ringAccentMat = new THREE.MeshBasicMaterial({
-    color: isFinish ? 0xff9a44 : accentHex,
-    toneMapped: false,
-  });
-  lights.push(ringAccentMat);
+  // Subtle translucent outer relativistic halo ring framing the colossal portal in deep space
+  const outerHalo = new THREE.Mesh(
+    new THREE.RingGeometry(36.2, 41.5, 84),
+    new THREE.MeshBasicMaterial({
+      color: 0x67e8f9,
+      transparent: true,
+      opacity: 0.22,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  group.add(outerHalo);
 
+  const outerVioletRing = new THREE.Mesh(
+    new THREE.TorusGeometry(42.5, 0.42, 10, 96),
+    new THREE.MeshBasicMaterial({
+      color: 0xa78bfa,
+      transparent: true,
+      opacity: 0.48,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  outerVioletRing.rotation.x = 0.22;
+  outerVioletRing.rotation.y = -0.18;
+  group.add(outerVioletRing);
+
+  const lights: THREE.MeshBasicMaterial[] = [];
   return { group, vortexUniforms, lights };
 }
 
@@ -462,25 +490,25 @@ export function buildMapCargoNode(
 ): CargoWorldNode {
   const manifest = getCargoManifestForMap(map.index ? map.id : 'canyon');
 
-  // Place cargo in a tricky off-center pocket around t = 0.46..0.58 (never boring straight dead-center!)
-  const t = 0.46 + ((map.index * 7) % 13) * 0.01;
+  // Place cargo in an unmistakable, tricky off-center pocket around t = 0.36..0.48 flanked by a sculpted asteroid!
+  const t = 0.36 + ((map.index * 7) % 12) * 0.01;
   const pt = spline.getPointAt(t);
   const tan = spline.getTangentAt(t).normalize();
   const right = new THREE.Vector3().crossVectors(tan, new THREE.Vector3(0, 1, 0)).normalize();
   const up = new THREE.Vector3().crossVectors(right, tan).normalize();
 
   const sideSign = map.index % 2 === 0 ? 1 : -1;
-  const offX = sideSign * (17.5 + (map.index % 3) * 2.8);
-  const offY = ((map.index % 3) - 1) * 7.2;
+  const offX = sideSign * (15.0 + (map.index % 3) * 2.2);
+  const offY = ((map.index % 3) - 1) * 5.2;
 
-  const padPos = pt.clone().addScaledVector(right, offX).addScaledVector(up, offY - 3.6);
+  const padPos = pt.clone().addScaledVector(right, offX).addScaledVector(up, offY - 6.8);
   const platformGroup = new THREE.Group();
   platformGroup.position.copy(padPos);
   platformGroup.lookAt(padPos.clone().add(tan));
   platformGroup.name = `cargo-platform-${map.id}`;
 
-  // Flanking sculpted craggy guard asteroid sitting ahead-inward of the platform so you weave around it!
-  const guardRockGeo = new THREE.IcosahedronGeometry(6.8, 3);
+  // Flanking sculpted craggy guard asteroid sitting ahead-inward of the platform so you bank around it!
+  const guardRockGeo = new THREE.IcosahedronGeometry(9.2, 3);
   const gPos = guardRockGeo.attributes.position as THREE.BufferAttribute;
   const seed = map.index * 1.37 + 0.5;
   for (let i = 0; i < gPos.count; i++) {
@@ -499,36 +527,65 @@ export function buildMapCargoNode(
   }
   guardRockGeo.computeVertexNormals();
   const guardRock = new THREE.Mesh(guardRockGeo, rockMaterial);
-  guardRock.scale.set(1.18, 0.86, 1.06);
-  guardRock.position.set(-sideSign * 11.5, 4.2, -16.0);
+  guardRock.scale.set(1.18, 0.88, 1.06);
+  guardRock.position.set(-sideSign * 19.5, 6.2, -32.0);
   guardRock.rotation.set(map.index * 0.7, map.index * 1.1, 0.4);
   platformGroup.add(guardRock);
 
-  // Slot for Blender cargo_platform.glb (scaled 1.25x -> ~12.5m square titanium pad)
+  // HUGE high-detail square beveled titanium platform (~28m x 28m, ZERO protruding sticks, bright glowing side edges!)
   const padSlot = new THREE.Group();
-  padSlot.scale.setScalar(1.25);
+  padSlot.scale.setScalar(2.8);
   platformGroup.add(padSlot);
 
   const fallbackPad = new THREE.Mesh(
     new THREE.BoxGeometry(10, 1.0, 10),
-    new THREE.MeshStandardMaterial({ color: 0x262d38, metalness: 0.6, roughness: 0.4 })
+    new THREE.MeshStandardMaterial({ color: 0x262d38, metalness: 0.65, roughness: 0.36 })
   );
   fallbackPad.position.y = -0.5;
   padSlot.add(fallbackPad);
+
+  const edgeTint = new THREE.Color(manifest.accentHex).lerp(new THREE.Color(0xc8f4ff), 0.38);
+
+  // Crisp glowing side-edge strips wrapping all 4 outer sides of the huge platform so it reads clearly from 700m+!
+  const sideGlowMat = new THREE.MeshBasicMaterial({
+    color: edgeTint,
+    toneMapped: false,
+  });
+  const sideBarSpan = 26.2;
+  for (const s of [-1, 1]) {
+    const barZ = new THREE.Mesh(new THREE.BoxGeometry(sideBarSpan, 0.65, 0.38), sideGlowMat);
+    barZ.position.set(0, -1.05, s * 14.25);
+    platformGroup.add(barZ);
+    const barX = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.65, sideBarSpan), sideGlowMat);
+    barX.position.set(s * 14.25, -1.05, 0);
+    platformGroup.add(barX);
+  }
+
+  // Soft upward containment spotlight beam rising from the deck around the huge cube (NO protruding sticks!)
+  const beamGlowMat = new THREE.MeshBasicMaterial({
+    color: edgeTint,
+    transparent: true,
+    opacity: 0.14,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const baySpotlight = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 10.6, 15.5, 4, 1, true), beamGlowMat);
+  baySpotlight.rotation.y = Math.PI / 4;
+  baySpotlight.position.y = 7.75;
+  platformGroup.add(baySpotlight);
 
   if (typeof window !== 'undefined' && typeof fetch === 'function') {
     void loadPropGlb('/assets/props/cargo_platform.glb')
       .then((tpl) => {
         const inst = tpl.clone(true);
-        // Subtle per-cargo side-edge accent tint (never overly neon)
-        const tint = new THREE.Color(manifest.accentHex).lerp(new THREE.Color(0xcbe8ff), 0.35);
         inst.traverse((o) => {
           const mat = (o as THREE.Mesh).material;
           if (mat instanceof THREE.MeshStandardMaterial && /Pad_SideEdgeGlow/i.test(mat.name)) {
             const c = mat.clone();
-            c.color.copy(tint);
-            c.emissive.copy(tint);
-            c.emissiveIntensity = 1.25;
+            c.color.copy(edgeTint);
+            c.emissive.copy(edgeTint);
+            c.emissiveIntensity = 3.2;
             (o as THREE.Mesh).material = c;
           }
         });
@@ -542,14 +599,14 @@ export function buildMapCargoNode(
 
   worldGroup.add(platformGroup);
 
-  // Square Cargo Crate hovering cleanly above the pad center (independent Group so tractor beam pulls it!)
-  const baseCrateWorldPos = padPos.clone().addScaledVector(up, 3.8);
+  // HUGE Square Cargo Crate (~11.5m cube) hovering prominently above the huge glowing titanium pad!
+  const baseCrateWorldPos = padPos.clone().addScaledVector(up, 8.6);
   const crateGroup = new THREE.Group();
   crateGroup.position.copy(baseCrateWorldPos);
   crateGroup.name = `cargo-crate-${map.id}`;
 
   const crateShellSlot = new THREE.Group();
-  crateShellSlot.scale.setScalar(1.18);
+  crateShellSlot.scale.setScalar(2.65);
   crateGroup.add(crateShellSlot);
 
   const crateUrl =
@@ -564,7 +621,7 @@ export function buildMapCargoNode(
       metalness: 0.65,
       roughness: 0.35,
       transparent: manifest.crateStyle === 'glass',
-      opacity: manifest.crateStyle === 'glass' ? 0.32 : 1.0,
+      opacity: manifest.crateStyle === 'glass' ? 0.22 : 1.0,
     })
   );
   crateShellSlot.add(fallbackCrate);
@@ -586,7 +643,7 @@ export function buildMapCargoNode(
               const c = mat.clone();
               c.color.copy(accCol);
               c.emissive.copy(accCol);
-              c.emissiveIntensity = 1.4;
+              c.emissiveIntensity = 2.6;
               (o as THREE.Mesh).material = c;
             }
           }
@@ -599,9 +656,9 @@ export function buildMapCargoNode(
       .catch(() => {});
   }
 
-  // Animated 3D interior specimen / rare hardware visible inside transparent glass crates!
+  // Huge vividly lit animated 3D interior specimen / secret cargo clearly visible inside transparent glass crates!
   const interiorGroup = buildCrateInterior(manifest.interiorKind, manifest.accentHex);
-  interiorGroup.scale.setScalar(1.12);
+  interiorGroup.scale.setScalar(2.75);
   if (manifest.crateStyle === 'armored') {
     interiorGroup.visible = false;
   }
@@ -616,7 +673,7 @@ export function buildMapCargoNode(
     interiorGroup,
     interiorKind: manifest.interiorKind,
     baseCrateWorldPos,
-    captureRadius: 42,
+    captureRadius: 68,
     state: 'waiting',
     pullProgress: 0,
     pullStartPos: baseCrateWorldPos.clone(),

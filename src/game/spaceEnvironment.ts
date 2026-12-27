@@ -1864,14 +1864,23 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
 
   // 4 distinct cratered sculpted asteroid shapes reused across moving rocks for 60 FPS + rich realism
   const asteroidGeos = [0, 1, 2, 3].map((k) => createSculptedAsteroidGeometry(map.index * 13 + k * 7 + 1));
+  const darkIronRockMat = new THREE.MeshStandardMaterial({
+    color: 0x5c6472,
+    map: rockMap,
+    bumpMap: rockMap ?? textures.bumpTex,
+    bumpScale: 0.72,
+    roughness: 0.78,
+    metalness: 0.28,
+  });
   const pickMaterial = (i: number) => {
     if (profile.body === 'ice' || profile.body === 'crystal') {
       return i % 3 === 0 ? rockMat : iceMat;
     }
-    if (profile.body === 'star' || map.theme === 'volcano') {
-      return i % 3 === 0 ? rockMat : lavaMat;
+    if (map.theme === 'volcano') {
+      return i % 3 === 0 ? lavaMat : rockMat;
     }
-    return i % 4 === 0 ? lavaMat : i % 4 === 3 ? iceMat : rockMat;
+    // Authentic natural rocky basalt & dark metallic asteroids (ZERO glowing orange lava rocks on space maps!)
+    return i % 3 === 0 ? darkIronRockMat : rockMat;
   };
 
   // Track placed asteroid centers so ZERO asteroids ever overlap or clump together!
@@ -1879,24 +1888,33 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
   const hasClearance = (pos: THREE.Vector3, rad: number, extraGap = 75) =>
     placedAsteroids.every((a) => a.pos.distanceTo(pos) > a.rad + rad + extraGap);
 
-  // 1. 14 Hero Near-Corridor Moving & Tumbling Photorealistic Asteroids (well-spaced, ZERO clumping!)
-  for (let i = 0; i < 14; i++) {
-    const t = 0.05 + (i / 14) * 0.90 + (random() - 0.5) * 0.014;
+  // 1. 18 Hero Near-Corridor Moving & Tumbling Asteroids with DRAMATIC VARIED SIZES (small 7m -> giant 62m!)
+  for (let i = 0; i < 18; i++) {
+    const t = 0.04 + (i / 18) * 0.92 + (random() - 0.5) * 0.015;
     const clampedT = THREE.MathUtils.clamp(t, 0.02, 0.98);
     const point = spline.getPointAt(clampedT);
     const tangent = spline.getTangentAt(clampedT).normalize();
     const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
     const side = i % 2 === 0 ? 1 : -1;
-    const radius = 14 + random() * 24;
+    // Authentic wide size distribution: small nimble rocks, medium boulders, and huge towering monoliths!
+    const tier = i % 4;
+    const radius =
+      tier === 0
+        ? 6.5 + random() * 6.5
+        : tier === 1
+        ? 14.0 + random() * 11.0
+        : tier === 2
+        ? 26.0 + random() * 14.0
+        : 44.0 + random() * 22.0;
     let basePos: THREE.Vector3 | null = null;
     for (let attempt = 0; attempt < 8; attempt++) {
-      const lateralDist = 115 + random() * 260;
-      const verticalOff = (random() - 0.48) * 185;
+      const lateralDist = 92 + radius * 1.45 + random() * 260;
+      const verticalOff = (random() - 0.48) * 195;
       const cand = point
         .clone()
         .addScaledVector(right, side * lateralDist)
-        .add(new THREE.Vector3(0, verticalOff, (random() - 0.5) * 80));
-      if (hasClearance(cand, radius, 95)) {
+        .add(new THREE.Vector3(0, verticalOff, (random() - 0.5) * 85));
+      if (hasClearance(cand, radius, 85)) {
         basePos = cand;
         break;
       }
@@ -1906,9 +1924,9 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
 
     const rock = new THREE.Mesh(asteroidGeos[i % asteroidGeos.length], pickMaterial(i));
     rock.scale.set(
-      radius * (0.85 + random() * 0.35),
-      radius * (0.75 + random() * 0.35),
-      radius * (0.85 + random() * 0.35)
+      radius * (0.82 + random() * 0.42),
+      radius * (0.72 + random() * 0.38),
+      radius * (0.82 + random() * 0.42)
     );
     rock.position.copy(basePos);
     rock.rotation.set(random() * Math.PI * 2, random() * Math.PI * 2, random() * Math.PI * 2);
@@ -1917,26 +1935,26 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
       baseX: basePos.x,
       baseY: basePos.y,
       baseZ: basePos.z,
-      ampX: 8 + random() * 14,
-      ampY: 6 + random() * 12,
-      ampZ: 5 + random() * 10,
-      speed: 0.24 + random() * 0.38,
+      ampX: 9 + random() * 16,
+      ampY: 7 + random() * 14,
+      ampZ: 6 + random() * 12,
+      speed: (tier === 0 ? 0.42 : 0.22) + random() * 0.34,
       phase: random() * Math.PI * 2,
-      rotX: (random() - 0.5) * 0.55,
-      rotY: (random() - 0.5) * 0.62,
-      rotZ: (random() - 0.5) * 0.45,
+      rotX: (random() - 0.5) * 0.58,
+      rotY: (random() - 0.5) * 0.64,
+      rotZ: (random() - 0.5) * 0.48,
     };
     worldGroup.add(rock);
   }
 
-  // 2. 16 Distant Drifting Asteroid Belt Rocks (strictly separated, uncluttered cosmic depth)
-  for (let i = 0; i < 16; i++) {
+  // 2. 18 Distant Drifting Asteroid Belt Rocks (varied sizes from 14m up to colossal 95m monoliths!)
+  for (let i = 0; i < 18; i++) {
     const t = random() * 0.94 + 0.03;
     const point = spline.getPointAt(t);
     const tangent = spline.getTangentAt(t).normalize();
     const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
     const side = random() > 0.5 ? 1 : -1;
-    const radius = 20 + random() * 38;
+    const radius = i % 3 === 0 ? 58 + random() * 38 : 15 + random() * 28;
     let basePos: THREE.Vector3 | null = null;
     for (let attempt = 0; attempt < 8; attempt++) {
       const cand = point
@@ -1953,9 +1971,9 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
 
     const rock = new THREE.Mesh(asteroidGeos[(i + 1) % asteroidGeos.length], pickMaterial(i + 1));
     rock.scale.set(
-      radius * (0.85 + random() * 0.35),
-      radius * (0.78 + random() * 0.32),
-      radius * (0.85 + random() * 0.35)
+      radius * (0.85 + random() * 0.38),
+      radius * (0.76 + random() * 0.35),
+      radius * (0.85 + random() * 0.38)
     );
     rock.position.copy(basePos);
     rock.rotation.set(random() * Math.PI * 2, random() * Math.PI * 2, random() * Math.PI * 2);

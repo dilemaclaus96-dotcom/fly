@@ -925,19 +925,9 @@ function buildBiomeObstacle(
   let bonusVisual: THREE.Object3D | undefined;
 
   const spaceProfile = getSpaceWorldProfile(map.index);
-  const rockMat = spec.lethal || map.theme === 'volcano' ? mats.magmaMat : mats.primaryMat;
-  const energyMat = new THREE.MeshBasicMaterial({
-    color: glowAccentHex || spaceProfile.accent,
-    toneMapped: false,
-  });
+  const rockMat = map.theme === 'volcano' ? mats.magmaMat : mats.primaryMat;
   const hazardMat = new THREE.MeshBasicMaterial({
     color: 0xff4b2b,
-    toneMapped: false,
-  });
-  const safeBeaconMat = new THREE.MeshBasicMaterial({
-    color: 0x38f2ff,
-    transparent: true,
-    opacity: 0.72,
     toneMapped: false,
   });
 
@@ -965,43 +955,45 @@ function buildBiomeObstacle(
       group.add(d);
     }
   } else if (spec.kind === 'closing_blast_doors' || spec.kind === 'slit' || spec.kind === 'razor_canyon_slot') {
-    // Sculpted moving twin asteroids flanking an open space passage (zero industrial boxes or gates!)
-    const halfGap = Math.max(12, spec.gapRadius);
+    // Sculpted moving twin asteroids of varied natural sizes flanking an open space passage (ZERO crystals!)
+    const halfGap = Math.max(13, spec.gapRadius);
     doorBaseHalfGap = halfGap;
-    const leftRock = makeMovingRock(9.5, spec.id * 5 + 1, rockMat);
-    leftRock.position.set(-(halfGap + 9.5), 0, 0);
-    const rightRock = makeMovingRock(9.5, spec.id * 5 + 2, rockMat);
-    rightRock.position.set(halfGap + 9.5, 0, 0);
+    const rLeft = 6.2 + ((spec.id * 3) % 5) * 1.45;
+    const rRight = 5.4 + ((spec.id * 7 + 2) % 5) * 1.55;
+    const leftRock = makeMovingRock(rLeft, spec.id * 5 + 1, rockMat);
+    leftRock.position.set(-(halfGap + rLeft + 2.0), 0, 0);
+    const rightRock = makeMovingRock(rRight, spec.id * 5 + 2, rockMat);
+    rightRock.position.set(halfGap + rRight + 2.0, 0, 0);
     doorLeft = leftRock;
     doorRight = rightRock;
     group.add(leftRock, rightRock);
-    // Subtle luminous trajectory chevron marking the open gap
-    const marker = new THREE.Mesh(new THREE.OctahedronGeometry(1.15, 0), safeBeaconMat);
-    marker.position.set(0, 8.5, 0);
-    group.add(marker);
   } else if (spec.kind === 'beam' || spec.kind === 'blocked_climb_ridge' || spec.kind === 'bridge_underpass_skim') {
-    // Clean well-separated individual sculpted asteroids occupying the blocked altitude layer (ZERO clumped/fused rocks!)
+    // Clean well-separated individual asteroids of contrasting sizes (ZERO orange magma rocks, ZERO clumping!)
     const blockY = spec.kind === 'bridge_underpass_skim' ? spec.offsetY + 9 : -6.5;
-    for (const side of [-1, 1]) {
-      const rock = makeMovingRock(5.8, spec.id * 11 + side + 7, side === -1 ? mats.magmaMat : rockMat);
-      rock.position.set(side * 19.5, blockY + side * 1.8, side * 4.5);
-      group.add(rock);
-    }
+    const rA = 4.6 + ((spec.id * 5) % 4) * 1.65;
+    const rB = 7.4 + ((spec.id * 3 + 1) % 4) * 1.85;
+    const rockA = makeMovingRock(rA, spec.id * 11 + 6, rockMat);
+    rockA.position.set(-21.0, blockY - 1.8, -5.0);
+    const rockB = makeMovingRock(rB, spec.id * 11 + 9, rockMat);
+    rockB.position.set(22.5, blockY + 2.4, 5.5);
+    group.add(rockA, rockB);
   } else if (spec.kind === 'thermal_vortex' || spec.kind === 'jetstream_slingshot' || spec.kind === 'wall_boost_bank') {
-    // Pure futuristic plasma slipstream / energy anomaly markers (NO floating arrows, circles or rings!)
+    // Natural flanking sculpted asteroids marking the slipstream lane (ZERO floating crystals!)
+    const rSide = 5.2 + ((spec.id * 4) % 4) * 1.4;
     for (const side of [-1, 1]) {
-      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(2.1, 0), energyMat);
-      crystal.scale.set(0.65, 2.2, 0.65);
-      crystal.position.set(side * Math.max(13, spec.gapRadius * 0.85), 0, 0);
-      spinPivots.push(crystal);
-      group.add(crystal);
+      const flank = makeMovingRock(rSide * (side > 0 ? 1.18 : 0.84), spec.id * 13 + side + 4, rockMat);
+      flank.position.set(side * (Math.max(16, spec.gapRadius) + rSide), side * 3.0, side * 4.0);
+      group.add(flank);
     }
   } else {
-    // Single clean sculpted moving solo asteroid obstacle (ZERO clumped satellite blobs glued to it!)
-    const coreRadius = Math.max(5.5, Math.min(9.5, spec.pillarRadius * 1.3));
-    const mainRock = makeMovingRock(coreRadius, spec.id * 17 + map.index, spec.id % 3 === 0 ? mats.magmaMat : rockMat);
+    // Single clean sculpted moving solo asteroid with authentic size variety (small 4.5m up to giant 13m!)
+    const sizeTier = (spec.id + map.index) % 4;
+    const tierRadius = sizeTier === 0 ? 4.8 : sizeTier === 1 ? 7.6 : sizeTier === 2 ? 10.4 : 12.8;
+    const coreRadius = Math.max(4.5, Math.min(13.2, (tierRadius + spec.pillarRadius) * 0.65));
+    const mainRock = makeMovingRock(coreRadius, spec.id * 17 + map.index, rockMat);
     group.add(mainRock);
   }
+  void spaceProfile;
 
   void bonusVisual;
 
@@ -1994,20 +1986,15 @@ export function buildRaceWorld(
   // 5b. Floating AA turrets removed for clean open-space flight (combat relies on rival starfighters & moving space hazards).
   const turrets: TurretNode[] = [];
 
-  // 6. Hyper-realistic Blender 5.3.1 Jumpgate Portals with GLSL swirling gravitational-lensing wormhole shader
+  // 6. NO start portal (open deep-space launch!) + COLOSSAL mesmerizing astral finish jumpgate portal!
   void createStartFinishGantry;
   void lang;
-  const startPt = spline.getPointAt(0.014);
-  const startTan = spline.getTangentAt(0.014).normalize();
-  const startGantry = createRealisticPortalGate(startPt, startTan, false, p.ringAccent);
-  worldGroup.add(startGantry.group);
-
   const finishPt = spline.getPointAt(0.992);
   const finishTan = spline.getTangentAt(0.992).normalize();
-  const finishGantry = createRealisticPortalGate(finishPt, finishTan, true, 0xff8a44);
+  const finishGantry = createRealisticPortalGate(finishPt, finishTan, true, p.ringAccent || 0x38e8ff);
   worldGroup.add(finishGantry.group);
 
-  const portalVortexUniforms = [startGantry.vortexUniforms, finishGantry.vortexUniforms];
+  const portalVortexUniforms = [finishGantry.vortexUniforms];
 
   // 6b. Unique per-map square cargo container on clean beveled titanium platform (zero protruding poles, tricky asteroid-flanked spot)
   const cargoNode = buildMapCargoNode(map, spline, worldGroup, biomeMats.primaryMat);
@@ -2077,7 +2064,7 @@ export function buildRaceWorld(
     animatedArrows,
     turrets,
     militaryBlastEvents,
-    startLights: startGantry.lights,
+    startLights: [],
     portalVortexUniforms,
     cargoNode,
     skyMesh,
