@@ -9,6 +9,9 @@ import {
 } from './airCatalog';
 
 import { AppLang, detectDefaultLang } from './airI18n';
+import { ALIEN_CREATURES, ATLAS_MILESTONES, getAlienById } from './alienAtlas';
+import { CargoMedal, getCargoMissionByMapId } from './cargoCatalog';
+import { evaluateCargoDelivery, pickBetterMedal } from './cargoHeistLogic';
 
 export const SAVE_KEY = 'sky_afterburner_v2_flys';
 export const MAX_ARMOR_LEVEL = 5;
@@ -23,6 +26,12 @@ export const FLYS_PER_COIN = 10;
 export const MAX_MAP_MISSILE_PICKUPS = 4;
 export const FREE_MAP_IDS: MapId[] = MAPS.filter((m) => m.isFree).map((m) => m.id);
 export const FREE_PLANE_IDS: PlaneId[] = PLANES.filter((p) => p.isFree).map((p) => p.id);
+
+/**
+ * Temporary testing toggle: opens all 10 aircraft and all 30 maps immediately.
+ * Flip back to `false` after playtesting to restore normal mission progression cleanly.
+ */
+export const UNLOCK_ALL_FOR_TESTING = true;
 
 /**
  * Computes collectible in-flight missile pickup count per track (strictly <= 4).
@@ -69,6 +78,12 @@ export interface PilotSave {
   missileRackBonus: Partial<Record<PlaneId, number>>;
   mapWins: Partial<Record<MapId, number>>;
   completedMissions: Partial<Record<MapId, boolean>>;
+  mapMedals?: Partial<Record<MapId, CargoMedal>>;
+  unlockedAliens?: string[];
+  scannedAliens?: string[];
+  equippedLivery?: string | null;
+  equippedTrail?: string | null;
+  equippedEmblem?: string | null;
   bestTimesSec: Partial<Record<MapId, number>>;
   totalKills: number;
   racesCompleted: number;
@@ -120,6 +135,11 @@ export interface RaceFinishInput {
   missilesCollected?: number;
   ammoUsed: number;
   missilesUsed: number;
+  // Cargo Heist & Alien Scan fields (optional for backwards-compatible tests)
+  cargoDelivered?: boolean;
+  cargoIntegrity?: number;
+  stealsSuffered?: number;
+  alienScannedId?: string | null;
 }
 
 export interface MissionEvaluation {
@@ -143,13 +163,18 @@ export interface RacePayout {
   newlyUnlockedPlaneIds: PlaneId[];
   totalFlys: number;
   isNewRecord: boolean;
+  // Cargo Heist & Atlas additions
+  cargoMedal?: CargoMedal;
+  cargoCreditsBonus?: number;
+  secretObjectiveCompleted?: boolean;
+  newlyUnlockedAlienId?: string | null;
 }
 
 export function createDefaultSave(): PilotSave {
   return {
     flys: 280,
-    ownedPlanes: [...FREE_PLANE_IDS], // First 3 aircraft FREE (including Typhoon with missiles!)
-    ownedMaps: [...FREE_MAP_IDS], // First 3 tracks open; tracks 4..30 unlock via missions
+    ownedPlanes: UNLOCK_ALL_FOR_TESTING ? PLANES.map((p) => p.id) : [...FREE_PLANE_IDS],
+    ownedMaps: UNLOCK_ALL_FOR_TESTING ? MAPS.map((m) => m.id) : [...FREE_MAP_IDS],
     selectedPlaneId: 'strizh_1',
     selectedMapId: 'canyon',
     ammo: 999,
@@ -158,6 +183,12 @@ export function createDefaultSave(): PilotSave {
     missileRackBonus: {},
     mapWins: {},
     completedMissions: {},
+    mapMedals: {},
+    unlockedAliens: ['alien_01_lumen_moth'], // 1 starter Atlas entry so players immediately see holographic showcase
+    scannedAliens: [],
+    equippedLivery: null,
+    equippedTrail: null,
+    equippedEmblem: null,
     bestTimesSec: {},
     totalKills: 0,
     racesCompleted: 0,
@@ -187,7 +218,9 @@ export function loadPilotSave(): PilotSave {
     }
     const completedCount = Object.values(completedMissions).filter(Boolean).length;
 
-    const owned = new Set<PlaneId>(FREE_PLANE_IDS);
+    const owned = new Set<PlaneId>(
+      UNLOCK_ALL_FOR_TESTING ? PLANES.map((p) => p.id) : FREE_PLANE_IDS
+    );
     for (const p of PLANES) {
       if (!p.isFree && (p.unlockMissionsRequired ?? 0) > 0 && completedCount >= (p.unlockMissionsRequired ?? 0)) {
         owned.add(p.id);
@@ -199,7 +232,9 @@ export function loadPilotSave(): PilotSave {
       }
     }
 
-    const ownedMaps = new Set<MapId>(FREE_MAP_IDS);
+    const ownedMaps = new Set<MapId>(
+      UNLOCK_ALL_FOR_TESTING ? MAPS.map((m) => m.id) : FREE_MAP_IDS
+    );
     for (let i = 0; i < MAPS.length; i++) {
       const m = MAPS[i];
       const prev = i > 0 ? MAPS[i - 1] : null;
@@ -238,6 +273,39 @@ export function loadPilotSave(): PilotSave {
       missileRackBonus: safeObj(parsed.missileRackBonus),
       mapWins: safeObj(parsed.mapWins),
       completedMissions,
+      mapMedals: (() => {
+        const clean: Partial<Record<MapId, CargoMedal>> = {};
+        if (parsed.mapMedals && typeof parsed.mapMedals === 'object' && !Array.isArray(parsed.mapMedals)) {
+          for (const m of MAPS) {
+            const v = (parsed.mapMedals as Record<string, unknown>)[m.id];
+            if (v === 'bronze' || v === 'silver' || v === 'gold') clean[m.id] = v;
+          }
+        }
+        return clean;
+      })(),
+      unlockedAliens: (() => {
+        const validIds = new Set(ALIEN_CREATURES.map((c) => c.id));
+        const res = new Set<string>(def.unlockedAliens ?? []);
+        if (Array.isArray(parsed.unlockedAliens)) {
+          for (const id of parsed.unlockedAliens) {
+            if (typeof id === 'string' && validIds.has(id)) res.add(id);
+          }
+        }
+        return Array.from(res);
+      })(),
+      scannedAliens: (() => {
+        const validIds = new Set(ALIEN_CREATURES.map((c) => c.id));
+        const res = new Set<string>();
+        if (Array.isArray(parsed.scannedAliens)) {
+          for (const id of parsed.scannedAliens) {
+            if (typeof id === 'string' && validIds.has(id)) res.add(id);
+          }
+        }
+        return Array.from(res);
+      })(),
+      equippedLivery: typeof parsed.equippedLivery === 'string' ? parsed.equippedLivery : null,
+      equippedTrail: typeof parsed.equippedTrail === 'string' ? parsed.equippedTrail : null,
+      equippedEmblem: typeof parsed.equippedEmblem === 'string' ? parsed.equippedEmblem : null,
       bestTimesSec: safeObj(parsed.bestTimesSec),
       totalKills: safeInt(parsed.totalKills, def.totalKills),
       racesCompleted: safeInt(parsed.racesCompleted, def.racesCompleted),
@@ -266,7 +334,26 @@ export function loadPilotSave(): PilotSave {
 export function savePilotSave(save: PilotSave): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+    // While UNLOCK_ALL_FOR_TESTING is active, only persist genuinely earned planes/maps
+    // so flipping the toggle back to false cleanly re-locks un-earned content.
+    const toStore: PilotSave = UNLOCK_ALL_FOR_TESTING
+      ? {
+          ...save,
+          ownedPlanes: PLANES.filter(
+            (p) =>
+              p.isFree ||
+              ((p.unlockMissionsRequired ?? 0) > 0 &&
+                getCompletedMissionCount(save) >= (p.unlockMissionsRequired ?? 0))
+          ).map((p) => p.id),
+          ownedMaps: MAPS.filter((m, idx) => {
+            if (m.isFree || m.index <= 3) return true;
+            if (save.completedMissions?.[m.id]) return true;
+            const prev = idx > 0 ? MAPS[idx - 1] : null;
+            return Boolean(prev && save.completedMissions?.[prev.id]);
+          }).map((m) => m.id),
+        }
+      : save;
+    window.localStorage.setItem(SAVE_KEY, JSON.stringify(toStore));
   } catch {
     // ignore storage quota errors
   }
@@ -359,6 +446,7 @@ export function isMapUnlocked(
 ): boolean {
   const idx = MAPS.findIndex((m) => m.id === mapId);
   if (idx < 0) return false;
+  if (UNLOCK_ALL_FOR_TESTING) return true;
   const map = MAPS[idx];
   if (map.isFree || map.index <= 3) return true;
   if (save.completedMissions?.[mapId]) return true;
@@ -370,6 +458,7 @@ export function isPlaneUnlockedByMissions(
   save: Pick<PilotSave, 'completedMissions' | 'ownedPlanes'>,
   planeId: PlaneId
 ): boolean {
+  if (UNLOCK_ALL_FOR_TESTING) return true;
   const p = getPlaneById(planeId);
   if (p.isFree || save.ownedPlanes.includes(planeId)) return true;
   const req = p.unlockMissionsRequired ?? 0;
@@ -697,11 +786,32 @@ export function evaluateRaceFinish(
   const coinFlys = coins * FLYS_PER_COIN + encounterFlys;
 
   const missionEval = evaluateMissionProgress(input.mapId, input);
-  const alreadyCompleted = Boolean(save.completedMissions?.[input.mapId]);
-  const missionNewlyCompleted = missionEval.completed && !alreadyCompleted;
-  const missionBonusFlys = missionNewlyCompleted ? map.mission.bonusFlys : 0;
+  const cargoMission = getCargoMissionByMapId(input.mapId);
+  const cargoEval =
+    typeof input.cargoDelivered === 'boolean'
+      ? evaluateCargoDelivery({
+          mission: cargoMission,
+          survived: input.survived,
+          reachedFinish: input.reachedFinish,
+          cargoDelivered: input.cargoDelivered,
+          cargoIntegrity: input.cargoIntegrity ?? 100,
+          finishTimeSec: input.finishTimeSec,
+          placement: input.placement,
+          kills: input.kills,
+          stealsSuffered: input.stealsSuffered ?? 0,
+          alienScanned: Boolean(input.alienScannedId),
+        })
+      : null;
 
-  const totalFlys = podiumFlys + finishFlys + killFlys + coinFlys + missionBonusFlys;
+  const effectiveMissionCompleted =
+    missionEval.completed || (cargoEval !== null && cargoEval.medal !== 'none');
+  const alreadyCompleted = Boolean(save.completedMissions?.[input.mapId]);
+  const missionNewlyCompleted = effectiveMissionCompleted && !alreadyCompleted;
+  const missionBonusFlys = missionNewlyCompleted ? map.mission.bonusFlys : 0;
+  const cargoCreditsBonus = cargoEval ? cargoEval.totalCargoBonus : 0;
+
+  const totalFlys =
+    podiumFlys + finishFlys + killFlys + coinFlys + missionBonusFlys + cargoCreditsBonus;
 
   const prevBest = save.bestTimesSec[input.mapId];
   const isNewRecord =
@@ -711,14 +821,39 @@ export function evaluateRaceFinish(
 
   const nextBest = isNewRecord ? input.finishTimeSec : prevBest;
 
-  const nextCompletedMissions: Partial<Record<MapId, boolean>> = missionEval.completed
+  const nextCompletedMissions: Partial<Record<MapId, boolean>> = effectiveMissionCompleted
     ? { ...(save.completedMissions ?? {}), [input.mapId]: true }
     : { ...(save.completedMissions ?? {}) };
 
-  // Unlock next sequential track upon completing this track's mission
+  const nextMapMedals: Partial<Record<MapId, CargoMedal>> = { ...(save.mapMedals ?? {}) };
+  if (cargoEval && cargoEval.medal !== 'none') {
+    nextMapMedals[input.mapId] = pickBetterMedal(nextMapMedals[input.mapId], cargoEval.medal);
+  }
+
+  // Record newly scanned alien creature OR 1st-place Portal Victory creature card in the Galactic Atlas
+  const unlockedAlienSet = new Set<string>(save.unlockedAliens ?? []);
+  const scannedAlienSet = new Set<string>(save.scannedAliens ?? []);
+  let newlyUnlockedAlienId: string | null = null;
+  if (input.alienScannedId && getAlienById(input.alienScannedId)) {
+    scannedAlienSet.add(input.alienScannedId);
+    if (!unlockedAlienSet.has(input.alienScannedId)) {
+      unlockedAlienSet.add(input.alienScannedId);
+      newlyUnlockedAlienId = input.alienScannedId;
+    }
+  }
+  if (input.survived && input.reachedFinish && input.placement === 1 && getAlienById(cargoMission.creatureId)) {
+    if (!unlockedAlienSet.has(cargoMission.creatureId)) {
+      unlockedAlienSet.add(cargoMission.creatureId);
+      if (!newlyUnlockedAlienId) {
+        newlyUnlockedAlienId = cargoMission.creatureId;
+      }
+    }
+  }
+
+  // Unlock next sequential track upon completing this track's mission (or Bronze cargo delivery)
   const nextOwnedMaps = new Set<MapId>(save.ownedMaps);
   let newlyUnlockedMapId: MapId | null = null;
-  if (missionEval.completed) {
+  if (effectiveMissionCompleted) {
     const curIdx = MAPS.findIndex((m) => m.id === input.mapId);
     const nextMap = curIdx >= 0 && curIdx + 1 < MAPS.length ? MAPS[curIdx + 1] : null;
     if (nextMap && !nextOwnedMaps.has(nextMap.id)) {
@@ -753,6 +888,9 @@ export function evaluateRaceFinish(
     totalKills: save.totalKills + input.kills,
     racesCompleted: save.racesCompleted + 1,
     completedMissions: nextCompletedMissions,
+    mapMedals: nextMapMedals,
+    unlockedAliens: Array.from(unlockedAlienSet),
+    scannedAliens: Array.from(scannedAlienSet),
     mapWins:
       input.survived && input.reachedFinish && input.placement === 1
         ? { ...save.mapWins, [input.mapId]: (save.mapWins[input.mapId] || 0) + 1 }
@@ -770,7 +908,7 @@ export function evaluateRaceFinish(
       coinFlys,
       ringFlys: coinFlys,
       missionBonusFlys,
-      missionCompleted: missionEval.completed,
+      missionCompleted: effectiveMissionCompleted,
       missionNewlyCompleted,
       missionCurrent: missionEval.current,
       missionTarget: missionEval.target,
@@ -778,6 +916,107 @@ export function evaluateRaceFinish(
       newlyUnlockedPlaneIds,
       totalFlys,
       isNewRecord,
+      cargoMedal: cargoEval?.medal,
+      cargoCreditsBonus,
+      secretObjectiveCompleted: cargoEval?.secretObjectiveCompleted,
+      newlyUnlockedAlienId,
+    },
+  };
+}
+
+/**
+ * Transparent direct decryption of a chosen Galactic Atlas creature card using Galactic Credits.
+ * No random paid lootboxes — the player chooses exactly which species entry to unlock.
+ */
+export function decryptAlienCard(
+  save: PilotSave,
+  creatureId: string,
+  lang: AppLang = save.lang ?? 'ru'
+): { save: PilotSave; ok: boolean; reason?: string } {
+  const creature = getAlienById(creatureId);
+  if (!creature) {
+    return {
+      ok: false,
+      save,
+      reason: lang === 'en' ? 'Creature entry not found' : 'Запись существа не найдена',
+    };
+  }
+  const existing = new Set<string>(save.unlockedAliens ?? []);
+  if (existing.has(creatureId)) {
+    return {
+      ok: false,
+      save,
+      reason: lang === 'en' ? 'Already unlocked in Atlas' : 'Уже открыто в Атласе',
+    };
+  }
+  if (save.flys < creature.decryptCredits) {
+    return {
+      ok: false,
+      save,
+      reason:
+        lang === 'en'
+          ? `Need ${creature.decryptCredits} Galactic Credits`
+          : `Нужно ${creature.decryptCredits} Галактических кредитов`,
+    };
+  }
+  existing.add(creatureId);
+  return {
+    ok: true,
+    save: {
+      ...save,
+      flys: save.flys - creature.decryptCredits,
+      unlockedAliens: Array.from(existing),
+    },
+  };
+}
+
+export function recordAlienScan(
+  save: PilotSave,
+  creatureId: string
+): { save: PilotSave; newlyUnlocked: boolean } {
+  if (!getAlienById(creatureId)) return { save, newlyUnlocked: false };
+  const unlocked = new Set<string>(save.unlockedAliens ?? []);
+  const scanned = new Set<string>(save.scannedAliens ?? []);
+  const newlyUnlocked = !unlocked.has(creatureId);
+  unlocked.add(creatureId);
+  scanned.add(creatureId);
+  return {
+    newlyUnlocked,
+    save: {
+      ...save,
+      unlockedAliens: Array.from(unlocked),
+      scannedAliens: Array.from(scanned),
+    },
+  };
+}
+
+export function equipAtlasCosmetic(
+  save: PilotSave,
+  milestoneId: string | null,
+  kind: 'livery' | 'trail' | 'emblem'
+): { save: PilotSave; ok: boolean } {
+  if (milestoneId === null) {
+    return {
+      ok: true,
+      save: {
+        ...save,
+        equippedLivery: kind === 'livery' ? null : save.equippedLivery ?? null,
+        equippedTrail: kind === 'trail' ? null : save.equippedTrail ?? null,
+        equippedEmblem: kind === 'emblem' ? null : save.equippedEmblem ?? null,
+      },
+    };
+  }
+  const milestone = ATLAS_MILESTONES.find((m) => m.id === milestoneId && m.kind === kind);
+  if (!milestone) return { ok: false, save };
+  const unlockedSet = new Set<string>(save.unlockedAliens ?? []);
+  if (!milestone.checkUnlocked(unlockedSet)) return { ok: false, save };
+  return {
+    ok: true,
+    save: {
+      ...save,
+      equippedLivery: kind === 'livery' ? milestoneId : save.equippedLivery ?? null,
+      equippedTrail: kind === 'trail' ? milestoneId : save.equippedTrail ?? null,
+      equippedEmblem: kind === 'emblem' ? milestoneId : save.equippedEmblem ?? null,
     },
   };
 }

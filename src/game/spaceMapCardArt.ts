@@ -21,26 +21,6 @@ const PREVIEWS: SpacePreview[] = [
   { id: 'storm_sea', sky: '#031b31', nebula: '#126b88', planet: '#79dce9', accent: '#a3f6ff', horizon: '#082d47', scene: 'ocean' },
   { id: 'volcano', sky: '#090f26', nebula: '#354d80', planet: '#9aaed1', accent: '#ffb76a', horizon: '#171d36', scene: 'asteroids' },
   { id: 'stratosphere', sky: '#060f2a', nebula: '#285e9a', planet: '#e8b96d', accent: '#ffe18a', horizon: '#111f3d', scene: 'orbital' },
-  { id: 'red_mesa_rally', sky: '#100e29', nebula: '#41336d', planet: '#b0a0d4', accent: '#a78bfa', horizon: '#201a39', scene: 'canyon' },
-  { id: 'iron_fortress', sky: '#071a37', nebula: '#164e86', planet: '#94c5ec', accent: '#4de4ff', horizon: '#0d2b4d', scene: 'storm' },
-  { id: 'pine_avalanche', sky: '#09182d', nebula: '#315b79', planet: '#9ab8d2', accent: '#6beaff', horizon: '#172c43', scene: 'citadel' },
-  { id: 'aurora_drift', sky: '#1b1040', nebula: '#7757a8', planet: '#e5c4ff', accent: '#8defff', horizon: '#34214e', scene: 'prism' },
-  { id: 'crimson_pagoda', sky: '#110e39', nebula: '#51468d', planet: '#c4b8ff', accent: '#7deaff', horizon: '#211d4d', scene: 'gravity' },
-  { id: 'mirage_dunes', sky: '#07162d', nebula: '#243c71', planet: '#c4b68a', accent: '#ffc876', horizon: '#182b4b', scene: 'ringworks' },
-  { id: 'cyber_grid', sky: '#071b2a', nebula: '#225b57', planet: '#a7edda', accent: '#a48bff', horizon: '#112c30', scene: 'mycelium' },
-  { id: 'maelstrom_dive', sky: '#06192f', nebula: '#204a82', planet: '#b7dff0', accent: '#6df0ff', horizon: '#0a2941', scene: 'nova' },
-  { id: 'magma_ridge', sky: '#170b24', nebula: '#71324f', planet: '#efa18c', accent: '#ffc56d', horizon: '#321528', scene: 'bazaar' },
-  { id: 'solar_ring', sky: '#020817', nebula: '#15254e', planet: '#a9b5d7', accent: '#78eaff', horizon: '#11172e', scene: 'singularity' },
-  { id: 'obsidian_canyon', sky: '#071a36', nebula: '#1d5e83', planet: '#b7e5ef', accent: '#6cf3ff', horizon: '#102d48', scene: 'prism' },
-  { id: 'bunker_gauntlet', sky: '#100e2b', nebula: '#374b7d', planet: '#d8bc8a', accent: '#ffd36f', horizon: '#1c2444', scene: 'ringworks' },
-  { id: 'thunder_peaks', sky: '#120d31', nebula: '#563c94', planet: '#b8a8ed', accent: '#9b8cff', horizon: '#1c163f', scene: 'storm' },
-  { id: 'frostbite_chasm', sky: '#051a2f', nebula: '#1e627e', planet: '#b3eaf5', accent: '#75f1ff', horizon: '#0c2e47', scene: 'ocean' },
-  { id: 'amber_metropolis', sky: '#160c22', nebula: '#8e3f45', planet: '#ffca82', accent: '#ffe28b', horizon: '#2c142a', scene: 'orbital' },
-  { id: 'sirocco_sprint', sky: '#12112c', nebula: '#51447d', planet: '#c4b8ff', accent: '#66e8ff', horizon: '#25203f', scene: 'canyon' },
-  { id: 'midnight_overdrive', sky: '#070d29', nebula: '#353d78', planet: '#9fa9d9', accent: '#8feaff', horizon: '#111b39', scene: 'citadel' },
-  { id: 'kraken_trench', sky: '#03162b', nebula: '#174d78', planet: '#9ed6e7', accent: '#52e7ff', horizon: '#0a2941', scene: 'nova' },
-  { id: 'inferno_core', sky: '#03040d', nebula: '#33264b', planet: '#ba7d88', accent: '#b7a3ff', horizon: '#1e142c', scene: 'singularity' },
-  { id: 'zenith_orbit', sky: '#050d28', nebula: '#21477d', planet: '#d9bb78', accent: '#ffe28a', horizon: '#10213e', scene: 'orbital' },
 ];
 
 function sceneMarkup(scene: string, accent: string, horizon: string): string {
@@ -116,26 +96,6 @@ export const spaceCardNacre = createPreview(PREVIEWS[6]);
 export const spaceCardEuropa = createPreview(PREVIEWS[7]);
 export const spaceCardShardbelt = createPreview(PREVIEWS[8]);
 export const spaceCardHelios = createPreview(PREVIEWS[9]);
-export const spaceCardObsidianRift = createPreview(PREVIEWS[10]);
-export const spaceCardTempestCrown = createPreview(PREVIEWS[11]);
-export const spaceCardTitaniumCitadel = createPreview(PREVIEWS[12]);
-export const spaceCardPrismExpanse = createPreview(PREVIEWS[13]);
-export const spaceCardGravitasWell = createPreview(PREVIEWS[14]);
-export const spaceCardVesperRingworks = createPreview(PREVIEWS[15]);
-export const spaceCardMyceliumDeep = createPreview(PREVIEWS[16]);
-export const spaceCardNovaScar = createPreview(PREVIEWS[17]);
-export const spaceCardEclipseBazaar = createPreview(PREVIEWS[18]);
-export const spaceCardEventHorizon = createPreview(PREVIEWS[19]);
-export const spaceCardQuantumReef = createPreview(PREVIEWS[20]);
-export const spaceCardChronosArray = createPreview(PREVIEWS[21]);
-export const spaceCardPhantomNebula = createPreview(PREVIEWS[22]);
-export const spaceCardLeviathanGraveyard = createPreview(PREVIEWS[23]);
-export const spaceCardSolarFurnace = createPreview(PREVIEWS[24]);
-export const spaceCardFractureDimension = createPreview(PREVIEWS[25]);
-export const spaceCardAncientArk = createPreview(PREVIEWS[26]);
-export const spaceCardMagnetarPassage = createPreview(PREVIEWS[27]);
-export const spaceCardSilentSingularity = createPreview(PREVIEWS[28]);
-export const spaceCardGalacticCrown = createPreview(PREVIEWS[29]);
 
 export const SPACE_MAP_CARD_ART: Partial<Record<MapId, string>> = {
   canyon: spaceCardLumen,
@@ -148,24 +108,4 @@ export const SPACE_MAP_CARD_ART: Partial<Record<MapId, string>> = {
   storm_sea: spaceCardEuropa,
   volcano: spaceCardShardbelt,
   stratosphere: spaceCardHelios,
-  red_mesa_rally: spaceCardObsidianRift,
-  iron_fortress: spaceCardTempestCrown,
-  pine_avalanche: spaceCardTitaniumCitadel,
-  aurora_drift: spaceCardPrismExpanse,
-  crimson_pagoda: spaceCardGravitasWell,
-  mirage_dunes: spaceCardVesperRingworks,
-  cyber_grid: spaceCardMyceliumDeep,
-  maelstrom_dive: spaceCardNovaScar,
-  magma_ridge: spaceCardEclipseBazaar,
-  solar_ring: spaceCardEventHorizon,
-  obsidian_canyon: spaceCardQuantumReef,
-  bunker_gauntlet: spaceCardChronosArray,
-  thunder_peaks: spaceCardPhantomNebula,
-  frostbite_chasm: spaceCardLeviathanGraveyard,
-  amber_metropolis: spaceCardSolarFurnace,
-  sirocco_sprint: spaceCardFractureDimension,
-  midnight_overdrive: spaceCardAncientArk,
-  kraken_trench: spaceCardMagnetarPassage,
-  inferno_core: spaceCardSilentSingularity,
-  zenith_orbit: spaceCardGalacticCrown,
 };

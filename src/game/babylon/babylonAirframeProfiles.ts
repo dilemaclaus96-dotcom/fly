@@ -1,77 +1,249 @@
-import type { PlaneSilhouette } from '../airCatalog';
+export type BabylonJetSilhouette =
+  | 'orbital_needle'
+  | 'ion_twin_boom'
+  | 'swept_twin'
+  | 'delta_canard'
+  | 'forward_swept'
+  | 'quad_heavy'
+  | 'stealth_diamond'
+  | 'supersonic_needle'
+  | 'twin_boom'
+  | 'hyper_stealth';
 
-export type BabylonJetSilhouette = Exclude<PlaneSilhouette, 'prop_single' | 'prop_twin'>;
-export type BabylonTailProfile = 'single' | 'twin-boom' | 'twin' | 'canted' | 'v';
-
-export interface BabylonAirframeProfile {
+export interface BabylonAirframeSpec {
   span: number;
   length: number;
+  bodyWidth: number;
   thickness: number;
   mass: number;
-  engines: readonly number[];
-  wing: readonly (readonly [number, number])[];
+  dihedral?: number;
+  engines: number[];
+  wing: [number, number][];
   canard: boolean;
-  tail: BabylonTailProfile;
-  bodyWidth: number;
+  tail: 'single' | 'twin' | 'v' | 'twin-boom';
 }
 
-export const BABYLON_AIRFRAME_PROFILES: Record<BabylonJetSilhouette, BabylonAirframeProfile> = {
+export interface BabylonAircraftLightSpec {
+  position: [number, number, number];
+  color: [number, number, number];
+  intensity: number;
+  range: number;
+}
+
+export interface BabylonAircraftVisualProfile {
+  exposure: number;
+  contrast: number;
+  key: BabylonAircraftLightSpec;
+  fill: BabylonAircraftLightSpec;
+  rim: {
+    position: [number, number, number];
+    intensity: number;
+    range: number;
+  };
+}
+
+export const BABYLON_AIRFRAME_PROFILES: Record<BabylonJetSilhouette, BabylonAirframeSpec> = {
   orbital_needle: {
-    span: 3.45, length: 9.2, thickness: 0.74, mass: 13,
-    engines: [0], wing: [[0.08, 2.2], [0.42, 0.95], [3.15, -1.3], [2.35, -2.2], [0.3, -1.55]],
-    canard: false, tail: 'single', bodyWidth: 0.72,
+    span: 6.2,
+    length: 8.6,
+    bodyWidth: 0.96,
+    thickness: 0.72,
+    mass: 1120,
+    dihedral: 0.14,
+    engines: [0],
+    wing: [
+      [0.32, 1.15],
+      [1.75, 0.25],
+      [3.1, -0.95],
+      [2.85, -1.55],
+      [0.32, -1.25],
+    ],
+    canard: false,
+    tail: 'single',
   },
   ion_twin_boom: {
-    span: 5.2, length: 8.3, thickness: 0.92, mass: 18,
-    engines: [-1.12, 1.12], wing: [[0.4, 1.8], [0.9, 0.85], [4.9, -1.0], [4.55, -2.25], [0.45, -1.55]],
-    canard: false, tail: 'twin-boom', bodyWidth: 0.92,
+    span: 7.6,
+    length: 9.2,
+    bodyWidth: 1.16,
+    thickness: 0.82,
+    mass: 1380,
+    dihedral: 0.12,
+    engines: [-1.26, 1.26],
+    wing: [
+      [0.42, 1.35],
+      [2.25, 0.75],
+      [3.8, -0.35],
+      [3.55, -1.22],
+      [0.42, -1.35],
+    ],
+    canard: false,
+    tail: 'twin-boom',
   },
   swept_twin: {
-    span: 4.65, length: 8.0, thickness: 0.78, mass: 15,
-    engines: [-0.82, 0.82], wing: [[0.22, 1.95], [0.8, 1.0], [4.45, -1.2], [3.85, -2.05], [0.35, -1.48]],
-    canard: false, tail: 'twin', bodyWidth: 0.78,
+    span: 7.9,
+    length: 9.8,
+    bodyWidth: 1.24,
+    thickness: 0.84,
+    mass: 1460,
+    dihedral: 0.16,
+    engines: [-0.88, 0.88],
+    wing: [
+      [0.45, 1.85],
+      [2.1, 0.55],
+      [3.95, -1.15],
+      [3.65, -2.05],
+      [0.45, -1.85],
+    ],
+    canard: false,
+    tail: 'twin',
   },
   delta_canard: {
-    span: 4.8, length: 8.2, thickness: 0.86, mass: 16,
-    engines: [-0.86, 0.86], wing: [[0.38, 1.95], [4.6, -1.1], [4.05, -2.2], [0.25, -1.5]],
-    canard: true, tail: 'twin', bodyWidth: 0.82,
+    span: 7.5,
+    length: 10.2,
+    bodyWidth: 1.2,
+    thickness: 0.86,
+    mass: 1520,
+    dihedral: 0.1,
+    engines: [-0.82, 0.82],
+    wing: [
+      [0.42, 2.05],
+      [1.85, 0.35],
+      [3.75, -1.85],
+      [3.4, -2.42],
+      [0.42, -2.25],
+    ],
+    canard: true,
+    tail: 'twin',
   },
   forward_swept: {
-    span: 5.1, length: 8.4, thickness: 0.76, mass: 15,
-    engines: [-0.9, 0.9], wing: [[0.35, 1.85], [4.85, 1.1], [4.05, -0.75], [0.3, -1.55]],
-    canard: false, tail: 'canted', bodyWidth: 0.8,
+    span: 8.4,
+    length: 10.5,
+    bodyWidth: 1.28,
+    thickness: 0.85,
+    mass: 1580,
+    dihedral: 0.24,
+    engines: [-0.94, 0.94],
+    wing: [
+      [0.46, 0.75],
+      [2.35, 1.35],
+      [4.2, 1.95],
+      [3.95, 0.92],
+      [0.46, -1.95],
+    ],
+    canard: true,
+    tail: 'v',
   },
   quad_heavy: {
-    span: 6.2, length: 9.1, thickness: 1.1, mass: 25,
-    engines: [-1.55, -0.52, 0.52, 1.55], wing: [[0.55, 1.9], [1.35, 0.8], [5.9, -0.7], [5.7, -2.7], [0.55, -2.0]],
-    canard: false, tail: 'twin', bodyWidth: 1.25,
+    span: 9.4,
+    length: 11.1,
+    bodyWidth: 1.56,
+    thickness: 1.02,
+    mass: 1890,
+    dihedral: 0.13,
+    engines: [-1.74, -0.74, 0.74, 1.74],
+    wing: [
+      [0.6, 1.95],
+      [2.65, 0.95],
+      [4.7, -0.85],
+      [4.4, -1.95],
+      [0.6, -2.15],
+    ],
+    canard: false,
+    tail: 'twin',
   },
   stealth_diamond: {
-    span: 5.6, length: 8.6, thickness: 0.72, mass: 16,
-    engines: [-0.95, 0.95], wing: [[0.4, 2.15], [2.8, 0.65], [5.5, -1.6], [3.0, -2.55], [0.4, -1.65]],
-    canard: false, tail: 'v', bodyWidth: 0.92,
+    span: 8.8,
+    length: 10.7,
+    bodyWidth: 1.46,
+    thickness: 0.78,
+    mass: 1640,
+    dihedral: 0.08,
+    engines: [-0.72, 0.72],
+    wing: [
+      [0.52, 2.55],
+      [2.55, 0.85],
+      [4.4, -0.65],
+      [2.8, -2.15],
+      [0.52, -1.65],
+    ],
+    canard: false,
+    tail: 'v',
   },
   supersonic_needle: {
-    span: 3.3, length: 10.2, thickness: 0.62, mass: 14,
-    engines: [0], wing: [[0.12, 2.1], [0.45, 0.8], [2.75, -1.3], [2.45, -2.1], [0.25, -1.5]],
-    canard: true, tail: 'single', bodyWidth: 0.6,
+    span: 7.2,
+    length: 11.9,
+    bodyWidth: 1.12,
+    thickness: 0.76,
+    mass: 1610,
+    dihedral: 0.15,
+    engines: [-0.66, 0.66],
+    wing: [
+      [0.38, 1.55],
+      [1.75, -0.25],
+      [3.6, -2.15],
+      [3.25, -2.95],
+      [0.38, -2.65],
+    ],
+    canard: true,
+    tail: 'twin',
   },
   twin_boom: {
-    span: 6.0, length: 8.7, thickness: 1.05, mass: 22,
-    engines: [-1.55, 1.55], wing: [[0.55, 1.8], [1.2, 0.9], [5.75, -0.4], [5.5, -2.4], [0.45, -1.95]],
-    canard: false, tail: 'twin-boom', bodyWidth: 1.1,
+    span: 10.4,
+    length: 10.9,
+    bodyWidth: 1.62,
+    thickness: 0.94,
+    mass: 1960,
+    dihedral: 0.09,
+    engines: [-2.05, -0.92, 0.92, 2.05],
+    wing: [
+      [0.64, 2.15],
+      [3.1, 0.65],
+      [5.2, -1.25],
+      [4.85, -2.18],
+      [0.64, -1.75],
+    ],
+    canard: false,
+    tail: 'twin-boom',
   },
   hyper_stealth: {
-    span: 5.4, length: 9.8, thickness: 0.7, mass: 17,
-    engines: [-0.8, 0.8], wing: [[0.28, 2.4], [1.0, 0.75], [5.1, -1.5], [4.3, -2.5], [0.25, -1.75]],
-    canard: true, tail: 'v', bodyWidth: 0.7,
+    span: 9.8,
+    length: 11.7,
+    bodyWidth: 1.52,
+    thickness: 0.84,
+    mass: 1790,
+    dihedral: 0.21,
+    engines: [-1.52, -0.66, 0.66, 1.52],
+    wing: [
+      [0.56, 2.75],
+      [2.7, 1.05],
+      [4.9, -0.95],
+      [4.35, -2.35],
+      [2.1, -1.85],
+      [0.56, -2.55],
+    ],
+    canard: true,
+    tail: 'v',
   },
 };
 
-export const BABYLON_AIRCRAFT_VISUAL_PROFILE = {
-  exposure: 1.28,
+export const BABYLON_AIRCRAFT_VISUAL_PROFILE: BabylonAircraftVisualProfile = {
+  exposure: 1.24,
   contrast: 1.12,
-  key: { position: [-9, 7, -5] as const, color: [0.78, 0.9, 1] as const, intensity: 24, range: 68 },
-  fill: { position: [9, 2, 1] as const, color: [1, 0.66, 0.38] as const, intensity: 13, range: 48 },
-  rim: { position: [0, 5, 14] as const, intensity: 28, range: 58 },
-} as const;
+  key: {
+    position: [7.5, 9.2, 6.4],
+    color: [0.84, 0.93, 1.0],
+    intensity: 68,
+    range: 42,
+  },
+  fill: {
+    position: [-8.4, -3.5, 4.2],
+    color: [1.0, 0.87, 0.72],
+    intensity: 34,
+    range: 36,
+  },
+  rim: {
+    position: [0, 4.6, -9.8],
+    intensity: 44,
+    range: 34,
+  },
+};

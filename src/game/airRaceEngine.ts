@@ -25,6 +25,30 @@ import {
 } from './airI18n';
 import { getMapSurfaceDangerKind } from './courseEncounters';
 import {
+  updateGasMeteoriteAssembly,
+  updateVolumetricCloudCluster,
+  type GasMeteoriteRuntime,
+  type VolumetricCloudRuntime,
+} from './mapMeteoriteVisuals';
+import {
+  updateElectricChargeOrb,
+  updateSpaceMine,
+  type ElectricChargeOrbRuntime,
+  type SpaceMineRuntime,
+} from './map678Visuals';
+import {
+  createHeavyRainSystem,
+  disposeHeavyRainSystem,
+  updateHeavyRainSystem,
+  updateMoltenLavaMass,
+  type HeavyRainSystem,
+  type MoltenLavaMassRuntime,
+} from './map910Visuals';
+import {
+  updateJellyfish,
+  type JellyfishRuntime,
+} from './map5Jellyfish';
+import {
   AircraftRig,
   AircraftTextures,
   buildAircraftRig,
@@ -55,7 +79,48 @@ import {
 import { PodiumCeremonyController } from './podiumScene';
 import { buildRaceWorld, BuiltWorld, WorldTextures } from './worldBuilder';
 import { getSpaceWorldProfile } from './spaceEnvironment';
-import { animateCargoInterior, ElectricTractorBeam } from './cargoAndPortalVisuals';
+import {
+  animateCargoInterior,
+  CARGO_PLATFORM_CRATE_SCALE,
+  ElectricTractorBeam,
+} from './cargoAndPortalVisuals';
+import {
+  applyCargoCatchUpLock,
+  CARGO_RAIDER_VARIATIONS,
+  CargoInterceptionState,
+  CargoRaiderVariation,
+  clampRivalDuringPlayerFinalCargoSprint,
+  computeCargoCarrierRivalSpeedKmh,
+  computeCargoHunterSpeedBonusKmh,
+  computePlayerInterceptPaceFactor,
+  computeRivalCargoLiftState,
+  createInitialCargoInterceptionState,
+  evaluateCargoInterceptPrompt,
+  isPlayerInFinalCargoSprint,
+  RIVAL_CARGO_TOW_SCALE,
+  RIVAL_PREHOOK_BEAM_RADIUS,
+  selectCargoRaiderVariation,
+  stepCargoTowInterception,
+} from './cargoTowInterception';
+import {
+  computeElectricShockShudder,
+  computePlanetDayNightSunDir,
+  computeStormRainAerodynamics,
+  evaluateAsteroidMotion,
+  stepElectricOrbRepulsion,
+  type ElectricOrbRepulsionNode,
+  type OrbitAsteroidSpec,
+} from './asteroidMotion';
+import {
+  applyCloudDragSpeed,
+  CLOUD_DRAG_DURATION_SEC,
+  computeHullControlModifier,
+  computeRelativeTargetDirection,
+  CORRIDOR_LIMITS,
+  getShipHandlingProfile,
+  hasReachedFreeFlightFinish,
+  stepCorridorManeuverState,
+} from './flightControlLogic';
 
 export type AirEngineMode = 'hangar' | 'countdown' | 'playing' | 'paused' | 'podium' | 'finished';
 
@@ -85,6 +150,7 @@ export interface UpcomingRouteHint {
   dir: 'up' | 'down' | 'left' | 'right';
   label: string;
   tone: 'cyan' | 'red' | 'gold';
+  distM?: number;
 }
 
 export interface AirHudSnapshot {
@@ -135,6 +201,8 @@ export interface AirHudSnapshot {
   takedownSeq: number;
   takedownBadgeActive: boolean;
   upcomingHint: UpcomingRouteHint | null;
+  cargoGrabPrompt: 'none' | 'rival';
+  cargoGrabDistM: number;
 }
 
 export interface AirEngineCallbacks {
@@ -164,10 +232,11 @@ interface RivalUnit {
   crashSpin: THREE.Vector3;
   crashTimer: number;
   finished: boolean;
+  cloudDragTimer: number;
 }
 
 interface TracerBolt {
-  mesh: THREE.Mesh;
+  mesh: THREE.Object3D;
   vel: THREE.Vector3;
   fromPlayer: boolean;
   damage: number;
@@ -194,8 +263,8 @@ interface EnemyMissile {
 
 interface ExplosionFx {
   group: THREE.Group;
-  fireball: THREE.Mesh;
-  shockRing: THREE.Mesh;
+  flash: THREE.Sprite;
+  firePuffs: Array<{ sprite: THREE.Sprite; vel: THREE.Vector3; baseScale: number; rotVel: number }>;
   shards: { mesh: THREE.Mesh; vel: THREE.Vector3 }[];
   age: number;
   maxAge: number;
@@ -381,6 +450,8 @@ export class AirRaceEngine {
   private isSoftwareGl: boolean;
 
   private texLoader = new THREE.TextureLoader();
+  private loadedTextureUrls = new Set<string>();
+  private textureRebuildTimer: number | null = null;
   private worldTextures: WorldTextures;
   private aircraftTextures: AircraftTextures = {
     metalPanels: null,
@@ -415,8 +486,29 @@ export class AirRaceEngine {
   // Shared FX geometries, procedural textures & materials
   private playerBoltGeo = new THREE.CylinderGeometry(0.11, 0.11, 4.2, 6);
   private enemyBoltGeo = new THREE.CylinderGeometry(0.24, 0.24, 6.8, 6);
+  private turretBoltCoreGeo = new THREE.CylinderGeometry(0.14, 0.14, 15.5, 8);
+  private turretBoltGlowGeo = new THREE.CylinderGeometry(0.42, 0.42, 18.0, 10);
+  private turretBoltTailGeo = new THREE.ConeGeometry(0.36, 11.5, 8);
+  private turretMuzzleRingGeo = new THREE.RingGeometry(0.48, 1.45, 16);
   private playerBoltMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
   private enemyBoltMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
+  private turretBoltCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff7ed, toneMapped: false });
+  private turretBoltGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xff2a3c,
+    transparent: true,
+    opacity: 0.78,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  private turretBoltTailMat = new THREE.MeshBasicMaterial({
+    color: 0xff7b29,
+    transparent: true,
+    opacity: 0.62,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
   private smokeTex = createSmokeCloudTexture();
   private flameTex = createFlameTongueTexture();
   private emberTex = createEmberSparkTexture();
@@ -426,6 +518,15 @@ export class AirRaceEngine {
   private enemyMissiles: EnemyMissile[] = [];
   private explosions: ExplosionFx[] = [];
   private smokePuffs: SmokePuff[] = [];
+  private muzzleBursts: Array<{
+    group: THREE.Group;
+    ring: THREE.Mesh;
+    ringMat: THREE.MeshBasicMaterial;
+    flash: THREE.Sprite;
+    flashMat: THREE.SpriteMaterial;
+    age: number;
+    maxAge: number;
+  }> = [];
 
   // Mode & flight/combat state
   private mode: AirEngineMode = 'hangar';
@@ -485,7 +586,7 @@ export class AirRaceEngine {
   private hitFlashTimer = 0;
   private cameraFov = 60;
   private cameraTrauma = 0;
-  private camSmoothFollowDist = 8.6;
+  private camSmoothFollowDist = 17.6;
   private camSmoothBankShift = 0;
   private camSmoothPitchLift = 0;
   private camClock = 0;
@@ -503,6 +604,14 @@ export class AirRaceEngine {
   private firedSurpriseIds = new Set<string>();
   private playerWorldVel = new THREE.Vector3();
   private sunGlare = 0;
+  private cloudDragTimer = 0;
+  private cloudBannerCooldown = 0;
+  private electricShockTimer = 0;
+  private electricShockBannerCooldown = 0;
+  private repulsionArcLines: THREE.Line[] = [];
+  private map9Rain: HeavyRainSystem | null = null;
+  private stormRollRad = 0;
+  private stormPitchRad = 0;
   private underwaterMode = false;
   private underwaterBannerShown = false;
   private climbWarnShown = false;
@@ -515,11 +624,36 @@ export class AirRaceEngine {
   private takedownSeq = 0;
   private takedownBadgeTimer = 0;
 
+  // True 3D Free-Flight State (unrestricted flight in any direction)
+  private playerFreePos = new THREE.Vector3();
+  private playerYaw = 0;
+  private playerPitch = 0;
+  private playerYawVel = 0;
+  private playerPitchVel = 0;
+  private playerForward = new THREE.Vector3(0, 0, -1);
+  private camSmoothForward = new THREE.Vector3(0, 0, -1);
+  private finishWorldPos = new THREE.Vector3();
+  private hullShudderAmp = 0;
+  private cargoTowTailPos = new THREE.Vector3();
+  private cargoTowTargetPos = new THREE.Vector3();
+  private rivalTowTailPos = new THREE.Vector3();
+
   // Mouse Flight Controls
   private mouseSteerActive = false;
   private mouseNormX = 0; // -1..1 right
   private mouseNormY = 0; // -1..1 up
   private tractorBeam = new ElectricTractorBeam();
+  private rivalTractorBeam = new ElectricTractorBeam();
+  private cargoInterception: CargoInterceptionState = createInitialCargoInterceptionState();
+  private cargoFormationLocked = false;
+  private cargoRaiderVariation: CargoRaiderVariation = CARGO_RAIDER_VARIATIONS[0];
+  private cargoRunCounter = 0;
+  private cargoGrabBufferTimer = 0;
+  private cargoGrabPrompt: 'none' | 'rival' = 'none';
+  private cargoGrabDistM = 0;
+  private pendingCarrierHit = false;
+  private pendingCloseRivalHitId: number | null = null;
+  private stealWarnBannerCooldown = 0;
   private lastPointerClientX: number | null = null;
   private lastPointerClientY: number | null = null;
 
@@ -564,6 +698,10 @@ export class AirRaceEngine {
 
     this.playerBoltGeo.rotateX(Math.PI / 2);
     this.enemyBoltGeo.rotateX(Math.PI / 2);
+    this.turretBoltCoreGeo.rotateX(Math.PI / 2);
+    this.turretBoltGlowGeo.rotateX(Math.PI / 2);
+    this.turretBoltTailGeo.rotateX(-Math.PI / 2);
+    this.turretBoltTailGeo.translate(0, 0, -10.5);
 
     this.isSoftwareGl = detectSoftwareWebGL();
     try {
@@ -590,16 +728,22 @@ export class AirRaceEngine {
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(58, 16 / 9, 0.4, 9500);
+    this.camera = new THREE.PerspectiveCamera(58, 16 / 9, 0.4, 28000);
 
     // High-performance devices get a restrained HDR bloom pass for stars, plasma and emissive hulls.
     // Software-rendered / fallback GPUs keep the direct renderer path to avoid stutter.
     if (!this.isSoftwareGl) {
-      this.composer = new EffectComposer(this.renderer);
-      this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.3, 0.38, 0.78);
-      this.composer.addPass(this.bloomPass);
-      this.composer.addPass(new OutputPass());
+      try {
+        this.composer = new EffectComposer(this.renderer);
+        this.composer.addPass(new RenderPass(this.scene, this.camera));
+        this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.3, 0.38, 0.78);
+        this.composer.addPass(this.bloomPass);
+        this.composer.addPass(new OutputPass());
+      } catch {
+        this.composer?.dispose();
+        this.composer = null;
+        this.bloomPass = null;
+      }
     }
 
     // The current map's equirectangular space panorama is assigned as the PBR reflection environment during rebuildWorld().
@@ -630,6 +774,7 @@ export class AirRaceEngine {
       skyVolcano: null,
       skyOrbital: null,
       canyonRock: null,
+      asteroidRegolith: null,
       alpineRock: null,
       volcanoBasalt: null,
       glacierIce: null,
@@ -664,11 +809,14 @@ export class AirRaceEngine {
     );
     this.scene.add(this.podiumCeremony.root);
     this.scene.add(this.tractorBeam.group);
+    this.rivalTractorBeam.setTint('player');
+    this.rivalTractorBeam.setCrateWrapVisible(false);
+    this.rivalTractorBeam.hide();
+    this.scene.add(this.rivalTractorBeam.group);
     this.rebuildWorld(initialMap);
     this.spawnPlayerAircraft(initialPlane, this.raceMissiles);
-    this.spawnRivals(initialMap);
     this.updateHangarShowcasePose(0);
-    this.loadStudioTextures();
+    this.loadStudioTexturesForMap(initialMap);
 
     this.handleResize();
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -774,9 +922,24 @@ export class AirRaceEngine {
     this.hangarPlatformGroup.add(goldLight);
   }
 
-  private loadStudioTextures(): void {
+  private loadStudioTexturesForMap(map: MapDef): void {
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
-    const loadTex = (url: string, repeat = false, onDone: (t: THREE.Texture) => void) => {
+    const scheduleRebuild = () => {
+      if (this.disposed) return;
+      // Avoid tearing down the active race scene if a late texture arrives mid-flight.
+      if (this.mode === 'playing' || this.mode === 'countdown') return;
+      if (this.textureRebuildTimer !== null) window.clearTimeout(this.textureRebuildTimer);
+      this.textureRebuildTimer = window.setTimeout(() => {
+        this.textureRebuildTimer = null;
+        if (!this.disposed && this.mode !== 'playing' && this.mode !== 'countdown') {
+          this.rebuildWorld(this.mapDef);
+        }
+      }, 220);
+    };
+
+    const loadTex = (url: string, repeat: boolean, assign: (t: THREE.Texture) => void) => {
+      if (this.loadedTextureUrls.has(url)) return;
+      this.loadedTextureUrls.add(url);
       this.texLoader.load(
         url,
         (tex) => {
@@ -790,349 +953,77 @@ export class AirRaceEngine {
             tex.wrapS = THREE.RepeatWrapping;
             tex.wrapT = THREE.RepeatWrapping;
           }
-          onDone(tex);
+          assign(tex);
+          scheduleRebuild();
         },
         undefined,
         () => {
-          // Ignore single-texture network hiccups without breaking the 3D scene
+          // Allow retry later if a transient network error occurred
+          this.loadedTextureUrls.delete(url);
         }
       );
     };
 
-    let rebuildScheduled = false;
-    const matchesCurrentMap = (keys: string[] | 'all') =>
-      keys === 'all' || keys.includes(this.mapDef.theme) || keys.includes(this.mapDef.id);
-    const scheduleRebuild = (affectedThemes: string[] | 'all') => {
-      if (this.disposed) return;
-      if (!matchesCurrentMap(affectedThemes)) return;
-      if (rebuildScheduled) return;
-      rebuildScheduled = true;
-      window.setTimeout(() => {
-        rebuildScheduled = false;
-        if (!this.disposed) this.rebuildWorld(this.mapDef);
-      }, 110);
-    };
+    // Core orbital textures shared across space maps (loaded once, never refetched)
+    loadTex(AIR_ASSETS.skyOrbitalSpace, false, (t) => {
+      t.wrapS = THREE.RepeatWrapping;
+      this.worldTextures.skyOrbital = t;
+    });
+    loadTex(AIR_ASSETS.texCanyonRock, true, (t) => {
+      this.worldTextures.canyonRock = t;
+    });
+    loadTex(AIR_ASSETS.texOrbitalGateHull, true, (t) => {
+      this.worldTextures.orbitalGateHull = t;
+    });
+    loadTex(AIR_ASSETS.texSatelliteSolarGold, true, (t) => {
+      this.worldTextures.satelliteSolarGold = t;
+    });
+    loadTex(AIR_ASSETS.obsHydroTurbineSteel, true, (t) => {
+      this.worldTextures.obsHydroSteel = t;
+    });
 
-    let aircraftRebuildScheduled = false;
-    const scheduleAircraftRebuild = () => {
-      if (aircraftRebuildScheduled || this.disposed) return;
-      aircraftRebuildScheduled = true;
-      window.setTimeout(() => {
-        aircraftRebuildScheduled = false;
-        if (this.disposed) return;
-        const visibleMissiles =
-          this.mode === 'hangar'
-            ? this.stats.hasMissiles
-              ? this.stats.missileCarryCap
-              : 0
-            : this.raceMissiles;
-        this.spawnPlayerAircraft(this.planeDef, visibleMissiles);
-        if (this.mode === 'hangar') {
-          this.spawnRivals(this.mapDef);
-        }
-      }, 80);
-    };
-
-    // Priority batch: aircraft fuselage textures + active map textures load immediately
-    const initialTasks: Array<() => void> = [
-      () =>
-        loadTex(AIR_ASSETS.texJetFuselage, true, (t) => {
-          t.repeat.set(1.35, 1.35);
-          this.aircraftTextures.metalPanels = t;
-          scheduleAircraftRebuild();
-        }),
-      () =>
-        loadTex(AIR_ASSETS.texJetStealthGold, true, (t) => {
-          t.repeat.set(1.25, 1.25);
-          this.aircraftTextures.stealthCarbon = t;
-          scheduleAircraftRebuild();
-        }),
-    ];
-
-    const worldSpecs: Array<{
-      themes: string[] | 'all';
-      url: string;
-      repeat: boolean;
-      assign: (t: THREE.Texture) => void;
-    }> = [
-      {
-        themes: ['canyon', 'desert'],
-        url: AIR_ASSETS.skyCanyonPanorama,
-        repeat: false,
-        assign: (t) => {
-          t.wrapS = THREE.RepeatWrapping;
-          this.worldTextures.skyCanyon = t;
-        },
-      },
-      {
-        themes: ['canyon'],
-        url: AIR_ASSETS.texCanyonRock,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.canyonRock = t;
-        },
-      },
-      {
-        themes: ['canyon', 'desert'],
-        url: AIR_ASSETS.obsCanyonSunBronze,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.obsCanyonBronze = t;
-        },
-      },
-      {
-        themes: ['emerald_bay', 'sunset_city'],
-        url: AIR_ASSETS.skySunsetOcean,
-        repeat: false,
-        assign: (t) => {
-          t.wrapS = THREE.RepeatWrapping;
-          this.worldTextures.skySunset = t;
-        },
-      },
-      {
-        themes: ['emerald_bay', 'alpine', 'sunset_city'],
-        url: AIR_ASSETS.texMetalAirbase,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.metalAirbase = t;
-        },
-      },
-      {
-        themes: ['emerald_bay', 'sunset_city', 'storm_sea', 'alpine'],
-        url: AIR_ASSETS.texOceanWaves,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.oceanWaves = t;
-        },
-      },
-      {
-        themes: ['alpine', 'storm_sea', 'neon_city'],
-        url: AIR_ASSETS.skyDramaticHd,
-        repeat: false,
-        assign: (t) => {
-          t.wrapS = THREE.RepeatWrapping;
-          this.worldTextures.skyDramatic = t;
-        },
-      },
-      {
-        themes: ['alpine'],
-        url: AIR_ASSETS.texAlpineMountain,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.alpineRock = t;
-        },
-      },
-      {
-        themes: ['alpine', 'sunset_city'],
-        url: AIR_ASSETS.texTimberLog,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.timberLog = t;
-        },
-      },
-      {
-        themes: ['glacier'],
-        url: AIR_ASSETS.skyAuroraArctic,
-        repeat: false,
-        assign: (t) => {
-          t.wrapS = THREE.RepeatWrapping;
-          this.worldTextures.skyAurora = t;
-        },
-      },
-      {
-        themes: ['glacier'],
-        url: AIR_ASSETS.texGlacierIce,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.glacierIce = t;
-        },
-      },
-      {
-        themes: ['glacier', 'alpine'],
-        url: AIR_ASSETS.obsCryoPrisma,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.obsCryo = t;
-        },
-      },
-      {
-        themes: ['desert'],
-        url: AIR_ASSETS.texDesertSandstone,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.desertSandstone = t;
-        },
-      },
-      {
-        themes: ['desert'],
-        url: AIR_ASSETS.texAfricanMonument,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.africanMonument = t;
-        },
-      },
-      {
-        themes: ['neon_city', 'sunset_city'],
-        url: AIR_ASSETS.texCityFacade,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.cityFacade = t;
-        },
-      },
-      {
-        themes: ['neon_city', 'sunset_city'],
-        url: AIR_ASSETS.obsCyberHologrid,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.obsCyber = t;
-        },
-      },
-      {
-        themes: ['storm_sea', 'emerald_bay'],
-        url: AIR_ASSETS.obsStormZeppArmor,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.obsStorm = t;
-        },
-      },
-      {
-        themes: ['volcano'],
-        url: AIR_ASSETS.skyVolcanoAsh,
-        repeat: false,
-        assign: (t) => {
-          t.wrapS = THREE.RepeatWrapping;
-          this.worldTextures.skyVolcano = t;
-        },
-      },
-      {
-        themes: ['volcano'],
-        url: AIR_ASSETS.texVolcanoBasalt,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.volcanoBasalt = t;
-        },
-      },
-      {
-        themes: ['volcano'],
-        url: AIR_ASSETS.obsMagmaTurbinePanel,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.obsMagma = t;
-        },
-      },
-      {
-        themes: 'all',
-        url: AIR_ASSETS.skyOrbitalSpace,
-        repeat: false,
-        assign: (t) => {
-          t.wrapS = THREE.RepeatWrapping;
-          this.worldTextures.skyOrbital = t;
-        },
-      },
-      {
-        themes: 'all',
-        url: AIR_ASSETS.obsOrbitalCarbonGold,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.obsOrbital = t;
-        },
-      },
-      {
-        themes: 'all',
-        url: AIR_ASSETS.obsFuturisticGatePanel,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.obsFuturistic = t;
-        },
-      },
-      {
-        themes: 'all',
-        url: AIR_ASSETS.obsSolarBronzePanel,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.obsSolarBronze = t;
-        },
-      },
-      {
-        themes: 'all',
-        url: AIR_ASSETS.obsHydroTurbineSteel,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.obsHydroSteel = t;
-        },
-      },
-      {
-        themes: ['sunset_city', 'city_sunset'],
-        url: AIR_ASSETS.obsPagodaGoldLacquer,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.obsPagodaGold = t;
-        },
-      },
-      {
-        themes: 'all',
-        url: AIR_ASSETS.texEarthOrbitWrap,
-        repeat: false,
-        assign: (t) => {
-          this.worldTextures.earthOrbit = t;
-        },
-      },
-      {
-        themes: 'all',
-        url: AIR_ASSETS.texSatelliteSolarGold,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.satelliteSolarGold = t;
-        },
-      },
-      {
-        themes: ['volcano'],
-        url: AIR_ASSETS.texVolcanoCalderaWrap,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.volcanoCaldera = t;
-        },
-      },
-      {
-        themes: 'all',
-        url: AIR_ASSETS.texOrbitalGateHull,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.orbitalGateHull = t;
-        },
-      },
-      {
-        themes: ['sunset_city', 'city_sunset'],
-        url: AIR_ASSETS.texPagodaGateWrap,
-        repeat: true,
-        assign: (t) => {
-          this.worldTextures.pagodaGateWrap = t;
-        },
-      },
-    ];
-
-    const deferredTasks: Array<() => void> = [];
-    for (const spec of worldSpecs) {
-      const run = () =>
-        loadTex(spec.url, spec.repeat, (t) => {
-          spec.assign(t);
-          scheduleRebuild(spec.themes);
-        });
-      if (matchesCurrentMap(spec.themes)) {
-        initialTasks.push(run);
-      } else {
-        deferredTasks.push(run);
-      }
+    // Map-specific textures loaded strictly on demand for the active map
+    if (map.index === 1) {
+      loadTex(AIR_ASSETS.texGlacierIce, true, (t) => {
+        this.worldTextures.glacierIce = t;
+      });
+    } else if (map.index === 2) {
+      loadTex(AIR_ASSETS.texAsteroidRegolith, true, (t) => {
+        this.worldTextures.asteroidRegolith = t;
+      });
+      loadTex(AIR_ASSETS.texVolcanoBasalt, true, (t) => {
+        this.worldTextures.volcanoBasalt = t;
+      });
+    } else if (map.index >= 5) {
+      loadTex(AIR_ASSETS.texGlacierIce, true, (t) => {
+        this.worldTextures.glacierIce = t;
+      });
+      loadTex(AIR_ASSETS.texVolcanoBasalt, true, (t) => {
+        this.worldTextures.volcanoBasalt = t;
+      });
     }
 
-    for (const run of initialTasks) run();
-
-    // Gently stagger background biome textures after initial first paint settles
-    deferredTasks.forEach((run, idx) => {
-      window.setTimeout(() => {
-        if (!this.disposed) run();
-      }, 450 + idx * 80);
-    });
+    if (map.theme === 'volcano') {
+      loadTex(AIR_ASSETS.texVolcanoCalderaWrap, true, (t) => {
+        this.worldTextures.volcanoCaldera = t;
+      });
+    } else if (map.theme === 'city_night') {
+      loadTex(AIR_ASSETS.obsCyberHologrid, true, (t) => {
+        this.worldTextures.obsCyber = t;
+      });
+    } else if (map.theme === 'city_sunset') {
+      loadTex(AIR_ASSETS.obsPagodaGoldLacquer, true, (t) => {
+        this.worldTextures.obsPagodaGold = t;
+      });
+    } else if (map.theme === 'storm') {
+      loadTex(AIR_ASSETS.obsStormZeppArmor, true, (t) => {
+        this.worldTextures.obsStorm = t;
+      });
+    } else if (map.theme === 'desert') {
+      loadTex(AIR_ASSETS.texDesertSandstone, true, (t) => {
+        this.worldTextures.desertSandstone = t;
+      });
+    }
   }
 
   private clearGroup(group: THREE.Group): void {
@@ -1161,9 +1052,22 @@ export class AirRaceEngine {
     this.scene.environment = null;
     this.clearGroup(this.worldGroup);
     this.clearGroup(this.cloudGroup);
+    if (this.map9Rain) {
+      this.scene.remove(this.map9Rain.group);
+      disposeHeavyRainSystem(this.map9Rain);
+      this.map9Rain = null;
+    }
+    this.stormRollRad = 0;
+    this.stormPitchRad = 0;
     const p = map.palette;
-    this.scene.background = new THREE.Color(p.fogColor);
-    this.scene.fog = new THREE.FogExp2(p.fogColor, 0.000045);
+    const fogHex = map.index === 9 ? 0x263b52 : p.fogColor;
+    this.scene.background = new THREE.Color(fogHex);
+    const baseFogDensity = map.index === 9 ? p.fogDensity : 0.000045;
+    this.scene.fog = new THREE.FogExp2(fogHex, baseFogDensity);
+    if (map.index === 9) {
+      this.map9Rain = createHeavyRainSystem(1950);
+      this.scene.add(this.map9Rain.group);
+    }
     const spaceProfile = getSpaceWorldProfile(map.index);
     const stellarWorld = spaceProfile.body === 'star';
     const blackHoleWorld = spaceProfile.body === 'blackhole';
@@ -1196,6 +1100,7 @@ export class AirRaceEngine {
     this.rimLight.position.set(-210, 135, -280);
     this.scene.environmentIntensity = 1.15;
     this.world = buildRaceWorld(map, this.worldTextures, this.worldGroup, this.cloudGroup, this.lang);
+    this.world.spline.getPointAt(0.992, this.finishWorldPos);
     const skyMaterial = this.world.skyMesh.material as THREE.MeshBasicMaterial;
     const skyTexture = skyMaterial.map;
     if (skyTexture) {
@@ -1368,49 +1273,21 @@ export class AirRaceEngine {
         this.animateAircraftParts(this.playerRig, rawDt, 0.55, false);
       }
 
-      // Ascending golden showcase aura: Mirage (8) < Striker (9) < Falcon Gold (10)
-      const glowLevel =
-        this.planeDef.index === 10
-          ? 3
-          : this.planeDef.index === 9
-          ? 2
-          : this.planeDef.index === 8
-          ? 1
-          : 0;
-      const pulse = 0.88 + 0.12 * Math.sin(this.hangarClock * (glowLevel === 3 ? 3.2 : 2.3));
-      if (this.hangarGoldHalo) {
-        this.hangarGoldHalo.visible = glowLevel > 0;
-        if (glowLevel > 0) {
-          const baseScale = glowLevel === 3 ? 21.5 : glowLevel === 2 ? 16.5 : 12.6;
-          const baseOpacity = glowLevel === 3 ? 0.56 : glowLevel === 2 ? 0.34 : 0.19;
-          this.hangarGoldHalo.scale.set(baseScale * pulse, baseScale * pulse, 1);
-          (this.hangarGoldHalo.material as THREE.SpriteMaterial).opacity = baseOpacity * pulse;
-        }
-      }
-      if (this.hangarGoldRingOuter) {
-        this.hangarGoldRingOuter.visible = glowLevel > 0;
-        if (glowLevel > 0) {
-          const ringScale = glowLevel === 3 ? 1.18 : glowLevel === 2 ? 1.07 : 1.0;
-          this.hangarGoldRingOuter.scale.setScalar(ringScale * (0.96 + 0.04 * pulse));
-          (this.hangarGoldRingOuter.material as THREE.MeshBasicMaterial).opacity =
-            (glowLevel === 3 ? 0.62 : glowLevel === 2 ? 0.38 : 0.2) * pulse;
-        }
-      }
-      if (this.hangarGoldRingInner) {
-        this.hangarGoldRingInner.visible = glowLevel >= 2;
-        if (glowLevel >= 2) {
-          (this.hangarGoldRingInner.material as THREE.MeshBasicMaterial).opacity =
-            (glowLevel === 3 ? 0.72 : 0.32) * pulse;
-        }
-      }
-      if (this.hangarGoldLight) {
-        this.hangarGoldLight.intensity =
-          glowLevel === 3 ? 6.2 * pulse : glowLevel === 2 ? 3.2 * pulse : glowLevel === 1 ? 1.45 * pulse : 0;
-      }
+      // Planes 8, 9, and 10 share the exact same clean steel hangar lighting and subtle turntable rings as all other models
+      if (this.hangarGoldHalo) this.hangarGoldHalo.visible = false;
+      if (this.hangarGoldRingOuter) this.hangarGoldRingOuter.visible = false;
+      if (this.hangarGoldRingInner) this.hangarGoldRingInner.visible = false;
+      if (this.hangarGoldLight) this.hangarGoldLight.intensity = 0;
 
-      // Elevated hero 3/4 showcase camera angled gently downward (~18 deg) so top hull, cockpit, wings & missiles read clearly!
-      this.camera.position.set(anchor.x + 8.6, anchor.y + 3.45, anchor.z + 10.6);
-      this.camera.lookAt(anchor.x, anchor.y - 0.15, anchor.z);
+      // Elevated hero 3/4 showcase camera with generous breathing room so full hull, wings, nacelles & flames fit cleanly
+      const isPortrait = this.camera.aspect < 0.9;
+      const hangarDistScale = isPortrait ? 1.55 : 1.38;
+      this.camera.position.set(
+        anchor.x + 8.6 * hangarDistScale,
+        anchor.y + 3.45 * hangarDistScale,
+        anchor.z + 10.6 * hangarDistScale
+      );
+      this.camera.lookAt(anchor.x, anchor.y - 0.65, anchor.z);
       if (Math.abs(this.camera.fov - 42) > 0.2) {
         this.camera.fov = 42;
         this.camera.updateProjectionMatrix();
@@ -1456,6 +1333,9 @@ export class AirRaceEngine {
       tier,
       PLANES.length
     );
+    // Apply active Cargo Raider variation's aircraft model to the designated raider slot across all 15 variations!
+    const raiderSlot = this.cargoRaiderVariation.rivalSlotIndex % 5;
+    rivalModelIndices[raiderSlot] = this.cargoRaiderVariation.raiderPlaneIndex % PLANES.length;
 
     getLocalizedRivalCallsigns(this.lang).forEach((name, idx) => {
       const refPlane = PLANES[rivalModelIndices[idx]];
@@ -1466,7 +1346,7 @@ export class AirRaceEngine {
         this.aircraftTextures,
         this.isSoftwareGl
       );
-      rig.root.scale.setScalar(1.22);
+      rig.root.scale.setScalar(1.38);
       this.scene.add(rig.root);
 
       const baseSpeedKmh = computeRivalBaseSpeedKmh(
@@ -1499,6 +1379,7 @@ export class AirRaceEngine {
         crashSpin: new THREE.Vector3(),
         crashTimer: 0,
         finished: false,
+        cloudDragTimer: 0,
       });
     });
   }
@@ -1517,6 +1398,12 @@ export class AirRaceEngine {
       s.mesh.material.dispose();
     }
     this.smokePuffs = [];
+    for (const mb of this.muzzleBursts) {
+      this.fxGroup.remove(mb.group);
+      mb.ringMat.dispose();
+      mb.flashMat.dispose();
+    }
+    this.muzzleBursts = [];
   }
 
   // PUBLIC API FOR REACT UI
@@ -1546,11 +1433,14 @@ export class AirRaceEngine {
 
     if (mapChanged) {
       this.rebuildWorld(map);
-      this.spawnRivals(map);
+      this.loadStudioTexturesForMap(map);
+      if (this.mode !== 'hangar') {
+        this.spawnRivals(map);
+      }
     }
     if (planeChanged) {
       this.spawnPlayerAircraft(plane, desiredVisibleMissiles);
-      if (!mapChanged) {
+      if (!mapChanged && this.mode !== 'hangar') {
         this.spawnRivals(map);
       }
     }
@@ -1563,9 +1453,21 @@ export class AirRaceEngine {
     this.worldGroup.visible = true;
     this.cloudGroup.visible = true;
     this.mode = 'countdown';
-    this.countdownSec = 1.85;
+    const searchParams =
+      typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const isMissileTurretTest = searchParams?.get('testMissileTurret') === '1';
+    const skipCountdownForTest = Boolean(
+      searchParams &&
+        (searchParams.get('testNoCountdown') === '1' ||
+          searchParams.get('testCargoView') === '1' ||
+          searchParams.get('testCargoTow') === '1' ||
+          searchParams.get('testCargoIntercept') === '1' ||
+          searchParams.get('testTurretFire') === '1' ||
+          isMissileTurretTest)
+    );
+    this.countdownSec = skipCountdownForTest ? 0.05 : 1.85;
     this.lastCountdownInt = 4;
-    this.elapsedSec = 0;
+    this.elapsedSec = isMissileTurretTest ? 3.0 : 0;
     this.playerT = 0.004;
     this.prevPlayerT = 0.004;
     this.offsetX = 0;
@@ -1618,12 +1520,21 @@ export class AirRaceEngine {
     this.keys.clear();
     this.touchSteer = { x: 0, y: 0, boost: false };
 
+    // Pick one of 15 distinct Cargo Raider variations for this flight BEFORE spawning rivals!
+    this.cargoRaiderVariation = selectCargoRaiderVariation(
+      this.mapDef.index,
+      this.cargoRunCounter++
+    );
     // Rebuild player aircraft showing EXACT loaded missile count for this race!
     this.spawnPlayerAircraft(this.planeDef, this.raceMissiles);
     this.spawnRivals(this.mapDef);
     this.obstacleHitCooldown = 0;
     this.firedSurpriseIds.clear();
     this.sunGlare = 0;
+    this.cloudDragTimer = 0;
+    this.cloudBannerCooldown = 0;
+    this.electricShockTimer = 0;
+    this.electricShockBannerCooldown = 0;
     this.underwaterMode = false;
     this.underwaterBannerShown = false;
     this.climbWarnShown = false;
@@ -1654,20 +1565,49 @@ export class AirRaceEngine {
       if (o.bonusVisual) o.bonusVisual.visible = true;
     }
     for (const t of this.world.turrets) {
-      t.cooldown = 0.45;
+      t.cooldown = isMissileTurretTest ? 0.08 : 0.45;
+      t.burstShotsRemaining = 0;
+      t.burstShotTimer = 0;
+      t.laserFlashTimer = 0;
+      t.barrelRecoil[0] = 0;
+      t.barrelRecoil[1] = 0;
+      t.barrelMeshes[0].position.z = 5.5;
+      t.barrelMeshes[1].position.z = 5.5;
+      t.laserBeam.visible = false;
+      t.laserCore.visible = false;
+      t.laserBeamMat.opacity = 0;
+      t.laserCoreMat.opacity = 0;
+      t.muzzleFlashMats[0].color.setHex(0xff2d48);
+      t.muzzleFlashMats[1].color.setHex(0xff2d48);
+      t.alive = true;
+      t.group.visible = true;
     }
     for (const ev of this.world.militaryBlastEvents) {
       ev.triggered = false;
     }
+    this.cargoInterception = createInitialCargoInterceptionState();
+    this.cargoFormationLocked = false;
+    this.cargoGrabBufferTimer = 0;
+    this.cargoGrabPrompt = 'none';
+    this.cargoGrabDistM = 0;
+    this.pendingCarrierHit = false;
+    this.pendingCloseRivalHitId = null;
+    this.stealWarnBannerCooldown = 0;
     const cn = this.world.cargoNode;
     if (cn) {
       cn.state = 'waiting';
       cn.pullProgress = 0;
       cn.crateGroup.visible = true;
-      cn.crateGroup.scale.setScalar(1);
+      cn.crateGroup.scale.setScalar(CARGO_PLATFORM_CRATE_SCALE);
       cn.crateGroup.position.copy(cn.baseCrateWorldPos);
+      cn.rivalAnchorPos.copy(cn.baseCrateWorldPos);
     }
+    this.tractorBeam.setTint('player');
+    this.tractorBeam.setCrateWrapVisible(true);
     this.tractorBeam.hide();
+    this.rivalTractorBeam.setTint('player');
+    this.rivalTractorBeam.setCrateWrapVisible(false);
+    this.rivalTractorBeam.hide();
 
     // Set start gantry lights RED
     this.world.startLights.forEach((m) => m.color.setHex(0xef4444));
@@ -1679,7 +1619,8 @@ export class AirRaceEngine {
     this.lastPointerClientX = null;
     this.lastPointerClientY = null;
     this.syncCockpitMeshVisibility();
-    this.placeAircraftOnSpline(0.004, 0, 0);
+    this.resetFreeFlightStartPose();
+    this.applyFreeFlightTransform();
     if (this.playerRig) {
       this.playerRig.root.updateMatrixWorld(true);
       this.playerRig.wingtipLeft.getWorldPosition(_v1);
@@ -2008,11 +1949,14 @@ export class AirRaceEngine {
     if (this.mode !== 'playing' && this.mode !== 'countdown') return;
     if (e.repeat) return;
     if (this.mode !== 'playing') return;
-    if (
-      e.code === 'ShiftLeft' ||
-      e.code === 'ShiftRight' ||
-      e.code === 'KeyB'
-    ) {
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+      e.preventDefault();
+      if (this.cargoGrabPrompt === 'rival') {
+        this.triggerCargoGrabAction();
+      } else {
+        this.triggerBoostAction();
+      }
+    } else if (e.code === 'KeyB') {
       e.preventDefault();
       this.triggerBoostAction();
     } else if (e.code === 'KeyR' || e.code === 'KeyE' || e.code === 'KeyF') {
@@ -2021,6 +1965,11 @@ export class AirRaceEngine {
       this.triggerBarrelRoll(-1);
     }
   };
+
+  public triggerCargoGrabAction(): void {
+    if (this.mode !== 'playing') return;
+    this.cargoGrabBufferTimer = 0.25;
+  }
 
   private onKeyUp = (e: KeyboardEvent): void => {
     this.keys.delete(e.code);
@@ -2045,7 +1994,7 @@ export class AirRaceEngine {
     this.lastPointerClientX = e.clientX;
     this.lastPointerClientY = e.clientY;
     if (prevX === null || prevY === null) return;
-    if (Math.hypot(e.clientX - prevX, e.clientY - prevY) < 6) return;
+    if (Math.hypot(e.clientX - prevX, e.clientY - prevY) < 1) return;
 
     const rect = this.container.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
@@ -2078,6 +2027,9 @@ export class AirRaceEngine {
     e.preventDefault();
   };
 
+  private readonly asteroidPosScratch = { x: 0, y: 0, z: 0 };
+  private readonly planetSunScratch = { x: 0, y: 0, z: 0 };
+
   private animateSpaceWorld(dt: number): void {
     if (!this.worldGroup.visible || dt <= 0) return;
     const nowSec = performance.now() * 0.001;
@@ -2090,38 +2042,204 @@ export class AirRaceEngine {
       if (typeof driftRate === 'number' && driftRate !== 0) {
         object.position.x += driftRate * dt;
       }
-      const orbit = object.userData.orbitAsteroid as
-        | {
-            baseX: number;
-            baseY: number;
-            baseZ: number;
-            ampX: number;
-            ampY: number;
-            ampZ: number;
-            speed: number;
-            phase: number;
-            rotX: number;
-            rotY: number;
-            rotZ: number;
-          }
-        | undefined;
+      const earthTime = object.userData.earthTimeUniform as { value: number } | undefined;
+      if (earthTime) {
+        earthTime.value = this.hangarClock;
+      }
+      const sunUniform = object.userData.dayNightSunUniform as THREE.Vector3 | undefined;
+      if (sunUniform) {
+        const mapIdx = (object.userData.dayNightMapIndex as number | undefined) ?? 1;
+        const seedMs = (object.userData.dayNightSeedMs as number | undefined) ?? 0;
+        computePlanetDayNightSunDir(mapIdx, seedMs, this.hangarClock, this.planetSunScratch);
+        sunUniform.set(this.planetSunScratch.x, this.planetSunScratch.y, this.planetSunScratch.z);
+      }
+      const orbit = object.userData.orbitAsteroid as OrbitAsteroidSpec | undefined;
       if (orbit) {
-        const theta = nowSec * orbit.speed + orbit.phase;
+        evaluateAsteroidMotion(
+          orbit.presetIndex ?? 0,
+          orbit.baseX,
+          orbit.baseY,
+          orbit.baseZ,
+          orbit.ampX,
+          orbit.ampY,
+          orbit.ampZ,
+          nowSec,
+          orbit.speed,
+          orbit.phase,
+          this.asteroidPosScratch
+        );
         object.position.set(
-          orbit.baseX + Math.sin(theta) * orbit.ampX,
-          orbit.baseY + Math.cos(theta * 0.82 + 0.5) * orbit.ampY,
-          orbit.baseZ + Math.sin(theta * 0.63 + 1.2) * orbit.ampZ
+          this.asteroidPosScratch.x,
+          this.asteroidPosScratch.y,
+          this.asteroidPosScratch.z
         );
         object.rotation.x += orbit.rotX * dt;
         object.rotation.y += orbit.rotY * dt;
         object.rotation.z += orbit.rotZ * dt;
       }
+      const gasMeteorite = object.userData.gasMeteorite as GasMeteoriteRuntime | undefined;
+      if (gasMeteorite) {
+        updateGasMeteoriteAssembly(gasMeteorite, nowSec);
+      }
+      const volCloud = object.userData.volumetricCloud as VolumetricCloudRuntime | undefined;
+      if (volCloud) {
+        updateVolumetricCloudCluster(volCloud, nowSec);
+      }
+      const spaceMine = object.userData.spaceMine as SpaceMineRuntime | undefined;
+      if (spaceMine) {
+        updateSpaceMine(spaceMine, nowSec);
+      }
+      const electricOrb = object.userData.electricChargeOrb as ElectricChargeOrbRuntime | undefined;
+      if (electricOrb) {
+        updateElectricChargeOrb(electricOrb, nowSec);
+      }
+      const moltenLava = object.userData.moltenLavaMass as MoltenLavaMassRuntime | undefined;
+      if (moltenLava) {
+        updateMoltenLavaMass(moltenLava, nowSec);
+      }
+      const jellyfish = object.userData.jellyfish as JellyfishRuntime | undefined;
+      if (jellyfish) {
+        updateJellyfish(jellyfish, nowSec);
+      }
     });
+
+    // Map 9: Update serene world-space drifting crystalline snowfall (zero splashes/canopy blobs/lightning flashes)
+    if (this.mapDef.index === 9 && this.map9Rain) {
+      const storm = computeStormRainAerodynamics(nowSec, this.playerT, 1.0);
+      const jetWorldSpeed = this.speedKmh * 0.32 * storm.speedDragMult;
+      _v2.copy(this.playerForward).multiplyScalar(jetWorldSpeed);
+      updateHeavyRainSystem(
+        this.map9Rain,
+        this.camera.position,
+        this.camera.quaternion,
+        dt,
+        nowSec,
+        storm.gustVelX / 22,
+        0,
+        this.playerRig?.root.position,
+        this.playerRig?.root.quaternion,
+        _v2
+      );
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.color.setHex(0x263b52);
+        this.scene.fog.density = this.mapDef.palette.fogDensity * (0.95 + Math.sin(nowSec * 0.32) * 0.06);
+      }
+      this.hemiLight.intensity = 1.48;
+    }
+
+    // Map 7: Live electrostatic mutual repulsion & crackling discharge arcs between nearby Electric Charge Orbs!
+    if (this.mapDef.index === 7) {
+      const beltOrbs = this.worldGroup.userData.electricOrbs as
+        | Array<{ obj: THREE.Object3D; node: ElectricOrbRepulsionNode }>
+        | undefined;
+      if (beltOrbs && beltOrbs.length > 0) {
+        const nodes: ElectricOrbRepulsionNode[] = [];
+        for (let i = 0; i < beltOrbs.length; i++) {
+          const entry = beltOrbs[i];
+          entry.node.x = entry.obj.position.x;
+          entry.node.y = entry.obj.position.y;
+          entry.node.z = entry.obj.position.z;
+          nodes.push(entry.node);
+        }
+        const arcs = stepElectricOrbRepulsion(nodes, dt, 26, 62, 28);
+        for (let i = 0; i < beltOrbs.length; i++) {
+          const entry = beltOrbs[i];
+          entry.obj.position.x += entry.node.repelX;
+          entry.obj.position.y += entry.node.repelY;
+          entry.obj.position.z += entry.node.repelZ;
+          const orbRt = entry.obj.userData.electricChargeOrb as ElectricChargeOrbRuntime | undefined;
+          if (orbRt) {
+            orbRt.sparkBoost = entry.node.sparkTimer > 0 ? Math.min(1, entry.node.sparkTimer / 0.34) : 0;
+          }
+        }
+        this.updateRepulsionArcLines(arcs, nowSec);
+      }
+    } else if (this.repulsionArcLines.length > 0) {
+      for (const line of this.repulsionArcLines) {
+        line.visible = false;
+      }
+    }
+  }
+
+  private updateRepulsionArcLines(
+    arcs: Array<{ ax: number; ay: number; az: number; bx: number; by: number; bz: number; intensity: number }>,
+    nowSec: number
+  ): void {
+    const segs = 8;
+    while (this.repulsionArcLines.length < arcs.length) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((segs + 1) * 3), 3));
+      const mat = new THREE.LineBasicMaterial({
+        color: 0x7ef9ff,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const line = new THREE.Line(geo, mat);
+      line.frustumCulled = false;
+      this.worldGroup.add(line);
+      this.repulsionArcLines.push(line);
+    }
+    for (let i = 0; i < this.repulsionArcLines.length; i++) {
+      const line = this.repulsionArcLines[i];
+      if (!line.parent) {
+        this.worldGroup.add(line);
+      }
+      if (i >= arcs.length) {
+        line.visible = false;
+        continue;
+      }
+      const arc = arcs[i];
+      line.visible = true;
+      const posAttr = line.geometry.getAttribute('position') as THREE.BufferAttribute;
+      for (let s = 0; s <= segs; s++) {
+        const u = s / segs;
+        const env = Math.sin(u * Math.PI);
+        const jagX = env * Math.sin(nowSec * 65 + s * 3.7 + i * 2.1) * 2.6;
+        const jagY = env * Math.cos(nowSec * 72 + s * 4.3 + i * 1.9) * 2.6;
+        const jagZ = env * Math.sin(nowSec * 58 + s * 2.9 - i * 1.3) * 2.6;
+        posAttr.setXYZ(
+          s,
+          arc.ax + (arc.bx - arc.ax) * u + jagX,
+          arc.ay + (arc.by - arc.ay) * u + jagY,
+          arc.az + (arc.bz - arc.az) * u + jagZ
+        );
+      }
+      posAttr.needsUpdate = true;
+      (line.material as THREE.LineBasicMaterial).opacity = Math.min(1, 0.55 + arc.intensity * 0.45);
+    }
+  }
+
+  private triggerElectricShock(): void {
+    this.electricShockTimer = 0.85;
+    this.hitFlash = 'armor';
+    this.hitFlashTimer = Math.max(this.hitFlashTimer, 0.28);
+    this.cameraTrauma = Math.min(1, Math.max(this.cameraTrauma, 0.46));
+    if (this.electricShockBannerCooldown <= 0) {
+      this.electricShockBannerCooldown = 1.6;
+      this.audio.playLaserClear();
+      this.showBanner(
+        this.lang === 'en' ? 'ELECTRIC SHOCK!' : 'ЭЛЕКТРИЧЕСКИЙ РАЗРЯД!',
+        'cyan',
+        1.25
+      );
+    }
   }
 
   private renderFrame(): void {
-    if (this.composer) this.composer.render();
-    else this.renderer.render(this.scene, this.camera);
+    if (this.composer) {
+      try {
+        this.composer.render();
+        return;
+      } catch {
+        this.composer.dispose();
+        this.composer = null;
+        this.bloomPass = null;
+      }
+    }
+    this.renderer.render(this.scene, this.camera);
   }
 
   private handleResize(): void {
@@ -2187,20 +2305,201 @@ export class AirRaceEngine {
     this.eventBannerTimer = duration;
   }
 
-  private placeAircraftOnSpline(t: number, offX: number, offY: number): void {
-    if (!this.playerRig) return;
-    const clampedT = Math.min(0.999, Math.max(0.0005, t));
-    this.world.spline.getPointAt(clampedT, _v1);
-    this.world.spline.getTangentAt(clampedT, _tangent).normalize();
-    _right.crossVectors(_tangent, WORLD_UP).normalize();
+  private resetFreeFlightStartPose(): void {
+    this.world.spline.getPointAt(0.992, this.finishWorldPos);
+    let startT = 0.004;
+    let startOffX = 0;
+    let startOffY = 0;
+
+    // Invisible verification query hooks for inspecting the cargo platform, electric tow tether, & rockets/turrets
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const cn = this.world.cargoNode;
+      if (cn && (params.get('testCargoView') === '1' || params.get('testCargoTow') === '1')) {
+        const approachDist = params.get('testCargoTow') === '1' ? 52 : 112;
+        const approachLift = params.get('testCargoTow') === '1' ? 3 : 14;
+        this.world.spline.getTangentAt(cn.t, _tangent).normalize();
+        this.playerFreePos
+          .copy(cn.baseCrateWorldPos)
+          .addScaledVector(_tangent, -approachDist);
+        this.playerFreePos.y += approachLift;
+        this.playerT = Math.max(0.01, cn.t - 0.02);
+        this.projectFreePosToSpline();
+        startT = this.playerT;
+        startOffX = this.offsetX;
+        startOffY = this.offsetY;
+      } else if (params.get('testCargoIntercept') === '1' && cn && this.rivals.length > 0) {
+        const thief = this.rivals[0];
+        const testT = Math.min(0.75, cn.t + 0.14);
+        thief.splineT = testT;
+        thief.offsetX = 11;
+        thief.offsetY = 1.5;
+        thief.wobblePhase = 0;
+        const thiefPos = this.world.spline.getPointAt(testT);
+        this.world.spline.getTangentAt(testT, _tangent).normalize();
+        _right.crossVectors(_tangent, WORLD_UP).normalize();
+        thiefPos.addScaledVector(_right, 11);
+        thiefPos.y += 1.5;
+        thief.rig.root.position.copy(thiefPos);
+        this.cargoInterception = {
+          carrier: 'rival',
+          carrierRivalId: thief.id,
+          stealPressure: 0,
+          stealCooldownSec: 0,
+          stealsSuffered: 1,
+          recapturesCount: 0,
+        };
+        this.cargoFormationLocked = true;
+        cn.state = 'rival_towing';
+        cn.pullProgress = 1;
+        cn.rivalAnchorPos.copy(thiefPos);
+        cn.towPos.copy(thiefPos).addScaledVector(_tangent, -11.2);
+        cn.towPos.y -= 0.65;
+        cn.crateGroup.position.copy(cn.towPos);
+        cn.crateGroup.scale.setScalar(RIVAL_CARGO_TOW_SCALE);
+        this.tractorBeam.hide();
+        this.rivalTowTailPos
+          .copy(thiefPos)
+          .addScaledVector(_tangent, -4.0)
+          .addScaledVector(WORLD_UP, -0.2);
+        this.rivalTractorBeam.setTint('player');
+        this.rivalTractorBeam.setCrateWrapVisible(false);
+        this.rivalTractorBeam.update(this.rivalTowTailPos, cn.towPos, this.hangarClock, this.camera.position);
+        this.playerT = Math.max(0.02, testT - 0.0028);
+        startT = this.playerT;
+        startOffX = -7;
+        startOffY = 0;
+      } else if (params.get('testTurretFire') === '1' && this.world.turrets.length > 0) {
+        const firstTurret = this.world.turrets[0];
+        firstTurret.cooldown = 0.05;
+        this.world.spline.getTangentAt(firstTurret.t, _tangent).normalize();
+        this.playerFreePos
+          .copy(firstTurret.pos)
+          .addScaledVector(_tangent, -175);
+        this.playerFreePos.y += 2;
+        this.playerT = Math.max(0.01, firstTurret.t - 0.022);
+        this.projectFreePosToSpline();
+        startT = this.playerT;
+        startOffX = this.offsetX;
+        startOffY = this.offsetY;
+      } else if (params.get('testMissileTurret') === '1' && this.world.gates.length > 0) {
+        const firstGate = this.world.gates[0];
+        this.world.spline.getTangentAt(firstGate.t, _tangent).normalize();
+        this.playerFreePos
+          .copy(firstGate.center)
+          .addScaledVector(_tangent, -95);
+        this.playerFreePos.y += 4;
+        this.playerT = Math.max(0.01, firstGate.t - 0.015);
+        this.projectFreePosToSpline();
+        startT = this.playerT;
+        startOffX = this.offsetX;
+        startOffY = this.offsetY;
+      }
+    }
+
+    this.playerYaw = 0;
+    this.playerPitch = 0;
+    this.playerYawVel = 0;
+    this.playerPitchVel = 0;
+    this.hullShudderAmp = 0;
+    this.playerT = startT;
+    this.prevPlayerT = startT;
+    this.offsetX = startOffX;
+    this.offsetY = startOffY;
+    this.velX = 0;
+    this.velY = 0;
+    this.syncPlayerFromCorridor(150);
+    this.camSmoothForward.copy(this.playerForward);
+  }
+
+  private syncPlayerFromCorridor(worldSpeedUnits = 150): void {
+    const t = THREE.MathUtils.clamp(this.playerT, 0.0005, 0.996);
+    this.world.spline.getPointAt(t, _v1);
+    this.world.spline.getTangentAt(t, _tangent).normalize();
+    _right.crossVectors(_tangent, WORLD_UP);
+    if (_right.lengthSq() < 1e-4) _right.set(1, 0, 0);
+    _right.normalize();
     _up.crossVectors(_right, _tangent).normalize();
 
-    _v1.addScaledVector(_right, offX);
-    _v1.addScaledVector(_up, offY);
-    this.playerRig.root.position.copy(_v1);
+    this.playerFreePos
+      .copy(_v1)
+      .addScaledVector(_right, this.offsetX)
+      .addScaledVector(_up, this.offsetY);
 
-    _v2.copy(_v1).add(_tangent);
-    _mat4.lookAt(_v1, _v2, _up);
+    // Subtle nose-lead into climbs/dives & lateral sweeps — levels back cleanly when steady!
+    const safeSpeed = Math.max(90, worldSpeedUnits);
+    const latLead = THREE.MathUtils.clamp(this.velX / safeSpeed, -0.24, 0.24);
+    const vertLead = THREE.MathUtils.clamp(this.velY / safeSpeed, -0.22, 0.22);
+    this.playerForward
+      .copy(_tangent)
+      .addScaledVector(_right, latLead)
+      .addScaledVector(_up, vertLead)
+      .normalize();
+  }
+
+  private projectFreePosToSpline(): void {
+    const spline = this.world.spline;
+    const minT = Math.max(0.0005, this.playerT - 0.14);
+    const maxT = Math.min(0.996, this.playerT + 0.16);
+    let bestT = this.playerT;
+    let bestDistSq = Infinity;
+
+    const samples = 28;
+    for (let i = 0; i <= samples; i++) {
+      const t = minT + ((maxT - minT) * i) / samples;
+      spline.getPointAt(t, _v1);
+      const dSq = _v1.distanceToSquared(this.playerFreePos);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestT = t;
+      }
+    }
+    const fineSpan = 0.014;
+    const fineMin = Math.max(0.0005, bestT - fineSpan);
+    const fineMax = Math.min(0.996, bestT + fineSpan);
+    for (let i = 0; i <= 8; i++) {
+      const t = fineMin + ((fineMax - fineMin) * i) / 8;
+      spline.getPointAt(t, _v1);
+      const dSq = _v1.distanceToSquared(this.playerFreePos);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestT = t;
+      }
+    }
+
+    spline.getPointAt(bestT, _v1);
+    spline.getTangentAt(bestT, _tangent).normalize();
+    _right.crossVectors(_tangent, WORLD_UP);
+    if (_right.lengthSq() < 1e-4) _right.set(1, 0, 0);
+    _right.normalize();
+    _up.crossVectors(_right, _tangent).normalize();
+
+    _v2.subVectors(this.playerFreePos, _v1);
+    this.prevPlayerT = this.playerT;
+    this.playerT = bestT;
+    this.offsetX = THREE.MathUtils.clamp(
+      _v2.dot(_right),
+      -CORRIDOR_LIMITS.maxOffsetX,
+      CORRIDOR_LIMITS.maxOffsetX
+    );
+    this.offsetY = THREE.MathUtils.clamp(
+      _v2.dot(_up),
+      -CORRIDOR_LIMITS.maxOffsetDown,
+      CORRIDOR_LIMITS.maxOffsetUp
+    );
+  }
+
+  private applyFreeFlightTransform(): void {
+    if (!this.playerRig) return;
+    this.playerRig.root.position.copy(this.playerFreePos);
+
+    _right.crossVectors(this.playerForward, WORLD_UP);
+    if (_right.lengthSq() < 1e-4) _right.set(1, 0, 0);
+    _right.normalize();
+    _up.crossVectors(_right, this.playerForward).normalize();
+
+    _v2.copy(this.playerFreePos).add(this.playerForward);
+    _mat4.lookAt(this.playerFreePos, _v2, _up);
     _quat.setFromRotationMatrix(_mat4);
     this.playerRig.root.quaternion.copy(_quat);
 
@@ -2216,15 +2515,36 @@ export class AirRaceEngine {
     const impactPitch = wobbleActive
       ? 0.018 * Math.cos(wobblePhase * 13.0) * Math.exp(-wobblePhase * 3.4)
       : 0;
-    this.playerRig.root.rotateY(impactYaw);
 
-    let extraRoll = this.bankRoll + impactRoll;
+    // Structural hull shudder triggers STRICTLY below 20% HP (hullShudderAmp === 0 when HP >= 20% or armor === 0)
+    const shudderRoll =
+      this.hullShudderAmp > 0
+        ? Math.sin(this.elapsedSec * 29.0) * this.hullShudderAmp
+        : 0;
+    const shudderPitch =
+      this.hullShudderAmp > 0
+        ? Math.cos(this.elapsedSec * 23.0) * this.hullShudderAmp * 0.6
+        : 0;
+
+    // Map 7 Electric Charge Orb high-frequency aircraft shock shudder!
+    const shockShudder = computeElectricShockShudder(this.electricShockTimer, this.hangarClock, 0.85);
+    if (shockShudder.intensity > 0) {
+      this.playerRig.root.position
+        .addScaledVector(_right, shockShudder.jitterX)
+        .addScaledVector(_up, shockShudder.jitterY);
+    }
+
+    this.playerRig.root.rotateY(impactYaw + shockShudder.yawRad);
+
+    let extraRoll = this.bankRoll + impactRoll + shudderRoll + shockShudder.rollRad + this.stormRollRad;
     if (this.barrelRollTimer > 0) {
       const p = 1 - this.barrelRollTimer / Math.max(0.15, this.barrelRollDuration);
       extraRoll += this.barrelRollDir * p * Math.PI * 2;
     }
     this.playerRig.root.rotateZ(-extraRoll);
-    this.playerRig.root.rotateX(this.pitchAngle + impactPitch);
+    this.playerRig.root.rotateX(
+      this.pitchAngle * 0.36 + impactPitch + shudderPitch + shockShudder.pitchRad + this.stormPitchRad
+    );
   }
 
   private animateAircraftParts(
@@ -2260,67 +2580,69 @@ export class AirRaceEngine {
     const group = new THREE.Group();
     group.position.copy(pos);
 
-    // Multi-layered cinematic impact / takedown blast: blinding flash core + fiery plasma sphere + dual shock rings + hot shards + dark smoke!
-    const fireball = new THREE.Mesh(
-      new THREE.SphereGeometry(huge ? 2.9 : 1.75, 16, 12),
-      new THREE.MeshBasicMaterial({
-        color: huge ? 0xff6a1a : 0xf97316,
-        transparent: true,
-        opacity: 0.78,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    const whiteFlash = new THREE.Mesh(
-      new THREE.SphereGeometry(huge ? 1.55 : 0.95, 12, 10),
-      new THREE.MeshBasicMaterial({
-        color: 0xfff8dc,
-        transparent: true,
-        opacity: 0.95,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    fireball.add(whiteFlash);
-    group.add(fireball);
+    // Authentic volumetric aerospace detonation (ZERO sphere+ring Saturn-planet geometry!):
+    // 1. Brief incandescent core flash sprite (dissolves cleanly in <0.22s)
+    const flashMat = new THREE.SpriteMaterial({
+      map: this.emberTex,
+      color: 0xfff5d6,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const flash = new THREE.Sprite(flashMat);
+    const flashSize = huge ? 12.5 : 7.2;
+    flash.scale.set(flashSize, flashSize, 1);
+    group.add(flash);
 
-    const shockRing = new THREE.Mesh(
-      new THREE.TorusGeometry(huge ? 3.2 : 1.85, huge ? 0.42 : 0.28, 10, 28),
-      new THREE.MeshBasicMaterial({
-        color: huge ? 0x7dd3fc : 0xfef08a,
+    // 2. Multi-layered irregular volumetric combustion flame clouds curling organically outward
+    const firePuffs: Array<{ sprite: THREE.Sprite; vel: THREE.Vector3; baseScale: number; rotVel: number }> = [];
+    const puffCount = huge ? 8 : 4;
+    for (let p = 0; p < puffCount; p++) {
+      const isHotCore = p < 2;
+      const mat = new THREE.SpriteMaterial({
+        map: this.flameTex,
+        color: isHotCore ? 0xffe4a0 : p % 2 === 0 ? 0xff7a1a : 0xef4422,
         transparent: true,
-        opacity: 0.85,
+        opacity: isHotCore ? 0.92 : 0.78,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
-      })
-    );
-    shockRing.lookAt(this.camera.position);
-    if (huge) {
-      const innerRing = new THREE.Mesh(
-        new THREE.TorusGeometry(2.1, 0.24, 8, 24),
-        new THREE.MeshBasicMaterial({
-          color: 0xfde047,
-          transparent: true,
-          opacity: 0.82,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        })
+        rotation: Math.random() * Math.PI * 2,
+      });
+      const sp = new THREE.Sprite(mat);
+      sp.position.set(
+        (Math.random() - 0.5) * (huge ? 3.2 : 1.6),
+        (Math.random() - 0.5) * (huge ? 2.6 : 1.4),
+        (Math.random() - 0.5) * (huge ? 3.2 : 1.6)
       );
-      innerRing.rotation.x = Math.PI * 0.42;
-      shockRing.add(innerRing);
+      const baseScale = (huge ? 5.2 : 3.1) + Math.random() * (huge ? 3.4 : 1.8);
+      sp.scale.set(baseScale, baseScale * (0.9 + Math.random() * 0.35), 1);
+      group.add(sp);
+      const puffSpeed = huge ? 22 : 14;
+      firePuffs.push({
+        sprite: sp,
+        vel: new THREE.Vector3(
+          (Math.random() - 0.5) * puffSpeed,
+          (Math.random() - 0.3) * puffSpeed * 0.85,
+          (Math.random() - 0.5) * puffSpeed
+        ),
+        baseScale,
+        rotVel: (Math.random() - 0.5) * 3.8,
+      });
     }
-    group.add(shockRing);
 
+    // 3. Tumbling blackened scorched hull armor shards & white-hot sparks flying in 3D
     const shards: { mesh: THREE.Mesh; vel: THREE.Vector3 }[] = [];
-    const shardGeo = new THREE.BoxGeometry(0.72, 0.34, 1.25);
-    const hotShardMat = new THREE.MeshBasicMaterial({ color: 0xffb347 });
-    const darkShardMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.82, roughness: 0.32 });
-    const count = huge ? 18 : 8;
+    const shardGeo = new THREE.BoxGeometry(0.76, 0.32, 1.35);
+    const hotShardMat = new THREE.MeshBasicMaterial({ color: 0xffb347, toneMapped: false });
+    const darkShardMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.84, roughness: 0.3 });
+    const count = huge ? 20 : 9;
     for (let i = 0; i < count; i++) {
       const m = new THREE.Mesh(shardGeo, i % 3 === 0 ? hotShardMat : darkShardMat);
       m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
       group.add(m);
-      const speed = huge ? 62 : 42;
+      const speed = huge ? 68 : 44;
       shards.push({
         mesh: m,
         vel: new THREE.Vector3(
@@ -2331,18 +2653,25 @@ export class AirRaceEngine {
       });
     }
 
-    // Immediate billowing dark smoke burst for tactile impact weight
-    const smokeCount = huge ? 4 : 2;
+    // 4. High-speed incandescent ember burst + billowing dark soot smoke clouds
+    const smokeCount = huge ? 5 : 2;
     for (let k = 0; k < smokeCount; k++) {
       this.spawnSmokePuff(
         pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 4)),
         true,
-        huge ? 2.4 : 1.45
+        huge ? 2.5 : 1.45
+      );
+    }
+    const sparkCount = huge ? 6 : 3;
+    for (let s = 0; s < sparkCount; s++) {
+      this.spawnFireBurstPuff(
+        pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2.5, (Math.random() - 0.5) * 2.0, (Math.random() - 0.5) * 2.5)),
+        huge ? 1.15 : 0.8
       );
     }
 
     this.fxGroup.add(group);
-    this.explosions.push({ group, fireball, shockRing, shards, age: 0, maxAge: huge ? 0.86 : 0.52 });
+    this.explosions.push({ group, flash, firePuffs, shards, age: 0, maxAge: huge ? 0.82 : 0.48 });
   }
 
   private spawnSmokePuff(
@@ -2561,6 +2890,12 @@ export class AirRaceEngine {
 
   private damageRival(rival: RivalUnit, dmg: number, fromMissile: boolean): void {
     if (rival.state !== 'alive') return;
+    if (
+      this.cargoInterception.carrier === 'rival' &&
+      this.cargoInterception.carrierRivalId === rival.id
+    ) {
+      this.pendingCarrierHit = true;
+    }
     rival.hp -= dmg;
 
     let pan = 0;
@@ -2718,7 +3053,7 @@ export class AirRaceEngine {
       u.uTime.value = this.hangarClock;
     }
     if (this.world.cargoNode) {
-      animateCargoInterior(this.world.cargoNode, this.hangarClock, rawDt);
+      animateCargoInterior(this.world.cargoNode, this.hangarClock, rawDt, this.camera.position);
     }
     for (const g of this.world.gates) {
       if (!g.passed) {
@@ -2799,7 +3134,7 @@ export class AirRaceEngine {
         });
         this.emitHud();
       }
-      this.placeAircraftOnSpline(this.playerT, this.offsetX, this.offsetY);
+      this.applyFreeFlightTransform();
       this.animateAircraftParts(this.playerRig, rawDt, 0.85, false, this.bankRoll);
       this.updateRivals(0.0001, true);
       this.updateChaseCamera(rawDt, 58);
@@ -2851,25 +3186,117 @@ export class AirRaceEngine {
       this.nitroPct = Math.min(100, this.nitroPct + 7.5 * dt);
     }
 
-    // 2. Speed & Skill Flow Bonus + Climb Airspeed Gamble vs Downhill "Горки" Dive Momentum + Water/Lava Skim Drag!
+    // 2. Speed & Skill Flow Bonus — ZERO offLineDrag penalty so players have true freedom to fly any route!
     this.flowBonusKmh = Math.max(0, this.flowBonusKmh - 6.0 * dt);
-    const climbEffort =
-      Math.max(0, this.velY * 0.42) + Math.max(0, (this.offsetY - 9) * 2.1);
-    const offLineDrag = Math.max(0, (Math.abs(this.offsetX) - 24) * 0.8);
+    const climbEffort = Math.max(0, this.playerForward.y * 28);
     const dangerSurface = getMapSurfaceDangerKind(this.mapDef);
     const surfaceSkimDrag =
       dangerSurface !== 'none' && this.offsetY < -10.5
-        ? Math.min(38, (-10.5 - this.offsetY) * 4.5)
+        ? Math.min(34, (-10.5 - this.offsetY) * 4.0)
         : 0;
-    const maneuverSpeedTax = Math.min(82, climbEffort + offLineDrag + surfaceSkimDrag);
-    const diveMomentum = Math.min(36, Math.max(0, -this.velY * 0.46));
-    const targetSpeed =
-      (this.boosting
+    const maneuverSpeedTax = Math.min(54, climbEffort + surfaceSkimDrag);
+    const diveMomentum = Math.min(36, Math.max(0, -this.playerForward.y * 42));
+    let interceptPaceFactor = 1.0;
+    if (
+      this.cargoInterception.carrier === 'rival' &&
+      this.cargoInterception.carrierRivalId !== null &&
+      this.playerRig
+    ) {
+      const liveCarrier = this.rivals.find(
+        (r) => r.id === this.cargoInterception.carrierRivalId && r.state === 'alive'
+      );
+      if (liveCarrier) {
+        interceptPaceFactor = computePlayerInterceptPaceFactor({
+          carrier: 'rival',
+          playerBoosting: this.boosting,
+          distToCarrierRival: this.playerRig.root.position.distanceTo(liveCarrier.rig.root.position),
+          rivalAheadOfPlayer: liveCarrier.splineT >= this.playerT - 0.004,
+        });
+      }
+    }
+    if (this.cloudDragTimer > 0) {
+      this.cloudDragTimer = Math.max(0, this.cloudDragTimer - dt);
+    }
+    if (this.cloudBannerCooldown > 0) {
+      this.cloudBannerCooldown = Math.max(0, this.cloudBannerCooldown - rawDt);
+    }
+    // Check live Map 5 volumetric cloud envelopes (zero damage — smooth aerodynamic slowdown!)
+    if (this.mapDef.index === 5 && this.playerRig) {
+      const pPosCloud = this.playerRig.root.position;
+      let playerInsideCloud = false;
+      for (const obs of this.world.obstacles) {
+        if (!obs.isCloudHazard) continue;
+        const cRad = (obs.cloudRadius ?? 22) + 4.5;
+        if (pPosCloud.distanceTo(obs.group.position) <= cRad) {
+          playerInsideCloud = true;
+          break;
+        }
+      }
+      if (!playerInsideCloud) {
+        const beltClouds = this.worldGroup.userData.cloudHazardObjects as
+          | Array<{ obj: THREE.Object3D; radius: number }>
+          | undefined;
+        if (beltClouds) {
+          for (let ci = 0; ci < beltClouds.length; ci++) {
+            const bc = beltClouds[ci];
+            if (pPosCloud.distanceTo(bc.obj.position) <= bc.radius + 4.5) {
+              playerInsideCloud = true;
+              break;
+            }
+          }
+        }
+      }
+      if (playerInsideCloud) {
+        const wasClear = this.cloudDragTimer <= 0.12;
+        this.cloudDragTimer = CLOUD_DRAG_DURATION_SEC;
+        if (wasClear && this.cloudBannerCooldown <= 0) {
+          this.cloudBannerCooldown = 2.6;
+          this.audio.playThermalUpdraft();
+          this.showBanner(
+            this.lang === 'en' ? 'STORM CLOUD — SPEED REDUCED' : 'ОБЛАКО — СКОРОСТЬ СНИЖЕНА',
+            'cyan',
+            1.35
+          );
+        }
+      }
+    }
+    if (this.electricShockTimer > 0) {
+      this.electricShockTimer = Math.max(0, this.electricShockTimer - rawDt);
+    }
+    if (this.electricShockBannerCooldown > 0) {
+      this.electricShockBannerCooldown = Math.max(0, this.electricShockBannerCooldown - rawDt);
+    }
+    // Map 7: Electric shock & aircraft shudder when touching or skimming an Electric Charge Orb!
+    if (this.mapDef.index === 7 && this.playerRig) {
+      const pPosShock = this.playerRig.root.position;
+      let touchedElectricOrb = false;
+      const beltOrbs = this.worldGroup.userData.electricOrbs as
+        | Array<{ obj: THREE.Object3D; node: ElectricOrbRepulsionNode }>
+        | undefined;
+      if (beltOrbs) {
+        for (let ei = 0; ei < beltOrbs.length; ei++) {
+          const bo = beltOrbs[ei];
+          if (pPosShock.distanceTo(bo.obj.position) <= bo.node.radius + 7.5) {
+            touchedElectricOrb = true;
+            bo.node.sparkTimer = Math.max(bo.node.sparkTimer, 0.45);
+            break;
+          }
+        }
+      }
+      if (touchedElectricOrb && this.electricShockTimer <= 0.18) {
+        this.triggerElectricShock();
+      }
+    }
+
+    const baseTargetSpeed =
+      ((this.boosting
         ? this.stats.boostSpeedKmh + Math.min(14, this.flowBonusKmh * 0.3)
         : this.stats.topSpeedKmh + this.flowBonusKmh) +
-      diveMomentum -
-      maneuverSpeedTax;
-    this.speedKmh = THREE.MathUtils.damp(this.speedKmh, targetSpeed, 2.8, dt);
+        diveMomentum -
+        maneuverSpeedTax) *
+      interceptPaceFactor;
+    const targetSpeed = applyCloudDragSpeed(baseTargetSpeed, this.cloudDragTimer);
+    this.speedKmh = THREE.MathUtils.damp(this.speedKmh, targetSpeed, this.cloudDragTimer > 0 ? 4.4 : 2.8, dt);
 
     if (surfaceSkimDrag > 2 && this.playerRig) {
       this.surfaceSprayAccum += dt;
@@ -2888,91 +3315,103 @@ export class AirRaceEngine {
       this.surfaceSprayAccum = 0;
     }
 
-    const agility = computeFlightAgility(this.planeDef.index, this.stats.handling);
-    // Bespoke aerodynamic weight, inertia & roll feel per ship silhouette so every starship flies distinctly!
-    const shipFeelById: Record<string, { latMult: number; vertMult: number; dampMult: number; rollDamp: number; bankMult: number }> = {
-      strizh_1:     { latMult: 0.90, vertMult: 0.88, dampMult: 0.76, rollDamp: 7.5,  bankMult: 0.86 }, // Heavy Starfleet cruiser: stately smooth glide
-      korsar_2:     { latMult: 0.96, vertMult: 0.92, dampMult: 0.84, rollDamp: 9.2,  bankMult: 0.92 }, // SR-71 Blackbird: high-speed straight stability
-      typhoon_s:    { latMult: 1.08, vertMult: 1.06, dampMult: 1.12, rollDamp: 14.5, bankMult: 1.12 }, // Crimson Racer: snappy racing carve
-      yastreb_m:    { latMult: 1.05, vertMult: 1.08, dampMult: 1.08, rollDamp: 13.8, bankMult: 1.08 }, // X-Wing: agile dogfighter pitch/roll
-      valkyrie_gt:  { latMult: 1.12, vertMult: 1.10, dampMult: 1.18, rollDamp: 16.0, bankMult: 1.16 }, // Stealth Twin-Boom: featherweight razor reflexes
-      buran_9:      { latMult: 0.94, vertMult: 0.95, dampMult: 0.82, rollDamp: 8.6,  bankMult: 0.90 }, // Armored Corvette: weighty confident inertia
-      phantom_x:    { latMult: 0.98, vertMult: 1.00, dampMult: 0.90, rollDamp: 10.2, bankMult: 0.95 }, // Heavy Gunship: rock-steady weapons platform
-      mirage_v:     { latMult: 1.10, vertMult: 1.06, dampMult: 1.15, rollDamp: 16.5, bankMult: 1.18 }, // Glossy Needle Interceptor: ultra-low-drag snap roll
-      thunder_s:    { latMult: 1.12, vertMult: 1.12, dampMult: 1.14, rollDamp: 15.2, bankMult: 1.12 }, // SR-72 Darkstar: hypersonic precision sweep
-      sokol_x_gold: { latMult: 1.14, vertMult: 1.14, dampMult: 1.22, rollDamp: 15.8, bankMult: 1.10 }, // Flagship Zenith: effortless apex control
-    };
-    const feel = shipFeelById[this.planeDef.id] ?? { latMult: 1, vertMult: 1, dampMult: 1, rollDamp: 12, bankMult: 1 };
-    const latSpeed = agility.lateralSpeed * feel.latMult;
-    const vertSpeed = agility.verticalSpeed * feel.vertMult;
-    const responseDamp = agility.responseDamping * feel.dampMult;
-    let visualRollInput = 0;
-    let visualPitchInput = 0;
+    // Balanced, responsive free-flight handling per ship + degradation STRICTLY when HP < 20% (losing armor has ZERO penalty!)
+    const hullMod = computeHullControlModifier(this.hp, this.stats.maxHp, this.armor);
+    this.hullShudderAmp = hullMod.shudderAmp;
+    const handlingProfile = getShipHandlingProfile(
+      this.planeDef.id,
+      this.planeDef.index,
+      this.stats.handling
+    );
 
     if (hasKeyboardOrTouch) {
       this.mouseSteerActive = false;
     }
 
-    if (this.mouseSteerActive && !hasKeyboardOrTouch) {
-      const targetOffX = THREE.MathUtils.clamp(this.mouseNormX * 38, -38, 38);
-      const targetOffY = THREE.MathUtils.clamp(this.mouseNormY * 22, -18, 24);
-      const desiredVelX = THREE.MathUtils.clamp(
-        (targetOffX - this.offsetX) * agility.mouseGain,
-        -latSpeed,
-        latSpeed
-      );
-      const desiredVelY = THREE.MathUtils.clamp(
-        (targetOffY - this.offsetY) * agility.mouseGain,
-        -vertSpeed,
-        vertSpeed
-      );
-      this.velX = THREE.MathUtils.damp(this.velX, desiredVelX, responseDamp, dt);
-      this.velY = THREE.MathUtils.damp(this.velY, desiredVelY, responseDamp, dt);
-      visualRollInput = THREE.MathUtils.clamp(this.velX / (latSpeed * 0.62), -1, 1);
-      visualPitchInput = THREE.MathUtils.clamp(this.velY / (vertSpeed * 0.6), -1, 1);
-    } else {
-      const inputX = THREE.MathUtils.clamp(steerRight + this.touchSteer.x, -1, 1);
-      const inputY = THREE.MathUtils.clamp(steerUp + this.touchSteer.y, -1, 1);
-      this.velX = THREE.MathUtils.damp(this.velX, inputX * latSpeed, responseDamp, dt);
-      this.velY = THREE.MathUtils.damp(this.velY, inputY * vertSpeed, responseDamp, dt);
-      visualRollInput = inputX;
-      visualPitchInput = inputY;
-    }
-
-    // Unexpected mid-flight wind gusts, thermal updrafts & storm turbulence moments!
+    // Unexpected mid-flight space turbulence moments (gentle lateral/vertical gust, never throws ship off course)
     for (const ev of getTrackSurpriseEvents(this.mapDef.difficultyTier, this.lang)) {
       if (!this.firedSurpriseIds.has(ev.id) && this.playerT >= ev.triggerT) {
         this.firedSurpriseIds.add(ev.id);
-        this.velX += ev.impulseX;
-        this.velY += ev.impulseY;
-        this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.42);
+        this.velX += THREE.MathUtils.clamp(ev.impulseX * 0.45, -18, 18);
+        this.velY += THREE.MathUtils.clamp(ev.impulseY * 0.35, -14, 14);
+        this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.32);
         this.showBanner(ev.banner, ev.tone, 1.8);
       }
     }
 
-    this.offsetX = THREE.MathUtils.clamp(this.offsetX + this.velX * dt, -38, 38);
-    this.offsetY = THREE.MathUtils.clamp(this.offsetY + this.velY * dt, -18, 24);
+    // Balanced Wide-Corridor Flight: forward progress along the space course + generous 2x+ room to dodge over/under/around meteorites!
+    const stormAero =
+      this.mapDef.index === 9
+        ? computeStormRainAerodynamics(performance.now() * 0.001, this.playerT, 1.0)
+        : null;
+    if (stormAero) {
+      this.stormRollRad = stormAero.turbulenceRollRad;
+      this.stormPitchRad = stormAero.turbulencePitchRad;
+    } else {
+      this.stormRollRad = 0;
+      this.stormPitchRad = 0;
+    }
 
-    this.bankRoll = THREE.MathUtils.damp(this.bankRoll, visualRollInput * agility.maxBankRad * feel.bankMult, feel.rollDamp, dt);
-    this.pitchAngle = THREE.MathUtils.damp(this.pitchAngle, visualPitchInput * agility.maxPitchRad, feel.rollDamp * 0.92, dt);
-
-    // Advance along Start -> Finish spline (speedKmh * 0.32 units/sec gives crisp 45..60s)
-    const worldSpeedUnits = this.speedKmh * 0.32;
+    const worldSpeedUnits = this.speedKmh * 0.32 * (stormAero ? stormAero.speedDragMult : 1);
     this.prevPlayerT = this.playerT;
-    this.playerT += (worldSpeedUnits * dt) / this.world.splineLength;
+    this.playerT = Math.min(
+      0.996,
+      this.playerT + (worldSpeedUnits * dt) / Math.max(100, this.world.splineLength)
+    );
 
-    // 3. Explicit FINISH LINE check (ONLY crossing the real Finish Gantry ends a winning race!)
-    if (this.playerT >= 0.992) {
+    const { next: nextCorridor, bankNorm, pitchNorm } = stepCorridorManeuverState({
+      state: {
+        offsetX: this.offsetX,
+        offsetY: this.offsetY,
+        velX: this.velX,
+        velY: this.velY,
+      },
+      mouseActive: this.mouseSteerActive && !hasKeyboardOrTouch,
+      mouseNormX: this.mouseNormX,
+      mouseNormY: this.mouseNormY,
+      keyRight: THREE.MathUtils.clamp(steerRight + this.touchSteer.x, -1, 1),
+      keyUp: THREE.MathUtils.clamp(steerUp + this.touchSteer.y, -1, 1),
+      profile: handlingProfile,
+      damageMod: hullMod,
+      dt,
+    });
+
+    this.offsetX = nextCorridor.offsetX;
+    this.offsetY = nextCorridor.offsetY;
+    this.velX = nextCorridor.velX + (stormAero ? stormAero.gustVelX * dt : 0);
+    this.velY = nextCorridor.velY + (stormAero ? stormAero.gustVelY * dt : 0);
+
+    // Crisp banking & nose-lead attitude that immediately levels out when gliding steady
+    const stormDamp = stormAero ? stormAero.controlDampMult : 1;
+    this.bankRoll = THREE.MathUtils.damp(
+      this.bankRoll,
+      bankNorm * handlingProfile.maxBankRad,
+      handlingProfile.rollDamp * hullMod.dampMult * stormDamp,
+      dt
+    );
+    this.pitchAngle = THREE.MathUtils.damp(
+      this.pitchAngle,
+      pitchNorm * 0.34,
+      handlingProfile.rollDamp * 0.85 * hullMod.dampMult * stormDamp,
+      dt
+    );
+
+    this.syncPlayerFromCorridor(worldSpeedUnits);
+
+    // 3. Finish Portal Arrival Check
+    if (
+      this.playerT >= 0.992 ||
+      hasReachedFreeFlightFinish(this.playerFreePos, this.finishWorldPos, this.playerT, 148)
+    ) {
       this.playerT = 0.992;
       this.finishRace(true, true);
       return;
     }
 
-    this.placeAircraftOnSpline(this.playerT, this.offsetX, this.offsetY);
+    this.applyFreeFlightTransform();
     this.animateAircraftParts(this.playerRig, dt, this.speedKmh / 450, this.boosting, this.bankRoll);
 
     // Keep only the infinitely distant sky dome centered around the player.
-    // The production ambient particle layer now contains fixed world-space stars and must not follow the aircraft.
     if (this.playerRig) {
       this.world.skyMesh.position.copy(this.playerRig.root.position);
       this.playerRig.root.updateMatrixWorld(true);
@@ -2987,45 +3426,265 @@ export class AirRaceEngine {
       this.updateTrail(this.leftTrail, _v3, w);
       this.updateTrail(this.rightTrail, _v4, w);
 
-      // Update per-map square cargo capture & jagged electric plasma discharge tractor beam (no stunt required!)
+      // Cargo pickup, visible rival platform raids, automatic pickup on rival takedown, Shift interception & cyan electric discharge!
       const cn = this.world.cargoNode;
       if (cn && cn.state !== 'collected') {
         const shipPos = this.playerRig.root.position;
-        if (cn.state === 'waiting') {
-          const dist = shipPos.distanceTo(cn.crateGroup.position);
-          if (dist <= cn.captureRadius) {
-            cn.state = 'pulling';
-            cn.pullProgress = 0;
-            cn.pullStartPos.copy(cn.crateGroup.position);
-            this.audio.playCoinPickup(2);
-          }
+        if (this.stealWarnBannerCooldown > 0) {
+          this.stealWarnBannerCooldown = Math.max(0, this.stealWarnBannerCooldown - dt);
         }
-        if (cn.state === 'pulling') {
-          cn.pullProgress = Math.min(1, cn.pullProgress + dt / 0.56);
-          const ease = cn.pullProgress * cn.pullProgress * (3 - 2 * cn.pullProgress);
-          cn.crateGroup.position.lerpVectors(cn.pullStartPos, shipPos, ease);
-          cn.crateGroup.rotation.y += dt * 7.5;
-          cn.crateGroup.rotation.x += dt * 4.2;
-          cn.crateGroup.scale.setScalar(Math.max(0.18, 1 - ease * 0.78));
-          this.tractorBeam.update(shipPos, cn.crateGroup.position, this.hangarClock);
+        if (this.cargoGrabBufferTimer > 0) {
+          this.cargoGrabBufferTimer = Math.max(0, this.cargoGrabBufferTimer - rawDt);
+        }
 
-          if (cn.pullProgress >= 1) {
-            cn.state = 'collected';
-            cn.crateGroup.visible = false;
-            this.tractorBeam.hide();
+        const carrierRival =
+          this.cargoInterception.carrier === 'rival' && this.cargoInterception.carrierRivalId !== null
+            ? this.rivals.find((r) => r.id === this.cargoInterception.carrierRivalId) ?? null
+            : null;
+        const carrierRivalDowned = Boolean(carrierRival && carrierRival.state !== 'alive');
+        const distToCarrierRival =
+          carrierRival && carrierRival.state === 'alive'
+            ? shipPos.distanceTo(carrierRival.rig.root.position)
+            : Infinity;
+        const playerDistToPlatform = shipPos.distanceTo(cn.baseCrateWorldPos);
+
+        const rivalSamples = this.rivals.map((r) => ({
+          id: r.id,
+          alive: r.state === 'alive',
+          splineT: r.splineT,
+          distToPlayer: shipPos.distanceTo(r.rig.root.position),
+          distToPlatform:
+            playerDistToPlatform <= 380
+              ? r.rig.root.position.distanceTo(cn.baseCrateWorldPos)
+              : Infinity,
+        }));
+
+        const stepRes = stepCargoTowInterception(this.cargoInterception, {
+          dt,
+          playerT: this.playerT,
+          platformT: cn.t,
+          playerDistToPlatform,
+          platformCaptureRadius: cn.captureRadius,
+          playerInterceptPressed: this.cargoGrabBufferTimer > 0,
+          playerBoosting: this.boosting,
+          rivalHitPlayerClose: this.pendingCloseRivalHitId !== null,
+          closestThreatRivalId: this.pendingCloseRivalHitId,
+          playerHitCarrierRival: this.pendingCarrierHit,
+          distToCarrierRival,
+          carrierRivalDowned,
+          formationLocked: this.cargoFormationLocked,
+          rivals: rivalSamples,
+        });
+        this.cargoInterception = stepRes.state;
+        this.pendingCarrierHit = false;
+        this.pendingCloseRivalHitId = null;
+
+        if (
+          stepRes.events.playerGrabbedFromPlatform ||
+          stepRes.events.playerRecapturedFromRival
+        ) {
+          this.cargoGrabBufferTimer = 0;
+          this.cargoFormationLocked = false;
+          this.rivalTractorBeam.hide();
+          cn.state = 'towing';
+          cn.pointerArrowGroup.visible = false;
+          cn.pullProgress = 0.35;
+          cn.pullStartPos.copy(cn.crateGroup.position);
+          _right.crossVectors(this.playerForward, WORLD_UP);
+          if (_right.lengthSq() < 1e-4) _right.set(1, 0, 0);
+          _right.normalize();
+          _up.crossVectors(_right, this.playerForward).normalize();
+          cn.towPos
+            .copy(shipPos)
+            .addScaledVector(this.playerForward, -9.6)
+            .addScaledVector(_right, 2.45)
+            .addScaledVector(_up, -0.55);
+          if (stepRes.events.playerGrabbedFromPlatform) {
             this.encounterBonusFlys += cn.manifest.bonusFlys;
-            this.nitroPct = Math.min(100, this.nitroPct + 18);
-            this.audio.playMissilePickup();
-            const label =
-              this.lang === 'en'
-                ? `CARGO COLLECTED · ${cn.manifest.nameEn}`
-                : `ГРУЗ СОБРАН · ${cn.manifest.nameRu}`;
-            this.showBanner(label, 'cyan', 1.35);
-            this.emitHud();
+          } else {
+            // Crisp forward surge after Shift interception so the player pulls cleanly ahead with the cargo!
+            this.speedKmh = Math.max(this.speedKmh + 62, this.stats.topSpeedKmh * 1.15);
+          }
+          this.nitroPct = Math.min(100, this.nitroPct + 18);
+          this.audio.playCoinPickup(2);
+          this.audio.playMissilePickup();
+          const label = stepRes.events.playerGrabbedFromPlatform
+            ? this.lang === 'en'
+              ? `CARGO LOCKED · ${cn.manifest.nameEn}`
+              : `ГРУЗ ЗАХВАЧЕН · ${cn.manifest.nameRu}`
+            : this.lang === 'en'
+            ? `CARGO INTERCEPTED!`
+            : `ГРУЗ ПЕРЕХВАЧЕН!`;
+          this.showBanner(label, 'cyan', 1.9);
+          this.emitHud();
+        } else if (stepRes.events.rivalGrabbedFromPlatform) {
+          cn.state = 'rival_towing';
+          cn.pullProgress = 0;
+          cn.pullStartPos.copy(cn.crateGroup.position);
+          this.tractorBeam.hide();
+          const thief = this.rivals.find((r) => r.id === this.cargoInterception.carrierRivalId);
+          if (thief) {
+            const rT = Math.min(0.999, Math.max(0.001, thief.splineT));
+            this.world.spline.getTangentAt(rT, _tangent).normalize();
+            cn.rivalAnchorPos.copy(thief.rig.root.position);
+            cn.towPos.copy(cn.crateGroup.position);
+          }
+          this.audio.playCargoInterceptAlert(true);
+          const thiefLabel = thief ? thief.name : this.lang === 'en' ? 'RIVAL' : 'СОПЕРНИК';
+          const label =
+            this.lang === 'en'
+              ? `${thiefLabel} TOOK THE CARGO! SHOOT DOWN OR CATCH UP & PRESS [SHIFT]!`
+              : `${thiefLabel} ЗАБРАЛ ГРУЗ! СБЕЙ ЕГО ИЛИ ДОГОНИ И НАЖМИ [SHIFT]!`;
+          this.showBanner(label, 'rose', 2.6);
+          this.emitHud();
+        } else if (stepRes.events.rivalStoleFromPlayer) {
+          cn.state = 'rival_towing';
+          cn.pullProgress = 0;
+          cn.pullStartPos.copy(cn.crateGroup.position);
+          this.tractorBeam.hide();
+          const thief = this.rivals.find((r) => r.id === this.cargoInterception.carrierRivalId);
+          if (thief) {
+            const rT = Math.min(0.999, Math.max(0.001, thief.splineT));
+            this.world.spline.getTangentAt(rT, _tangent).normalize();
+            cn.rivalAnchorPos.copy(thief.rig.root.position);
+            cn.towPos.copy(cn.crateGroup.position);
+          }
+          this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.35);
+          this.audio.playCargoInterceptAlert(true);
+          const label =
+            this.lang === 'en'
+              ? `CARGO INTERCEPTED BY ${thief ? thief.name : 'RIVAL'}! PRESS [SHIFT] NEARBY!`
+              : `ГРУЗ ПЕРЕХВАЧЕН! СБЕЙ СОПЕРНИКА ИЛИ НАЖМИ [SHIFT]!`;
+          this.showBanner(label, 'rose', 2.5);
+          this.emitHud();
+        }
+
+        // Fair early warning when a hunter rival is actively contesting player's cargo tether
+        if (
+          this.cargoInterception.carrier === 'player' &&
+          this.cargoInterception.stealPressure >= 38 &&
+          this.stealWarnBannerCooldown <= 0
+        ) {
+          this.stealWarnBannerCooldown = 3.2;
+          const warn =
+            this.lang === 'en'
+              ? `RIVAL INTERCEPTING CARGO — BOOST AWAY!`
+              : `СОПЕРНИК ПЕРЕХВАТЫВАЕТ ГРУЗ — УХОДИ!`;
+          this.showBanner(warn, 'rose', 1.45);
+        }
+
+        // Update live [SHIFT] cargo intercept prompt state cleanly for HUD
+        const promptEval = evaluateCargoInterceptPrompt({
+          carrier: this.cargoInterception.carrier,
+          collected: false,
+          stealCooldownSec: this.cargoInterception.stealCooldownSec,
+          distToCarrierRival,
+          formationLocked: this.cargoFormationLocked,
+        });
+        const prevPrompt = this.cargoGrabPrompt;
+        this.cargoGrabPrompt = promptEval.canIntercept ? 'rival' : 'none';
+        this.cargoGrabDistM = Number.isFinite(promptEval.distM) ? promptEval.distM : 0;
+        if (this.cargoGrabPrompt !== prevPrompt) {
+          this.emitHud();
+        }
+
+        if (this.cargoInterception.carrier === 'platform') {
+          cn.state = 'waiting';
+          this.tractorBeam.hide();
+          this.cargoFormationLocked = false;
+        } else if (this.cargoInterception.carrier === 'player') {
+          cn.state = 'towing';
+          cn.pointerArrowGroup.visible = false;
+          this.rivalTractorBeam.hide();
+          this.cargoFormationLocked = false;
+          cn.pullProgress = Math.min(1, cn.pullProgress + dt / 0.14);
+          const targetScale = THREE.MathUtils.lerp(CARGO_PLATFORM_CRATE_SCALE, 0.165, cn.pullProgress);
+          cn.crateGroup.scale.setScalar(targetScale);
+          cn.crateGroup.visible = true;
+
+          // Ship stern electric discharge emitter node (cyan-blue for player!)
+          this.cargoTowTailPos
+            .copy(shipPos)
+            .addScaledVector(this.playerForward, -3.75)
+            .addScaledVector(WORLD_UP, -0.2);
+
+          _right.crossVectors(this.playerForward, WORLD_UP);
+          if (_right.lengthSq() < 1e-4) _right.set(1, 0, 0);
+          _right.normalize();
+          _up.crossVectors(_right, this.playerForward).normalize();
+          const swayX = 2.45 + Math.sin(this.hangarClock * 2.1) * 0.4 - this.bankRoll * 1.1;
+          const swayY = -0.55 + Math.cos(this.hangarClock * 2.5) * 0.2;
+          this.cargoTowTargetPos
+            .copy(shipPos)
+            .addScaledVector(this.playerForward, -9.6)
+            .addScaledVector(_right, swayX)
+            .addScaledVector(_up, swayY);
+
+          const towDamp = 1 - Math.exp(-16.0 * dt);
+          cn.towPos.lerp(this.cargoTowTargetPos, towDamp);
+          cn.crateGroup.position.copy(cn.towPos);
+          cn.crateGroup.rotation.y += dt * 0.95;
+          cn.crateGroup.rotation.x = Math.sin(this.hangarClock * 1.6) * 0.14;
+          cn.crateGroup.rotation.z = -this.bankRoll * 0.35;
+
+          this.tractorBeam.setTint('player');
+          this.tractorBeam.setCrateWrapVisible(true);
+          this.tractorBeam.update(
+            this.cargoTowTailPos,
+            cn.crateGroup.position,
+            this.hangarClock,
+            this.camera.position
+          );
+        } else if (this.cargoInterception.carrier === 'rival') {
+          this.tractorBeam.hide();
+          const activeThief = this.rivals.find(
+            (r) => r.id === this.cargoInterception.carrierRivalId && r.state === 'alive'
+          );
+          if (activeThief) {
+            cn.state = 'rival_towing';
+            // Visible 2-phase physical pickup (1.15s): lifts UP off the pad at near-full scale before reeling behind stern!
+            cn.pullProgress = Math.min(1, cn.pullProgress + dt / 1.15);
+            const liftState = computeRivalCargoLiftState(
+              cn.pullProgress,
+              CARGO_PLATFORM_CRATE_SCALE
+            );
+            cn.crateGroup.scale.setScalar(liftState.scale);
+            cn.crateGroup.visible = true;
+            cn.rivalAnchorPos.copy(activeThief.rig.root.position);
+
+            const rClampedT = Math.min(0.999, Math.max(0.001, activeThief.splineT));
+            this.world.spline.getTangentAt(rClampedT, _tangent).normalize();
+            _right.crossVectors(_tangent, WORLD_UP);
+            if (_right.lengthSq() < 1e-4) _right.set(1, 0, 0);
+            _right.normalize();
+            const rSwayX = Math.sin(this.hangarClock * 2.1) * 0.55;
+            const rSwayY = -0.65 + Math.cos(this.hangarClock * 2.4) * 0.22;
+            this.cargoTowTargetPos
+              .copy(activeThief.rig.root.position)
+              .addScaledVector(_tangent, -11.4)
+              .addScaledVector(_right, rSwayX);
+            this.cargoTowTargetPos.y += rSwayY;
+
+            if (cn.pullProgress < 0.999) {
+              cn.towPos.lerpVectors(cn.pullStartPos, this.cargoTowTargetPos, liftState.reelBlend);
+              cn.towPos.y += liftState.liftArcHeight;
+            } else {
+              const towDamp = 1 - Math.exp(-14.0 * dt);
+              cn.towPos.lerp(this.cargoTowTargetPos, towDamp);
+            }
+            cn.crateGroup.position.copy(cn.towPos);
+            cn.crateGroup.rotation.y += dt * 0.88;
+            cn.crateGroup.rotation.x = Math.sin(this.hangarClock * 1.45) * 0.12;
+          } else {
+            this.rivalTractorBeam.hide();
           }
         }
       } else {
         this.tractorBeam.hide();
+        this.rivalTractorBeam.hide();
+        this.cargoFormationLocked = false;
+        this.cargoGrabPrompt = 'none';
+        this.cargoGrabDistM = 0;
       }
     }
 
@@ -3069,8 +3728,8 @@ export class AirRaceEngine {
       }
     }
 
-    // Map 5 (Мегаполис Заката): dramatic blinding solar horizon glare waves!
-    if (this.mapDef.theme === 'city_sunset') {
+    // Solar horizon glare waves (disabled on Map 5 Ocean Planet & Map 7 Plasma Globe so scenes stay razor-sharp!)
+    if (this.mapDef.theme === 'city_sunset' && this.mapDef.index !== 5 && this.mapDef.index !== 7) {
       if (this.glareWarnCooldown > 0) this.glareWarnCooldown = Math.max(0, this.glareWarnCooldown - rawDt);
       const pulse = 0.28 + 0.65 * Math.pow(Math.max(0, Math.sin(this.elapsedSec * 0.95 + this.playerT * 11)), 2);
       this.sunGlare = THREE.MathUtils.clamp(pulse, 0, 0.92);
@@ -3082,8 +3741,8 @@ export class AirRaceEngine {
       this.sunGlare = 0;
     }
 
-    // Map 8 (Штормовые Дирижабли): Underwater Hydro-Tunnel dive & climb-out fog/alerts
-    if (this.mapDef.theme === 'storm' && this.playerRig) {
+    // Underwater Hydro-Tunnel dive & climb-out fog/alerts (disabled on Map 8 Trash/Recycling Space World!)
+    if (this.mapDef.theme === 'storm' && this.mapDef.index !== 8 && this.playerRig) {
       const py = this.playerRig.root.position.y;
       const nowUnderwater = py < 52;
       if (nowUnderwater !== this.underwaterMode) {
@@ -3148,16 +3807,8 @@ export class AirRaceEngine {
       return;
     }
 
-    // Track player's actual world velocity vector so rival guns & AA turrets can lead moving targets!
-    const clampedTForVel = Math.min(0.999, Math.max(0.0005, this.playerT));
-    this.world.spline.getTangentAt(clampedTForVel, _tangent).normalize();
-    _right.crossVectors(_tangent, WORLD_UP).normalize();
-    _up.crossVectors(_right, _tangent).normalize();
-    this.playerWorldVel
-      .copy(_tangent)
-      .multiplyScalar(worldSpeedUnits)
-      .addScaledVector(_right, this.velX)
-      .addScaledVector(_up, this.velY);
+    // Track player's true 3D free-flight velocity vector so rival guns & missiles lead accurately
+    this.playerWorldVel.copy(this.playerForward).multiplyScalar(worldSpeedUnits);
 
     if (this.incomingAlertTimer > 0) {
       this.incomingAlertTimer = Math.max(0, this.incomingAlertTimer - rawDt);
@@ -3165,6 +3816,81 @@ export class AirRaceEngine {
 
     // 6. Update Rivals, AA Defense Turrets, Enemy Missiles, Projectiles, Damage Smoke/Fire & Explosions
     this.updateRivals(dt, false);
+    // Keep original long red pointer arrow, full-scale towed cargo & clean electric discharge tether (no crate wrap!) synced with zero frame lag!
+    const liveCn = this.world.cargoNode;
+    if (liveCn && liveCn.state === 'rival_towing' && this.cargoInterception.carrier === 'rival') {
+      this.tractorBeam.hide();
+      const liveThief = this.rivals.find(
+        (r) => r.id === this.cargoInterception.carrierRivalId && r.state === 'alive'
+      );
+      if (liveThief) {
+        liveCn.rivalAnchorPos.copy(liveThief.rig.root.position);
+        const rT = Math.min(0.999, Math.max(0.001, liveThief.splineT));
+        this.world.spline.getTangentAt(rT, _tangent).normalize();
+        _right.crossVectors(_tangent, WORLD_UP);
+        if (_right.lengthSq() < 1e-4) _right.set(1, 0, 0);
+        _right.normalize();
+        const rSwayX = Math.sin(this.hangarClock * 2.1) * 0.55;
+        const rSwayY = -0.65 + Math.cos(this.hangarClock * 2.4) * 0.22;
+        this.cargoTowTargetPos
+          .copy(liveThief.rig.root.position)
+          .addScaledVector(_tangent, -11.4)
+          .addScaledVector(_right, rSwayX);
+        this.cargoTowTargetPos.y += rSwayY;
+        const liftState = computeRivalCargoLiftState(
+          liveCn.pullProgress,
+          CARGO_PLATFORM_CRATE_SCALE
+        );
+        liveCn.crateGroup.scale.setScalar(liftState.scale);
+        if (liveCn.pullProgress < 0.999) {
+          liveCn.towPos.lerpVectors(liveCn.pullStartPos, this.cargoTowTargetPos, liftState.reelBlend);
+          liveCn.towPos.y += liftState.liftArcHeight;
+        } else {
+          liveCn.towPos.lerp(this.cargoTowTargetPos, 1 - Math.exp(-22.0 * dt));
+        }
+        liveCn.crateGroup.position.copy(liveCn.towPos);
+        this.rivalTowTailPos
+          .copy(liveThief.rig.root.position)
+          .addScaledVector(_tangent, -4.0)
+          .addScaledVector(WORLD_UP, -0.4);
+        this.rivalTractorBeam.setTint('player');
+        this.rivalTractorBeam.setCrateWrapVisible(false);
+        this.rivalTractorBeam.update(
+          this.rivalTowTailPos,
+          liveCn.crateGroup.position,
+          this.hangarClock,
+          this.camera.position
+        );
+        animateCargoInterior(liveCn, this.hangarClock, 0, this.camera.position);
+      } else {
+        this.rivalTractorBeam.hide();
+      }
+    } else if (liveCn && this.cargoInterception.carrier === 'platform') {
+      // Pre-hook tractor beam: as the Cargo Raider flies OVER the vault on the pad, shoot its electric beam DOWN onto the crate BEFORE lift-off!
+      const raiderSlot = this.cargoRaiderVariation.rivalSlotIndex % 5;
+      const raider = this.rivals.find((r) => r.state === 'alive' && r.rankIndex === raiderSlot);
+      if (raider) {
+        const raiderDist = raider.rig.root.position.distanceTo(liveCn.baseCrateWorldPos);
+        if (raiderDist <= RIVAL_PREHOOK_BEAM_RADIUS) {
+          this.rivalTowTailPos.copy(raider.rig.root.position);
+          this.rivalTowTailPos.y -= 1.3;
+          this.rivalTractorBeam.setTint('player');
+          this.rivalTractorBeam.setCrateWrapVisible(false);
+          this.rivalTractorBeam.update(
+            this.rivalTowTailPos,
+            liveCn.crateGroup.position,
+            this.hangarClock,
+            this.camera.position
+          );
+        } else {
+          this.rivalTractorBeam.hide();
+        }
+      } else {
+        this.rivalTractorBeam.hide();
+      }
+    } else {
+      this.rivalTractorBeam.hide();
+    }
     this.updateTurrets(dt);
     this.updateCombatProjectiles(dt);
     this.spawnPlayerHullDamageFx(dt);
@@ -3192,46 +3918,42 @@ export class AirRaceEngine {
     const pPos = this.playerRig.root.position;
     for (const g of this.world.gates) {
       if (g.passed) continue;
-      const nearAlongSpline = Math.abs(this.playerT - g.t) < 0.008;
-      if (nearAlongSpline) {
-        const dist = pPos.distanceTo(g.center);
-        if (dist <= g.radius * 1.45) {
-          g.passed = true;
-          g.group.visible = false;
-          if (g.kind === 'missile') {
-            const pickupRes = tryCollectTrackMissile(this.raceMissiles, this.stats.missileCarryCap);
-            if (pickupRes.collected) {
-              this.missilesCollectedCount++;
-              this.raceMissiles = pickupRes.nextMissiles;
-              this.tempPickedMissiles++;
-              if (this.playerRig && this.playerRig.missileMeshes[this.raceMissiles - 1]) {
-                this.playerRig.missileMeshes[this.raceMissiles - 1].visible = true;
-              }
-              this.showBanner(getEngineStrings(this.lang).missilePickup, 'gold', 1.25);
-            } else if (this.stats.hasMissiles) {
-              this.showBanner(
-                getEngineStrings(this.lang).missileRackFull(this.stats.missileCarryCap),
-                'cyan',
-                1.1
-              );
-            }
-            this.nitroPct = Math.min(100, this.nitroPct + 12);
-            this.audio.playMissilePickup();
-            this.emitHud();
-          } else {
-            this.ringsPassed++;
-            this.coinComboTimer = 3.2;
-            this.audio.playCoinPickup(this.coinCombo);
-            this.coinCombo++;
-            this.nitroPct = Math.min(100, this.nitroPct + 10);
-            this.flowBonusKmh = Math.min(36, this.flowBonusKmh + 9);
-            this.speedKmh = Math.min(this.stats.boostSpeedKmh + 14, this.speedKmh + 16);
-            this.showBanner(getEngineStrings(this.lang).coinPickup, 'gold', 0.85);
-            this.emitHud();
-          }
-        }
-      } else if (this.playerT > g.t + 0.012) {
+      // True 3D free-flight proximity pickup — players can grab or loop back for rockets from any angle!
+      const dist = pPos.distanceTo(g.center);
+      if (dist <= g.radius * 1.9) {
         g.passed = true;
+        g.group.visible = false;
+        if (g.kind === 'missile') {
+          const pickupRes = tryCollectTrackMissile(this.raceMissiles, this.stats.missileCarryCap);
+          if (pickupRes.collected) {
+            this.missilesCollectedCount++;
+            this.raceMissiles = pickupRes.nextMissiles;
+            this.tempPickedMissiles++;
+            if (this.playerRig && this.playerRig.missileMeshes[this.raceMissiles - 1]) {
+              this.playerRig.missileMeshes[this.raceMissiles - 1].visible = true;
+            }
+            this.showBanner(getEngineStrings(this.lang).missilePickup, 'gold', 1.25);
+          } else if (this.stats.hasMissiles) {
+            this.showBanner(
+              getEngineStrings(this.lang).missileRackFull(this.stats.missileCarryCap),
+              'cyan',
+              1.1
+            );
+          }
+          this.nitroPct = Math.min(100, this.nitroPct + 12);
+          this.audio.playMissilePickup();
+          this.emitHud();
+        } else {
+          this.ringsPassed++;
+          this.coinComboTimer = 3.2;
+          this.audio.playCoinPickup(this.coinCombo);
+          this.coinCombo++;
+          this.nitroPct = Math.min(100, this.nitroPct + 10);
+          this.flowBonusKmh = Math.min(36, this.flowBonusKmh + 9);
+          this.speedKmh = Math.min(this.stats.boostSpeedKmh + 14, this.speedKmh + 16);
+          this.showBanner(getEngineStrings(this.lang).coinPickup, 'gold', 0.85);
+          this.emitHud();
+        }
       }
     }
   }
@@ -3410,6 +4132,20 @@ export class AirRaceEngine {
           this.showBanner(t.nearMiss, 'cyan', 0.95);
         }
         this.emitHud();
+      } else if (res.outcome === 'hit' && obs.isCloudHazard) {
+        // Map 5 Volumetric Storm Cloud: ZERO damage, ZERO knockback — smooth aerodynamic slowdown!
+        this.cloudDragTimer = CLOUD_DRAG_DURATION_SEC;
+        this.speedKmh = Math.min(this.speedKmh, this.stats.topSpeedKmh * 0.72);
+        if (this.cloudBannerCooldown <= 0) {
+          this.cloudBannerCooldown = 2.4;
+          this.audio.playThermalUpdraft();
+          this.showBanner(
+            this.lang === 'en' ? 'STORM CLOUD — SPEED REDUCED' : 'ОБЛАКО — СКОРОСТЬ СНИЖЕНА',
+            'cyan',
+            1.35
+          );
+        }
+        this.emitHud();
       } else if (res.outcome === 'hit' && (obs.spec.lethal || this.obstacleHitCooldown <= 0)) {
         if (obs.spec.kind === 'drone_wave' || obs.spec.kind === 'aa_flak_curtain') {
           obs.group.visible = false;
@@ -3430,16 +4166,30 @@ export class AirRaceEngine {
         }
         this.obstacleHitsCount++;
         this.obstacleHitCooldown = 1.05;
-        this.offsetX = THREE.MathUtils.clamp(this.offsetX + res.pushX * 0.45, -37, 37);
-        this.offsetY = THREE.MathUtils.clamp(this.offsetY + res.pushY * 0.35, -17, 23);
-        this.velX += res.pushX * 1.4;
-        this.velY += res.pushY;
+        // Apply gentle 3D knockback inside the wide corridor without spinning ship off course
+        this.offsetX = THREE.MathUtils.clamp(
+          this.offsetX + res.pushX * 0.45,
+          -CORRIDOR_LIMITS.maxOffsetX,
+          CORRIDOR_LIMITS.maxOffsetX
+        );
+        this.offsetY = THREE.MathUtils.clamp(
+          this.offsetY + res.pushY * 0.35,
+          -CORRIDOR_LIMITS.maxOffsetDown,
+          CORRIDOR_LIMITS.maxOffsetUp
+        );
+        this.velX += THREE.MathUtils.clamp(res.pushX * 1.4, -22, 22);
+        this.velY += THREE.MathUtils.clamp(res.pushY * 1.1, -18, 18);
+        this.syncPlayerFromCorridor(this.speedKmh * 0.32);
         // Keep forward flight momentum on hit — subtle speed dip & crisp wobble instead of stalling!
         this.flowBonusKmh *= 0.65;
         this.speedKmh = Math.max(this.stats.topSpeedKmh * 0.88, this.speedKmh * 0.94);
         this.hitWobbleTime = 0;
         this.hitWobbleStrength = 0.165;
         this.hitWobbleDirection = res.pushX >= 0 ? 1 : -1;
+
+        if (obs.isElectricHazard || this.mapDef.index === 7) {
+          this.triggerElectricShock();
+        }
 
         const prevObsArmor = this.armor;
         const dmgRes = applyIncomingDamage(this.armor, this.hp, res.damage);
@@ -3483,6 +4233,23 @@ export class AirRaceEngine {
       this.rivalFireGlobalCooldown = Math.max(0, this.rivalFireGlobalCooldown - dt);
     }
 
+    // Identify closest alive hunter rival when player carries cargo so rivals actively contest interception!
+    let primaryHunterId: number | null = null;
+    if (!freezeAtStart && this.cargoInterception.carrier === 'player' && pPos) {
+      let bestScore = Infinity;
+      for (const cand of this.rivals) {
+        if (cand.state !== 'alive') continue;
+        const dtGap = Math.abs(cand.splineT - this.playerT);
+        if (dtGap < 0.095) {
+          const d = cand.rig.root.position.distanceTo(pPos);
+          if (d < bestScore) {
+            bestScore = d;
+            primaryHunterId = cand.id;
+          }
+        }
+      }
+    }
+
     for (const r of this.rivals) {
       if (r.state === 'dead') continue;
 
@@ -3501,6 +4268,11 @@ export class AirRaceEngine {
         }
         continue;
       }
+
+      const isCargoCarrier =
+        this.cargoInterception.carrier === 'rival' &&
+        this.cargoInterception.carrierRivalId === r.id;
+      const isCargoHunter = !isCargoCarrier && r.id === primaryHunterId;
 
       let targetKmh = r.baseSpeedKmh;
       if (!freezeAtStart) {
@@ -3538,8 +4310,121 @@ export class AirRaceEngine {
           aggression: effectiveAggression,
           rankIndex: r.rankIndex,
         });
+
+        // Balanced cargo interception pacing: hunter closes in cleanly, thief stays thrilling yet catchable!
+        if (isCargoCarrier) {
+          targetKmh = computeCargoCarrierRivalSpeedKmh({
+            baseTargetKmh: targetKmh,
+            rivalT: r.splineT,
+            playerT: this.playerT,
+            playerTopSpeedKmh: this.stats.topSpeedKmh,
+            playerBoostSpeedKmh: this.stats.boostSpeedKmh,
+          });
+        } else if (isCargoHunter) {
+          targetKmh += computeCargoHunterSpeedBonusKmh({
+            rivalT: r.splineT,
+            playerT: this.playerT,
+            playerBoosting: this.boosting,
+            isPrimaryHunter: true,
+          });
+        } else if (
+          this.cargoInterception.carrier === 'platform' &&
+          this.world.cargoNode &&
+          r.rankIndex === this.cargoRaiderVariation.rivalSlotIndex % 5
+        ) {
+          const padT = this.world.cargoNode.t;
+          const distToPadT = padT - r.splineT;
+          if (distToPadT > -0.014 && distToPadT <= this.cargoRaiderVariation.entryLeadT) {
+            if (this.playerT < padT - 0.026) {
+              // Hold just before the platform until the player arrives in close visual range (~230m)
+              // so the full-sized rival jet visibly swoops OVER the pad right in front of the player!
+              targetKmh *= distToPadT < 0.018 ? 0.42 : 0.68;
+            } else if (Math.abs(distToPadT) < 0.015) {
+              // Brief deliberate slowdown right over the cargo vault so the tractor-beam lock & lift reads crisply!
+              targetKmh *= 0.78;
+            } else {
+              targetKmh *= this.cargoRaiderVariation.approachSpeedMul;
+            }
+          }
+        }
+
+        // Map 5 Volumetric Storm Cloud slowdown applies identically to ALL rivals too (zero damage)!
+        if (r.cloudDragTimer > 0) {
+          r.cloudDragTimer = Math.max(0, r.cloudDragTimer - dt);
+        }
+        if (this.mapDef.index === 5) {
+          const rPos = r.rig.root.position;
+          let rivalInCloud = false;
+          for (const obs of this.world.obstacles) {
+            if (!obs.isCloudHazard) continue;
+            if (rPos.distanceTo(obs.group.position) <= (obs.cloudRadius ?? 22) + 4.5) {
+              rivalInCloud = true;
+              break;
+            }
+          }
+          if (!rivalInCloud) {
+            const beltClouds = this.worldGroup.userData.cloudHazardObjects as
+              | Array<{ obj: THREE.Object3D; radius: number }>
+              | undefined;
+            if (beltClouds) {
+              for (let ci = 0; ci < beltClouds.length; ci++) {
+                if (rPos.distanceTo(beltClouds[ci].obj.position) <= beltClouds[ci].radius + 4.5) {
+                  rivalInCloud = true;
+                  break;
+                }
+              }
+            }
+          }
+          if (rivalInCloud) {
+            r.cloudDragTimer = CLOUD_DRAG_DURATION_SEC;
+          }
+          if (r.cloudDragTimer > 0) {
+            r.boosting = false;
+            targetKmh = applyCloudDragSpeed(targetKmh, r.cloudDragTimer);
+          }
+        }
+
+        const finalCargoSprintProtected = isPlayerInFinalCargoSprint(
+          this.cargoInterception.carrier,
+          this.playerT
+        );
+        if (finalCargoSprintProtected) {
+          r.boosting = false;
+        }
         const units = targetKmh * 0.32;
         r.splineT = Math.min(0.996, r.splineT + (units * dt) / this.world.splineLength);
+        if (
+          this.cargoInterception.carrier === 'platform' &&
+          this.world.cargoNode &&
+          r.rankIndex === this.cargoRaiderVariation.rivalSlotIndex % 5 &&
+          this.playerT < this.world.cargoNode.t - 0.024
+        ) {
+          r.splineT = Math.min(r.splineT, this.world.cargoNode.t - 0.011);
+        }
+        if (isCargoCarrier) {
+          const lockRes = applyCargoCatchUpLock({
+            carrier: this.cargoInterception.carrier,
+            playerT: this.playerT,
+            rivalT: r.splineT,
+            playerSpeedKmh: this.speedKmh,
+            rivalSpeedKmh: targetKmh,
+            stealCooldownSec: this.cargoInterception.stealCooldownSec,
+          });
+          r.splineT = lockRes.lockedRivalT;
+          targetKmh = lockRes.lockedRivalSpeedKmh;
+          this.cargoFormationLocked = lockRes.formationLocked;
+        } else if (finalCargoSprintProtected) {
+          const sprintClamp = clampRivalDuringPlayerFinalCargoSprint({
+            carrier: this.cargoInterception.carrier,
+            playerT: this.playerT,
+            rivalT: r.splineT,
+            playerSpeedKmh: this.speedKmh,
+            rivalSpeedKmh: targetKmh,
+            dt,
+          });
+          r.splineT = sprintClamp.clampedRivalT;
+          targetKmh = sprintClamp.clampedRivalSpeedKmh;
+        }
         if (r.splineT >= 0.992) r.finished = true;
 
         // Rival AI fires ONLY FORWARD when chasing behind the player (calibrated intensity across all 10 tracks)
@@ -3604,8 +4489,61 @@ export class AirRaceEngine {
         }
       }
 
-      const waveX = freezeAtStart ? r.offsetX : Math.sin(r.wobblePhase) * 16 + (r.offsetX > 0 ? 6 : -6);
-      const waveY = freezeAtStart ? r.offsetY : Math.cos(r.wobblePhase * 0.85) * 7;
+      // Cargo hunter / platform raider (15 variations!) / evading carrier flight paths
+      const cn = this.world.cargoNode;
+      const variation = this.cargoRaiderVariation;
+      const isPlatformRaider =
+        !freezeAtStart &&
+        Boolean(cn) &&
+        this.cargoInterception.carrier === 'platform' &&
+        r.rankIndex === variation.rivalSlotIndex % 5;
+
+      let waveX = freezeAtStart ? r.offsetX : Math.sin(r.wobblePhase) * 16 + (r.offsetX > 0 ? 6 : -6);
+      let waveY = freezeAtStart ? r.offsetY : Math.cos(r.wobblePhase * 0.85) * 7;
+      if (!freezeAtStart && isCargoHunter) {
+        const steerAlpha = 1 - Math.exp(-2.8 * dt);
+        r.offsetX = THREE.MathUtils.lerp(r.offsetX, THREE.MathUtils.clamp(this.offsetX, -44, 44), steerAlpha);
+        r.offsetY = THREE.MathUtils.lerp(r.offsetY, THREE.MathUtils.clamp(this.offsetY, -24, 24), steerAlpha);
+        waveX = r.offsetX + Math.sin(r.wobblePhase * 1.3) * 3.5;
+        waveY = r.offsetY + Math.cos(r.wobblePhase) * 2.2;
+      } else if (!freezeAtStart && isCargoCarrier) {
+        if (this.cargoFormationLocked) {
+          // Side-by-side formation lock on the exact same line so the player clearly sees rival + cargo + tether & hits [SHIFT]!
+          const sideSign = this.offsetX >= 0 ? -1 : 1;
+          const desiredX = THREE.MathUtils.clamp(this.offsetX + sideSign * 14, -40, 40);
+          const desiredY = THREE.MathUtils.clamp(this.offsetY + 1.4, -20, 22);
+          const lockSteer = 1 - Math.exp(-4.5 * dt);
+          r.offsetX = THREE.MathUtils.lerp(r.offsetX, desiredX, lockSteer);
+          r.offsetY = THREE.MathUtils.lerp(r.offsetY, desiredY, lockSteer);
+          waveX = r.offsetX + Math.sin(r.wobblePhase * 0.9) * 2.2;
+          waveY = r.offsetY + Math.cos(r.wobblePhase * 0.85) * 1.3;
+        } else {
+          // 5 distinct evasion styles across the 15 Cargo Raider variations
+          switch (variation.evasionStyle) {
+            case 'altitude_climb':
+              waveX = Math.sin(r.wobblePhase * 0.9) * 14;
+              waveY = 12 + Math.cos(r.wobblePhase * 0.85) * 6;
+              break;
+            case 'low_dash':
+              waveX = Math.sin(r.wobblePhase * 1.2) * 16;
+              waveY = -9 + Math.sin(r.wobblePhase * 1.1) * 4;
+              break;
+            case 'zig_zag':
+              waveX = Math.sin(r.wobblePhase * 1.75) * 24;
+              waveY = Math.cos(r.wobblePhase * 1.3) * 6;
+              break;
+            case 'spiral_drift':
+              waveX = Math.cos(r.wobblePhase * 1.15) * 20;
+              waveY = Math.sin(r.wobblePhase * 1.15) * 10;
+              break;
+            default: // weave_wide
+              waveX = Math.sin(r.wobblePhase * 1.05) * 22;
+              waveY = Math.cos(r.wobblePhase * 0.9) * 7;
+              break;
+          }
+        }
+      }
+
       const clampedT = Math.min(0.999, Math.max(0.001, r.splineT));
       this.world.spline.getPointAt(clampedT, _v1);
       this.world.spline.getTangentAt(clampedT, _tangent).normalize();
@@ -3614,6 +4552,37 @@ export class AirRaceEngine {
 
       _v1.addScaledVector(_right, waveX);
       _v1.addScaledVector(_up, waveY);
+
+      // Visible Platform Fly-OVER! The Cargo Raider cleanly swoops 11.5m OVER the cargo vault (zero clipping!),
+      // shoots its electric tractor beam DOWN onto the crate, and physically lifts it off the pad!
+      let raiderBankBoost = 0;
+      if (isPlatformRaider && cn) {
+        const distT = cn.t - r.splineT; // >0 approaching pad, 0 right over pad
+        if (distT <= variation.entryLeadT && distT >= -0.022) {
+          const progress = THREE.MathUtils.clamp(
+            1 - Math.abs(distT) / Math.max(0.018, variation.entryLeadT),
+            0,
+            1
+          );
+          // Smooth S-curve peaking directly OVER the cargo vault so the rival passes visibly above the crate!
+          const padBlend = progress * progress * (3 - 2 * progress);
+          const approachArc = Math.sin(progress * Math.PI);
+          const padAim = _v3.copy(cn.baseCrateWorldPos);
+          padAim.y += 11.5;
+          if (variation.approachStyle === 'corkscrew_swoop') {
+            padAim
+              .addScaledVector(_right, Math.cos(progress * Math.PI * 1.5) * variation.approachSideOffset * (1 - padBlend))
+              .addScaledVector(_up, Math.sin(progress * Math.PI * 1.5) * variation.approachHeightOffset * (1 - padBlend));
+          } else {
+            padAim
+              .addScaledVector(_right, variation.approachSideOffset * approachArc * (1 - padBlend))
+              .addScaledVector(_up, variation.approachHeightOffset * approachArc * (1 - padBlend));
+          }
+          _v1.lerp(padAim, padBlend);
+          raiderBankBoost = (variation.approachSideOffset >= 0 ? -0.38 : 0.38) * approachArc;
+        }
+      }
+
       r.rig.root.position.copy(_v1);
 
       _v2.copy(_v1).add(_tangent);
@@ -3621,7 +4590,7 @@ export class AirRaceEngine {
       _quat.setFromRotationMatrix(_mat4);
       r.rig.root.quaternion.copy(_quat);
       if (!freezeAtStart) {
-        r.rig.root.rotateZ(-Math.cos(r.wobblePhase) * 0.32);
+        r.rig.root.rotateZ(-Math.cos(r.wobblePhase) * 0.32 + raiderBankBoost);
       }
       this.animateAircraftParts(r.rig, dt, targetKmh / 440, r.boosting, r.rig.root.rotation.z);
     }
@@ -3705,48 +4674,221 @@ export class AirRaceEngine {
     this.emitHud();
   }
 
+  private spawnTurretMuzzleBurst(origin: THREE.Vector3, dir: THREE.Vector3): void {
+    const group = new THREE.Group();
+    group.position.copy(origin);
+    group.lookAt(origin.x + dir.x * 10, origin.y + dir.y * 10, origin.z + dir.z * 10);
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xff5a36,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const ring = new THREE.Mesh(this.turretMuzzleRingGeo, ringMat);
+    group.add(ring);
+
+    const flashMat = new THREE.SpriteMaterial({
+      map: this.emberTex,
+      color: 0xffe4b5,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const flash = new THREE.Sprite(flashMat);
+    flash.scale.set(4.6, 4.6, 1);
+    group.add(flash);
+
+    this.fxGroup.add(group);
+    this.muzzleBursts.push({
+      group,
+      ring,
+      ringMat,
+      flash,
+      flashMat,
+      age: 0,
+      maxAge: 0.16,
+    });
+
+    // 4 directional hot plasma sparks ejected from the turret muzzle
+    for (let s = 0; s < 4; s++) {
+      const spMat = new THREE.SpriteMaterial({
+        map: this.emberTex,
+        color: s % 2 === 0 ? 0xffc875 : 0xff3b4e,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const sp = new THREE.Sprite(spMat);
+      sp.position.copy(origin);
+      const baseScale = 1.3 + Math.random() * 0.9;
+      sp.scale.set(baseScale, baseScale, 1);
+      this.fxGroup.add(sp);
+      const vel = dir
+        .clone()
+        .multiplyScalar(42 + Math.random() * 38)
+        .add(
+          new THREE.Vector3(
+            (Math.random() - 0.5) * 28,
+            (Math.random() - 0.5) * 28,
+            (Math.random() - 0.5) * 28
+          )
+        );
+      this.smokePuffs.push({
+        mesh: sp,
+        vel,
+        age: 0,
+        maxAge: 0.18 + Math.random() * 0.1,
+        baseScale,
+        baseOpacity: 0.92,
+        rotVel: (Math.random() - 0.5) * 6,
+        kind: 'spark',
+      });
+    }
+  }
+
+  private spawnTurretLaserBolt(
+    origin: THREE.Vector3,
+    dir: THREE.Vector3,
+    speed: number,
+    damage: number
+  ): void {
+    const boltGroup = new THREE.Group();
+    boltGroup.position.copy(origin);
+    boltGroup.add(new THREE.Mesh(this.turretBoltCoreGeo, this.turretBoltCoreMat));
+    boltGroup.add(new THREE.Mesh(this.turretBoltGlowGeo, this.turretBoltGlowMat));
+    boltGroup.add(new THREE.Mesh(this.turretBoltTailGeo, this.turretBoltTailMat));
+    boltGroup.lookAt(origin.x + dir.x * 10, origin.y + dir.y * 10, origin.z + dir.z * 10);
+    this.fxGroup.add(boltGroup);
+    this.tracers.push({
+      mesh: boltGroup,
+      vel: dir.clone().multiplyScalar(speed),
+      fromPlayer: false,
+      damage,
+      life: 1.75,
+    });
+  }
+
   private updateTurrets(dt: number): void {
     if (!this.playerRig || this.mode !== 'playing') return;
-    if (this.elapsedSec < 6.5 || this.playerT < 0.1) return;
     const pPos = this.playerRig.root.position;
     const profile = getMapDifficultyProfile(this.mapDef.difficultyTier);
     const combat = computeCombatIntensityProfile(this.planeDef.index, this.mapDef.difficultyTier);
-    const isManeuvering = Math.hypot(this.velX, this.velY) >= 16 || this.barrelRollTimer > 0;
+    const isManeuvering =
+      Math.hypot(this.playerYawVel, this.playerPitchVel) >= 0.42 || this.barrelRollTimer > 0;
+    const isTurretTest =
+      typeof window !== 'undefined' &&
+      (window.location.search.includes('testTurretFire=1') ||
+        window.location.search.includes('testMissileTurret=1'));
 
     for (const turret of this.world.turrets) {
-      const aheadT = turret.t - this.playerT;
-      if (aheadT <= 0.005 || aheadT > 0.068) continue;
+      // NEVER render continuous burning beams — turrets fire rapid discrete heavy plasma laser bolts!
+      turret.laserBeam.visible = false;
+      turret.laserCore.visible = false;
+      if (!turret.alive) continue;
 
-      turret.cooldown -= dt;
-      if (turret.cooldown > 0) continue;
+      // Smooth anti-grav hover bobbing
+      const hoverY = turret.hoverBaseY + Math.sin(this.hangarClock * 1.85 + turret.hoverPhase) * 1.45;
+      turret.group.position.y = hoverY;
+      turret.pos.y = hoverY;
+
+      // Smoothly recover alternating twin-barrel recoil kickback
+      for (let bi = 0; bi < 2; bi++) {
+        if (turret.barrelRecoil[bi] > 0.001) {
+          turret.barrelRecoil[bi] = Math.max(0, turret.barrelRecoil[bi] - dt * 9.5);
+          turret.barrelMeshes[bi].position.z = 5.5 - turret.barrelRecoil[bi];
+        }
+      }
+
+      // Decay crisp muzzle flash back to idle glow
+      if (turret.laserFlashTimer > 0) {
+        turret.laserFlashTimer = Math.max(0, turret.laserFlashTimer - dt);
+        const activeIdx = turret.barrelToggle ? 1 : 0;
+        const otherIdx = 1 - activeIdx;
+        turret.muzzleFlashMats[activeIdx].color.setHex(
+          turret.laserFlashTimer > 0.03 ? 0xfff7ed : 0xff2d48
+        );
+        turret.muzzleFlashMats[otherIdx].color.setHex(0xff2d48);
+      }
 
       const dist = turret.pos.distanceTo(pPos);
-      if (dist < 62 || dist > 380) continue;
+      if (dist > 490) continue;
 
-      turret.cooldown = Math.max(1.2, 1.75 * profile.enemyFireIntervalMul * combat.turretCooldownMul);
-      const boltSpeed = combat.boltSpeed;
-      const tof = dist / boltSpeed;
-      const aimPos = _v1
-        .copy(pPos)
-        .addScaledVector(this.playerWorldVel, tof * (isManeuvering ? 0.68 : 0.90));
-      const spread = combat.aimSpread * (isManeuvering ? 1.32 : 1.05);
-      aimPos.x += (Math.random() - 0.5) * spread;
-      aimPos.y += (Math.random() - 0.5) * spread * 0.72;
+      // Articulated twin-barrel laser head tracks the player smoothly in 3D space
+      turret.headGroup.lookAt(pPos);
 
-      const dir = aimPos.sub(turret.pos).normalize();
-      for (let bIdx = 0; bIdx < combat.burstCount; bIdx++) {
-        const bolt = new THREE.Mesh(this.enemyBoltGeo, this.enemyBoltMat);
-        bolt.position.copy(turret.pos).addScaledVector(dir, bIdx * 10);
-        bolt.lookAt(bolt.position.clone().add(dir));
-        this.fxGroup.add(bolt);
-        this.tracers.push({
-          mesh: bolt,
-          vel: dir.clone().multiplyScalar(boltSpeed),
-          fromPlayer: false,
-          damage: profile.enemyBurstDamage * 0.86 * combat.tierDamageMul,
-          life: 1.55,
-        });
+      if (!isTurretTest && this.elapsedSec < 1.6) continue;
+
+      // Fire rapid alternating twin-barrel heavy plasma laser cannon volley
+      if (turret.burstShotsRemaining > 0) {
+        turret.burstShotTimer -= dt;
+        if (turret.burstShotTimer <= 0 && dist >= 28 && dist <= 465) {
+          turret.burstShotsRemaining -= 1;
+          turret.burstShotTimer = 0.14;
+          turret.barrelToggle = !turret.barrelToggle;
+          turret.laserFlashTimer = 0.11;
+
+          const activeIdx = turret.barrelToggle ? 1 : 0;
+          turret.barrelRecoil[activeIdx] = 1.65;
+          turret.barrelMeshes[activeIdx].position.z = 5.5 - turret.barrelRecoil[activeIdx];
+          turret.muzzleFlashMats[activeIdx].color.setHex(0xffffff);
+          turret.beaconMat.color.setHex(0xfff1f2);
+
+          turret.group.updateMatrixWorld(true);
+          const muzzleObj = turret.barrelToggle ? turret.muzzleRight : turret.muzzleLeft;
+          muzzleObj.getWorldPosition(_v3);
+
+          const boltSpeed = Math.max(365, combat.boltSpeed * 1.15);
+          const tof = dist / boltSpeed;
+          const aimPos = _v1
+            .copy(pPos)
+            .addScaledVector(this.playerWorldVel, tof * (isManeuvering ? 0.56 : 0.82));
+          const spread = combat.aimSpread * (isManeuvering ? 1.38 : 1.02);
+          aimPos.x += (Math.random() - 0.5) * spread;
+          aimPos.y += (Math.random() - 0.5) * spread * 0.72;
+
+          const dir = _v2.subVectors(aimPos, _v3).normalize();
+          this.spawnTurretMuzzleBurst(_v3, dir);
+          this.spawnTurretLaserBolt(
+            _v3,
+            dir,
+            boltSpeed,
+            profile.enemyBurstDamage * 0.58 * combat.tierDamageMul
+          );
+
+          // Crisp stereo-panned laser gunfire sound on EVERY shot!
+          _right.set(1, 0, 0).applyQuaternion(this.playerRig.root.quaternion);
+          _v4.subVectors(turret.pos, pPos);
+          const pan = THREE.MathUtils.clamp(_v4.dot(_right) / Math.max(26, dist * 0.5), -0.85, 0.85);
+          const distNorm = THREE.MathUtils.clamp(dist / 450, 0, 1);
+          this.audio.playTurretLaserShot(pan, distNorm);
+        }
+        continue;
       }
+
+      turret.cooldown -= dt;
+
+      // Fair red beacon telegraph right before firing next laser burst
+      if (turret.cooldown <= 0.34 && turret.cooldown > 0) {
+        turret.beaconMat.color.setHex(Math.sin(this.hangarClock * 38) > 0 ? 0xffffff : 0xff2244);
+      } else {
+        turret.beaconMat.color.setHex(0xff2d48);
+      }
+
+      if (turret.cooldown > 0) continue;
+      if (dist < 32 || dist > 455) continue;
+
+      // Queue a rapid 3-to-4-shot twin-barrel laser gunfire volley!
+      turret.burstShotsRemaining = Math.min(4, Math.max(3, combat.burstCount + 1));
+      turret.burstShotTimer = 0;
+      turret.cooldown = Math.max(0.95, 1.38 * profile.enemyFireIntervalMul * combat.turretCooldownMul);
     }
   }
 
@@ -3767,6 +4909,23 @@ export class AirRaceEngine {
       this.fireSeed = (this.fireSeed * 1664525 + 1013904223) & 0xffff;
     }
 
+    if (this.cargoInterception.carrier === 'player') {
+      // Close-range combat hit while carrying cargo adds interception pressure from the nearest rival!
+      let nearestId: number | null = null;
+      let nearestDist = 95;
+      for (const r of this.rivals) {
+        if (r.state !== 'alive') continue;
+        const rd = r.rig.root.position.distanceTo(pPos);
+        if (rd < nearestDist) {
+          nearestDist = rd;
+          nearestId = r.id;
+        }
+      }
+      if (nearestId !== null) {
+        this.pendingCloseRivalHitId = nearestId;
+      }
+    }
+
     let pan = 0;
     if (sourcePos && this.playerRig) {
       _right.set(1, 0, 0).applyQuaternion(this.playerRig.root.quaternion);
@@ -3782,16 +4941,22 @@ export class AirRaceEngine {
     this.hitFlash = res.armorLost > 0 ? 'armor' : 'hull';
     this.hitFlashTimer = heavy ? 0.38 : 0.26;
     this.cameraTrauma = Math.min(1, this.cameraTrauma + (heavy ? 0.65 : 0.4));
-    this.audio.playArmorHit(res.nextArmor > 0, pan, heavy);
     if (heavy) {
-      // Enemy homing missile strike: brief impact time-dilation and a dedicated
-      // close, directional pressure/metal tearing sound. This is not a kill-cam.
+      // Enemy homing missile strike: authentic concussive warhead detonation with subtle spatial echo (zero metallic clang!)
       this.audio.playIncomingMissileImpact(pan);
-      this.slowMoTimer = Math.max(this.slowMoTimer, 0.42);
+      this.slowMoTimer = Math.max(this.slowMoTimer, 0.36);
       this.slowMoTargetRival = null;
       this.slowMoFocus.copy(pPos);
       this.spawnExplosion(pPos, false);
+      for (let k = 0; k < 3; k++) {
+        this.spawnFireBurstPuff(
+          pPos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2.2, (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 2.2)),
+          1.1,
+          _v2.set(pan * 14, 3, 22)
+        );
+      }
     } else {
+      this.audio.playArmorHit(res.nextArmor > 0, pan, false);
       // Crisp plasma spark/fire burst on light hits so every impact looks visceral without stopping the jet
       this.spawnFireBurstPuff(pPos, 0.75, _v2.set(pan * 10, 2, 18));
     }
@@ -3976,16 +5141,28 @@ export class AirRaceEngine {
       const e = this.explosions[i];
       e.age += dt;
       const p = Math.min(1, e.age / e.maxAge);
-      e.fireball.scale.setScalar(1 + p * 2.1);
-      (e.fireball.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.64 * Math.pow(1 - p, 1.8));
-      e.shockRing.scale.setScalar(1 + p * 4.6);
-      (e.shockRing.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.72 * Math.pow(1 - p, 1.4));
+      const flashFade = Math.max(0, 1 - p * 3.2);
+      e.flash.scale.setScalar((1 + p * 1.65) * 9.5);
+      (e.flash.material as THREE.SpriteMaterial).opacity = flashFade * 0.92;
+      for (const fp of e.firePuffs) {
+        fp.sprite.position.addScaledVector(fp.vel, dt);
+        fp.vel.multiplyScalar(Math.pow(0.28, dt));
+        const sc = fp.baseScale * (1 + p * 1.75);
+        fp.sprite.scale.set(sc, sc * 1.08, 1);
+        const sm = fp.sprite.material as THREE.SpriteMaterial;
+        sm.rotation += fp.rotVel * dt;
+        sm.opacity = Math.max(0, 0.82 * Math.pow(1 - p, 1.55));
+      }
       for (const s of e.shards) {
         s.mesh.position.addScaledVector(s.vel, dt);
         s.mesh.rotation.x += dt * 6;
         s.mesh.rotation.y += dt * 4;
       }
       if (e.age >= e.maxAge) {
+        (e.flash.material as THREE.SpriteMaterial).dispose();
+        for (const fp of e.firePuffs) {
+          (fp.sprite.material as THREE.SpriteMaterial).dispose();
+        }
         this.fxGroup.remove(e.group);
         this.explosions.splice(i, 1);
       }
@@ -4020,24 +5197,47 @@ export class AirRaceEngine {
         this.smokePuffs.splice(i, 1);
       }
     }
+
+    for (let i = this.muzzleBursts.length - 1; i >= 0; i--) {
+      const mb = this.muzzleBursts[i];
+      mb.age += dt;
+      const p = Math.min(1, mb.age / mb.maxAge);
+      const ringScale = 0.8 + p * 2.9;
+      mb.ring.scale.set(ringScale, ringScale, 1);
+      mb.ringMat.opacity = Math.max(0, (1 - p) * 0.92);
+      const flashScale = 4.6 * (1 - p * 0.75);
+      mb.flash.scale.set(flashScale, flashScale, 1);
+      mb.flashMat.opacity = Math.max(0, (1 - p * p) * 0.96);
+      if (mb.age >= mb.maxAge) {
+        this.fxGroup.remove(mb.group);
+        mb.ringMat.dispose();
+        mb.flashMat.dispose();
+        this.muzzleBursts.splice(i, 1);
+      }
+    }
   }
 
   private snapFlightCamera(): void {
     if (!this.playerRig) return;
     this.playerRig.root.updateMatrixWorld(true);
     const pPos = this.playerRig.root.position;
-    const clampedT = Math.min(0.999, Math.max(0.0005, this.playerT));
-    this.world.spline.getTangentAt(clampedT, _tangent).normalize();
-    _right.crossVectors(_tangent, WORLD_UP).normalize();
+    this.camSmoothForward.copy(this.playerForward).normalize();
+    _tangent.copy(this.camSmoothForward);
+    _right.crossVectors(_tangent, WORLD_UP);
+    if (_right.lengthSq() < 1e-4) _right.set(1, 0, 0);
+    _right.normalize();
     _up.crossVectors(_right, _tangent).normalize();
 
-    // Heroic over-the-tail chase camera framing
+    // Heroic over-the-tail chase camera framing with full wingspan & exhaust visibility
     const isPortrait = this.camera.aspect < 0.9;
-    const followDist = isPortrait ? 11.4 : 8.6;
-    const camUp = isPortrait ? 3.2 : 2.55;
+    const followDist = isPortrait ? 21.5 : 17.6;
+    const camUp = isPortrait ? 5.2 : 4.25;
+    this.camSmoothFollowDist = followDist;
+    this.camSmoothBankShift = 0;
+    this.camSmoothPitchLift = 0;
     _v1.copy(pPos).addScaledVector(_tangent, -followDist).addScaledVector(_up, camUp);
     this.camera.position.copy(_v1);
-    _v2.copy(pPos).addScaledVector(_tangent, 24).addScaledVector(_up, 0.9);
+    _v2.copy(pPos).addScaledVector(_tangent, 28).addScaledVector(_up, 1.05);
     this.camera.lookAt(_v2);
     this.cameraFov = isPortrait ? 64 : 58;
     this.camera.fov = this.cameraFov;
@@ -4048,10 +5248,23 @@ export class AirRaceEngine {
     if (!this.playerRig) return;
     this.playerRig.root.updateMatrixWorld(true);
     const pPos = this.playerRig.root.position;
-    const clampedT = Math.min(0.999, Math.max(0.0005, this.playerT));
-    this.world.spline.getTangentAt(clampedT, _tangent).normalize();
-    _right.crossVectors(_tangent, WORLD_UP).normalize();
+
+    // Rock-steady forward course horizon with subtle lead toward ship's glide vector!
+    const tClamped = THREE.MathUtils.clamp(this.playerT, 0.0005, 0.996);
+    this.world.spline.getTangentAt(tClamped, _v4).normalize();
+    _v4.lerp(this.playerForward, 0.2).normalize();
+    const fwdLerp = 1 - Math.exp(-7.5 * dt);
+    this.camSmoothForward.lerp(_v4, fwdLerp).normalize();
+    _tangent.copy(this.camSmoothForward);
+    _right.crossVectors(_tangent, WORLD_UP);
+    if (_right.lengthSq() < 1e-4) _right.set(1, 0, 0);
+    _right.normalize();
     _up.crossVectors(_right, _tangent).normalize();
+
+    const isPortrait = this.camera.aspect < 0.9;
+    const isTowingCargo = this.world.cargoNode?.state === 'towing';
+    const baseDist = (isPortrait ? 22.0 : 18.0) + (isTowingCargo ? 9.8 : 0);
+    const camUp = (isPortrait ? 5.2 : 4.25) + (isTowingCargo ? 2.45 : 0);
 
     // CINEMATIC CLOSE-UP SLOW-MO MISSILE KILL CAM!
     if (
@@ -4062,7 +5275,6 @@ export class AirRaceEngine {
       const rivalPos = this.slowMoTargetRival.rig.root.position;
       this.slowMoFocus.copy(rivalPos);
 
-      // Blend smoothly back behind the player over the last 0.35s of slow-mo
       const blendOut = this.slowMoTimer < 0.35 ? this.slowMoTimer / 0.35 : 1;
       const orbitPhase = (this.slowMoDuration - this.slowMoTimer) * 0.85;
       const sideSign = this.slowMoTargetRival.id % 2 === 0 ? 1 : -1;
@@ -4073,11 +5285,11 @@ export class AirRaceEngine {
         .addScaledVector(_up, 3.6 + Math.sin(orbitPhase * 1.4) * 1.1)
         .addScaledVector(_tangent, -9.2 + orbitPhase * 3.5);
 
-      const followDist = this.boosting ? 10.2 : 8.8;
+      const followDist = this.boosting ? baseDist + 2.2 : baseDist;
       _v1
         .copy(pPos)
         .addScaledVector(_tangent, -followDist)
-        .addScaledVector(_up, 2.65);
+        .addScaledVector(_up, camUp);
 
       _v4.copy(_v1).lerp(_v3, blendOut);
       const camLerp = 1 - Math.exp(-11.0 * dt);
@@ -4089,7 +5301,7 @@ export class AirRaceEngine {
         this.camera.position.y += (Math.random() - 0.5) * sh;
       }
 
-      _v2.copy(pPos).addScaledVector(_tangent, 24).addScaledVector(_up, 1.05);
+      _v2.copy(pPos).addScaledVector(_tangent, 28).addScaledVector(_up, 1.05);
       _v2.lerp(rivalPos, blendOut);
       this.camera.lookAt(_v2);
 
@@ -4102,18 +5314,22 @@ export class AirRaceEngine {
       return;
     }
 
-    // SILKY-SMOOTH ZERO-JITTER OVER-THE-TAIL CHASE CAM:
-    // Lock longitudinal position strictly to pPos along _tangent (eliminates 100% of dt-lag ship jitter!),
-    // while smoothly damping ONLY local follow distance, lateral bank swing, and vertical pitch lift!
+    // SILKY-SMOOTH ZERO-JITTER FREE-FLIGHT CHASE CAM:
     this.camClock += dt;
-    const isPortrait = this.camera.aspect < 0.9;
-    const baseDist = isPortrait ? 11.4 : 8.8;
-    const targetDist = this.boosting ? baseDist + 1.15 : baseDist;
-    const camUp = isPortrait ? 3.2 : 2.65;
+    const speedPull =
+      this.mode === 'playing'
+        ? THREE.MathUtils.clamp((this.speedKmh - 420) * 0.0055, 0, 2.8)
+        : 0;
+    const targetDist = baseDist + speedPull + (this.boosting ? 2.2 : 0);
 
-    this.camSmoothFollowDist = THREE.MathUtils.damp(this.camSmoothFollowDist, targetDist, 7.5, dt);
-    this.camSmoothBankShift = THREE.MathUtils.damp(this.camSmoothBankShift, -this.bankRoll * 1.15, 9.5, dt);
-    this.camSmoothPitchLift = THREE.MathUtils.damp(this.camSmoothPitchLift, -this.pitchAngle * 0.85, 9.5, dt);
+    this.camSmoothFollowDist = THREE.MathUtils.damp(
+      this.camSmoothFollowDist,
+      targetDist,
+      isTowingCargo ? 11.5 : 7.5,
+      dt
+    );
+    this.camSmoothBankShift = THREE.MathUtils.damp(this.camSmoothBankShift, -this.bankRoll * 1.55, 9.5, dt);
+    this.camSmoothPitchLift = THREE.MathUtils.damp(this.camSmoothPitchLift, -this.pitchAngle * (isTowingCargo ? 0.55 : 1.05), 9.5, dt);
 
     this.camera.position
       .copy(pPos)
@@ -4121,16 +5337,21 @@ export class AirRaceEngine {
       .addScaledVector(_up, camUp + this.camSmoothPitchLift)
       .addScaledVector(_right, this.camSmoothBankShift);
 
-    // Smooth sinusoidal damped impact camera kick ONLY on real hits/launches (ZERO random frame-to-frame jitter!)
     if (this.cameraTrauma > 0.01) {
       const sh = this.cameraTrauma * this.cameraTrauma * 0.42;
       this.camera.position.addScaledVector(_right, Math.sin(this.camClock * 38.0) * sh);
       this.camera.position.addScaledVector(_up, Math.cos(this.camClock * 44.0) * sh * 0.72);
     }
 
-    _v2.copy(pPos).addScaledVector(_tangent, 24).addScaledVector(_up, 0.85);
+    _v2.copy(pPos).addScaledVector(_tangent, 28).addScaledVector(_up, 1.05);
     if (this.slowMoTimer > 0) {
       _v2.lerp(this.slowMoFocus, 0.55);
+    }
+    if (typeof window !== 'undefined' && window.location.search.includes('testEarthView=1')) {
+      const earthObj = this.worldGroup.getObjectByName(`space-body-${this.mapDef.index}`);
+      if (earthObj) {
+        _v2.copy(earthObj.position);
+      }
     }
     this.camera.lookAt(_v2);
 
@@ -4205,6 +5426,10 @@ export class AirRaceEngine {
       missilesCollected: this.missilesCollectedCount,
       ammoUsed: 0,
       missilesUsed: Math.min(this.startMissiles, this.hangarMissilesFired),
+      cargoDelivered: Boolean(
+        this.world.cargoNode &&
+          (this.world.cargoNode.state === 'towing' || this.world.cargoNode.state === 'collected')
+      ),
     });
   }
 
@@ -4213,29 +5438,68 @@ export class AirRaceEngine {
     const str = getEngineStrings(this.lang);
     const dangerSurface = getMapSurfaceDangerKind(this.mapDef);
 
-    // 1. High-priority risk/reward Missile Pickups approaching ahead
-    for (const g of this.world.gates) {
-      if (g.passed || g.kind !== 'missile') continue;
-      const dt = g.t - this.playerT;
-      if (dt < 0.004 || dt > 0.075) continue;
-      if (g.challengeKind === 'high_climb') {
-        return { kind: 'rocket_high', dir: 'up', label: str.hintRocketHigh, tone: 'cyan' };
-      }
-      if (g.challengeKind === 'low_dive') {
-        if (dangerSurface === 'lava') {
-          return { kind: 'rocket_lava', dir: 'down', label: str.hintRocketLava, tone: 'red' };
+    // 1. High-priority Collectible Rockets ahead in true 3D free flight (shown strictly at TOP of HUD!)
+    if (this.playerRig) {
+      const pPos = this.playerRig.root.position;
+      let bestGate: {
+        gate: BuiltWorld['gates'][number];
+        dir: 'left' | 'right' | 'up' | 'down';
+        distM: number;
+      } | null = null;
+      for (const g of this.world.gates) {
+        if (g.passed || g.kind !== 'missile') continue;
+        const rel = computeRelativeTargetDirection(pPos, this.playerForward, g.center);
+        if (!rel.isAhead || rel.distM > 680) continue;
+        if (!bestGate || rel.distM < bestGate.distM) {
+          bestGate = { gate: g, dir: rel.dir, distM: rel.distM };
         }
-        if (dangerSurface === 'water') {
-          return { kind: 'rocket_water', dir: 'down', label: str.hintRocketWater, tone: 'red' };
-        }
-        return { kind: 'rocket_low', dir: 'down', label: str.hintRocketLow, tone: 'gold' };
       }
-      return {
-        kind: 'tunnel_rocket',
-        dir: g.center.x >= (this.playerRig?.root.position.x ?? 0) ? 'right' : 'left',
-        label: str.hintTunnelRocket,
-        tone: 'gold',
-      };
+      if (bestGate) {
+        const g = bestGate.gate;
+        if (g.challengeKind === 'high_climb') {
+          return {
+            kind: 'rocket_high',
+            dir: bestGate.dir,
+            distM: bestGate.distM,
+            label: str.hintRocketHigh,
+            tone: 'gold',
+          };
+        }
+        if (g.challengeKind === 'low_dive') {
+          if (dangerSurface === 'lava') {
+            return {
+              kind: 'rocket_lava',
+              dir: bestGate.dir,
+              distM: bestGate.distM,
+              label: str.hintRocketLava,
+              tone: 'red',
+            };
+          }
+          if (dangerSurface === 'water') {
+            return {
+              kind: 'rocket_water',
+              dir: bestGate.dir,
+              distM: bestGate.distM,
+              label: str.hintRocketWater,
+              tone: 'red',
+            };
+          }
+          return {
+            kind: 'rocket_low',
+            dir: bestGate.dir,
+            distM: bestGate.distM,
+            label: str.hintRocketLow,
+            tone: 'gold',
+          };
+        }
+        return {
+          kind: 'tunnel_rocket',
+          dir: bestGate.dir,
+          distM: bestGate.distM,
+          label: str.hintTunnelRocket,
+          tone: 'gold',
+        };
+      }
     }
 
     // 2. Signature set-piece directional cues approaching ahead (blocked ridges, secret tunnels, bridge underpasses)
@@ -4426,6 +5690,8 @@ export class AirRaceEngine {
       takedownSeq: this.takedownSeq,
       takedownBadgeActive: this.takedownBadgeTimer > 0,
       upcomingHint: this.computeUpcomingRouteHint(),
+      cargoGrabPrompt: this.mode === 'playing' ? this.cargoGrabPrompt : 'none',
+      cargoGrabDistM: this.cargoGrabDistM,
     });
   }
 
@@ -4448,9 +5714,16 @@ export class AirRaceEngine {
     this.disposeTrail(this.rightTrail);
     this.tractorBeam.dispose();
     this.scene.remove(this.tractorBeam.group);
+    this.rivalTractorBeam.dispose();
+    this.scene.remove(this.rivalTractorBeam.group);
     this.clearCombatFx();
     this.clearGroup(this.worldGroup);
     this.clearGroup(this.cloudGroup);
+    if (this.map9Rain) {
+      this.scene.remove(this.map9Rain.group);
+      disposeHeavyRainSystem(this.map9Rain);
+      this.map9Rain = null;
+    }
     this.podiumCeremony.hide();
     this.clearGroup(this.podiumCeremony.root);
     this.clearGroup(this.hangarPlatformGroup);
@@ -4463,8 +5736,15 @@ export class AirRaceEngine {
     this.hangarGoldLight = null;
     this.playerBoltGeo.dispose();
     this.enemyBoltGeo.dispose();
+    this.turretBoltCoreGeo.dispose();
+    this.turretBoltGlowGeo.dispose();
+    this.turretBoltTailGeo.dispose();
+    this.turretMuzzleRingGeo.dispose();
     this.playerBoltMat.dispose();
     this.enemyBoltMat.dispose();
+    this.turretBoltCoreMat.dispose();
+    this.turretBoltGlowMat.dispose();
+    this.turretBoltTailMat.dispose();
     this.smokeTex.dispose();
     this.flameTex.dispose();
     this.emberTex.dispose();

@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
-import BabylonEnginePreview from './components/BabylonEnginePreview';
 import { SAVE_KEY } from './game/airEconomy';
 import './index.css';
+
+const BabylonEnginePreview = React.lazy(() => import('./components/BabylonEnginePreview'));
 
 interface BoundaryState {
   hasError: boolean;
@@ -77,6 +78,12 @@ const showBabylonPreview = new URLSearchParams(window.location.search).get('rend
 
 createRoot(document.getElementById('root')!).render(
   <RootErrorBoundary>
-    {showBabylonPreview ? <BabylonEnginePreview /> : <App />}
+    {showBabylonPreview ? (
+      <Suspense fallback={null}>
+        <BabylonEnginePreview />
+      </Suspense>
+    ) : (
+      <App />
+    )}
   </RootErrorBoundary>
 );

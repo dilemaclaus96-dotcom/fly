@@ -1,32 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  CheckCircle2,
-  Flame,
   Heart,
-  Pause,
-  Rocket,
   Shield,
-  Skull,
-  Target,
 } from 'lucide-react';
 import { MapDef, PlaneDef } from '../game/airCatalog';
-import { AppLang, getLocalizedMission, getLocalizedPlane, getUiStrings } from '../game/airI18n';
+import { AppLang, getUiStrings } from '../game/airI18n';
 import { AirHudSnapshot } from '../game/airRaceEngine';
-import { FlysCoin } from './FlysCoin';
 
 interface AirFlightHudProps {
   hud: AirHudSnapshot;
   plane: PlaneDef;
   map: MapDef;
   lang: AppLang;
+  totalFlys?: number;
   onPause: () => void;
   onTouchSteer: (x: number, y: number) => void;
   onTriggerBoost: () => void;
   onFireMissile: () => void;
+  onGrabCargo?: () => void;
+  onTriggerShield?: () => void;
+  onTriggerDecoy?: () => void;
 }
 
 interface TouchSensorState {
@@ -39,20 +32,56 @@ interface TouchSensorState {
 }
 
 const SENSOR_MAX_RADIUS = 58;
+const SPEEDO_SEGMENT_COUNT = 24;
+const SPEEDO_START_DEG = 140;
+const SPEEDO_SWEEP_DEG = 260;
+
+function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number): { x: number; y: number } {
+  const rad = (angleDeg * Math.PI) / 180;
+  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+}
+
+function describeArcSegment(
+  cx: number,
+  cy: number,
+  innerR: number,
+  outerR: number,
+  startDeg: number,
+  endDeg: number
+): string {
+  const p1 = polarToCartesian(cx, cy, outerR, startDeg);
+  const p2 = polarToCartesian(cx, cy, outerR, endDeg);
+  const p3 = polarToCartesian(cx, cy, innerR, endDeg);
+  const p4 = polarToCartesian(cx, cy, innerR, startDeg);
+  return `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} A ${outerR} ${outerR} 0 0 1 ${p2.x.toFixed(2)} ${p2.y.toFixed(2)} L ${p3.x.toFixed(2)} ${p3.y.toFixed(2)} A ${innerR} ${innerR} 0 0 0 ${p4.x.toFixed(2)} ${p4.y.toFixed(2)} Z`;
+}
+
+function describeOpenArc(cx: number, cy: number, r: number, startDeg: number, endDeg: number): string {
+  const p1 = polarToCartesian(cx, cy, r, startDeg);
+  const p2 = polarToCartesian(cx, cy, r, endDeg);
+  const largeArc = endDeg - startDeg > 180 ? 1 : 0;
+  return `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+}
+
+function getSpeedoSegmentColor(index: number, total: number): string {
+  const frac = index / Math.max(1, total - 1);
+  if (frac < 0.56) return '#22e6ff';
+  if (frac < 0.68) return '#7ef29d';
+  if (frac < 0.78) return '#facc15';
+  if (frac < 0.88) return '#fb923c';
+  return '#ef4444';
+}
 
 export const AirFlightHud: React.FC<AirFlightHudProps> = ({
   hud,
   plane,
-  map,
   lang,
-  onPause,
   onTouchSteer,
   onTriggerBoost,
   onFireMissile,
+  onGrabCargo,
 }) => {
   const ui = getUiStrings(lang);
-  const locPlane = getLocalizedPlane(plane, lang);
-  const locMission = getLocalizedMission(map, lang);
   const [sensor, setSensor] = useState<TouchSensorState>({
     active: false,
     touchId: null,
@@ -225,237 +254,219 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
         />
       )}
 
-      {/* TOP ROW — Compact HP & Armor Top-Left, Ultra-Slim Progress Center, Minimal Camera Top-Right */}
-      <div className="relative z-20 flex items-start justify-between gap-2">
-        {/* Top-Left Corner: Chamfered Vitals Panel */}
+      {/* TOP ROW — Compact Sleek Sapphire-Glass HP/Armor Bars + Minimalist Missile Frame (No Pause Button!) */}
+      <div className="relative z-20 flex items-start justify-between gap-3">
+        {/* Compact Vitals Module matching Bottom-Left Speedometer's hairline cyan glass language */}
         <div
           data-hud-vitals="true"
-          className={`hud-chamfer relative flex w-[212px] flex-col gap-1.5 border bg-[#0d111a]/92 px-3 py-2.5 shadow-xl transition-colors sm:w-[236px] ${
+          className={`relative flex w-[184px] flex-col gap-1.5 rounded-sm border bg-[#051024]/72 px-2.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.42)] backdrop-blur-md transition-colors sm:w-[216px] sm:px-3 ${
             hud.hitFlash === 'armor'
-              ? 'border-sky-400 shadow-[0_0_16px_rgba(56,189,248,0.45)]'
+              ? 'border-sky-400/90 shadow-[0_0_16px_rgba(56,189,248,0.45)]'
               : hud.hitFlash === 'hull'
-              ? 'border-rose-500 shadow-[0_0_16px_rgba(244,63,94,0.45)]'
-              : 'border-white/14'
+              ? 'border-rose-500/90 shadow-[0_0_16px_rgba(244,63,94,0.45)]'
+              : 'border-cyan-400/26'
           }`}
         >
-          <div className="pointer-events-none absolute top-0 right-3 h-[2px] w-10 bg-sky-400/75" />
-          {/* Compact Rank · Kills · Collected Flys */}
-          <div className="flex items-center justify-between text-xs leading-none">
-            <div className="flex items-baseline gap-1">
-              <span
-                className={`font-racing font-mono-num text-xl font-bold ${
-                  hud.placement === 1
-                    ? 'text-[#f05a28]'
-                    : hud.placement <= 3
-                    ? 'text-[#f5c249]'
-                    : 'text-[#f6f3ee]'
-                }`}
-              >
-                {hud.placement}
-              </span>
-              <span className="font-mono-num text-[10px] font-semibold text-[#9aa3b2]">
-                /{hud.totalRacers}
-              </span>
-            </div>
+          <div className="pointer-events-none absolute top-0 left-3 h-[1px] w-10 bg-cyan-300/65" />
 
-            <div className="font-mono-num flex items-center gap-2.5 text-[11px]">
-              <span className="flex items-center gap-0.5 font-bold text-rose-400">
-                <Skull className="h-3 w-3" />
-                {hud.kills}
-              </span>
-              <span
-                data-coins-earned="true"
-                className="inline-flex items-center gap-1 font-bold text-[#f5c249]"
-              >
-                <span>+{hud.coinFlys}</span>
-                <FlysCoin size="xs" />
-              </span>
-            </div>
-          </div>
-
-          {/* Жизнь (HP) — shifts smoothly green -> amber -> intense red */}
-          <div>
-            <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-[0.09em]">
-              <span className={`flex items-center gap-1 transition-colors ${hpTextClass}`}>
-                <Heart className={`h-2.5 w-2.5 ${hpPct < 30 ? 'animate-pulse' : ''}`} />
-                {ui.hpLabel}
-              </span>
-              <span className={`font-mono-num ${hpPct < 35 ? 'text-rose-400 font-extrabold' : 'text-[#edf2f7]'}`}>
-                {hud.hp}
-              </span>
-            </div>
-            <div className="mt-0.5 h-2 w-full overflow-hidden bg-white/10">
+          {/* Top Bar: HP */}
+          <div className="flex items-center gap-2">
+            <span className={`flex shrink-0 items-center ${hpTextClass}`}>
+              <Heart className={`h-3 w-3 shrink-0 ${hpPct < 30 ? 'animate-pulse' : ''}`} />
+            </span>
+            <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
               <div
                 data-hp-bar="true"
-                className={`h-full transition-all duration-150 ${hpPct < 30 ? 'animate-pulse' : ''}`}
+                className={`h-full rounded-full transition-all duration-150 ${hpPct < 30 ? 'animate-pulse' : ''}`}
                 style={{
                   width: `${hpPct}%`,
                   background: getHpGradient(hpPct),
-                  boxShadow: hpPct < 35 ? '0 0 10px rgba(239,68,68,0.65)' : undefined,
+                  boxShadow:
+                    hpPct < 35
+                      ? '0 0 8px rgba(239,68,68,0.75)'
+                      : '0 0 6px rgba(16,185,129,0.4)',
                 }}
               />
             </div>
+            <span
+              className={`font-mono-num w-7 text-right text-[10px] font-bold leading-none ${
+                hpPct < 35 ? 'text-rose-400' : 'text-slate-100/95'
+              }`}
+            >
+              {hud.hp}
+            </span>
           </div>
 
-          {/* Броня (Armor) — absorbs 100% first, shifts smoothly sky -> amber -> intense orange */}
-          <div>
-            <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-[0.09em]">
-              <span className={`flex items-center gap-1 transition-colors ${armorTextClass}`}>
-                <Shield className={`h-2.5 w-2.5 ${armorPct > 0 && armorPct < 28 ? 'animate-pulse' : ''}`} />
-                {ui.armorHudLabel}
-              </span>
-              <span className={`font-mono-num ${armorPct > 0 && armorPct < 32 ? 'text-orange-400 font-extrabold' : armorPct <= 0 ? 'text-white/35' : 'text-[#edf2f7]'}`}>
-                {hud.armor}
-              </span>
-            </div>
-            <div className="mt-0.5 h-2 w-full overflow-hidden bg-white/10">
+          {/* Bottom Bar: Armor */}
+          <div className="flex items-center gap-2">
+            <span className={`flex shrink-0 items-center ${armorTextClass}`}>
+              <Shield className={`h-3 w-3 shrink-0 ${armorPct > 0 && armorPct < 28 ? 'animate-pulse' : ''}`} />
+            </span>
+            <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
               <div
                 data-armor-bar="true"
-                className={`h-full transition-all duration-150 ${armorPct > 0 && armorPct < 25 ? 'animate-pulse' : ''}`}
+                className={`h-full rounded-full transition-all duration-150 ${armorPct > 0 && armorPct < 25 ? 'animate-pulse' : ''}`}
                 style={{
                   width: `${armorPct}%`,
                   background: getArmorGradient(armorPct),
-                  boxShadow: armorPct > 0 && armorPct < 32 ? '0 0 10px rgba(234,88,12,0.72)' : undefined,
+                  boxShadow:
+                    armorPct > 0 && armorPct < 32
+                      ? '0 0 8px rgba(234,88,12,0.7)'
+                      : armorPct > 0
+                      ? '0 0 6px rgba(56,189,248,0.35)'
+                      : undefined,
                 }}
               />
             </div>
+            <span
+              className={`font-mono-num w-7 text-right text-[10px] font-bold leading-none ${
+                armorPct > 0 && armorPct < 32
+                  ? 'text-orange-400'
+                  : armorPct <= 0
+                  ? 'text-white/30'
+                  : 'text-slate-100/95'
+              }`}
+            >
+              {hud.armor}
+            </span>
           </div>
         </div>
 
-        {/* Top-Center: Tactical Track Progress Strip + Ephemeral Callouts */}
-        <div className="hidden flex-1 flex-col items-center px-2 pt-1 md:flex">
-          <div className="hud-chamfer-sm flex items-center gap-2.5 border border-white/14 bg-[#0d111a]/88 px-3.5 py-1 text-[10px] font-bold">
-            <span className="font-mono-num text-[9px] tracking-[0.14em] text-sky-400/90">
-              {ui.distLabel}
-            </span>
-            <div className="h-1.5 w-36 overflow-hidden bg-white/12 lg:w-52">
-              <div
-                className="h-full bg-gradient-to-r from-sky-400 via-[#f5c249] to-[#f05a28] transition-all duration-150"
-                style={{ width: `${hud.progressPct}%` }}
-              />
+        {/* TOP-CENTER ONLY Rocket Pickup Indicator with TWO animated directional chevrons (ZERO side arrows!) */}
+        {hud.mode === 'playing' &&
+          !hud.slowMoActive &&
+          hud.upcomingHint &&
+          (hud.upcomingHint.kind === 'rocket_high' ||
+            hud.upcomingHint.kind === 'rocket_low' ||
+            hud.upcomingHint.kind === 'rocket_lava' ||
+            hud.upcomingHint.kind === 'rocket_water' ||
+            hud.upcomingHint.kind === 'tunnel_rocket') && (
+            <div
+              data-hud-rocket-top-indicator="true"
+              className="pointer-events-none absolute top-0 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-sm border border-amber-400/55 bg-[#071124]/82 px-3 py-1.5 shadow-[0_0_18px_rgba(251,191,36,0.28)] backdrop-blur-md"
+            >
+              <div className="pointer-events-none absolute top-0 left-1/2 h-[1px] w-14 -translate-x-1/2 bg-amber-300/80" />
+              {/* Pair of animated glowing directional chevrons (two arrows strictly in TOP HUD!) */}
+              <span
+                className="flex items-center text-amber-300"
+                style={{
+                  transform:
+                    hud.upcomingHint.dir === 'right'
+                      ? 'rotate(90deg)'
+                      : hud.upcomingHint.dir === 'left'
+                      ? 'rotate(-90deg)'
+                      : hud.upcomingHint.dir === 'down'
+                      ? 'rotate(180deg)'
+                      : 'rotate(0deg)',
+                }}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M6 12L12 6L18 12"
+                    stroke="#fbbf24"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="animate-pulse"
+                  />
+                  <path
+                    d="M6 18.5L12 12.5L18 18.5"
+                    stroke="#f97316"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+              {/* Minimalist glowing rocket silhouette */}
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="shrink-0">
+                <path
+                  d="M19.8 4.2L15.4 5.1L8.1 12.4L11.6 15.9L18.9 8.6L19.8 4.2Z"
+                  fill="#fbbf24"
+                />
+                <path
+                  d="M8.1 12.4L4.4 12.8L6.8 15.2L8.8 17.2L11.2 19.6L11.6 15.9"
+                  stroke="#fde68a"
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span className="font-mono-num text-[11px] font-bold tracking-wider text-amber-100 uppercase">
+                {lang === 'en' ? 'MISSILE' : 'РАКЕТА'}
+                {typeof hud.upcomingHint.distM === 'number' ? ` · ${hud.upcomingHint.distM}M` : ''}
+              </span>
             </div>
-            <span className="font-mono-num text-[#edf2f7]">{hud.progressPct}%</span>
-            <span className="font-mono-num text-[9px] text-[#94a3b8]">
-              {hud.distToFinishKm.toFixed(1)} {ui.kmUnit}
-            </span>
-          </div>
+          )}
 
-          {/* Live Mission Objective Counter */}
-          <div
-            data-hud-mission="true"
-            className={`hud-chamfer-sm mt-1.5 flex items-center gap-2 border px-3 py-0.5 text-[10px] font-bold tracking-[0.06em] transition-colors ${
-              hud.missionCompleted
-                ? 'border-emerald-400/70 bg-emerald-950/80 text-emerald-300'
-                : 'border-[#f5c249]/35 bg-[#0d111a]/82 text-[#fde68a]'
+        {/* Top-Right Corner: Sleek Precision Missile Counter (matches speedometer glass, NO Pause button!) */}
+        <div
+          data-hud-top-right="true"
+          className="pointer-events-auto flex shrink-0 items-center"
+        >
+          <button
+            type="button"
+            tabIndex={-1}
+            data-fire-missile="true"
+            data-hud-missiles-top="true"
+            aria-label={ui.fireMissileAria}
+            onClick={blurClick(onFireMissile)}
+            className={`group relative flex h-[36px] min-w-[104px] cursor-pointer select-none items-center justify-between gap-2.5 rounded-sm border bg-[#051024]/74 px-3 shadow-[0_8px_24px_rgba(0,0,0,0.42)] backdrop-blur-md transition active:scale-95 sm:h-[38px] sm:min-w-[114px] ${
+              missilesReady && hud.lockedTargetName
+                ? 'border-rose-400/80 shadow-[0_0_16px_rgba(244,63,94,0.42)]'
+                : missilesReady
+                ? 'border-cyan-400/34 shadow-[0_0_14px_rgba(34,211,238,0.2)]'
+                : 'border-white/12 opacity-60'
             }`}
           >
-            {hud.missionCompleted ? (
-              <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-400" />
-            ) : (
-              <Target className="h-3 w-3 shrink-0 text-[#f5c249]" />
-            )}
-            <span className="max-w-[210px] truncate">{locMission.desc}</span>
-            <span className="font-mono-num text-[10px] font-extrabold">
-              {hud.missionCompleted && map.mission.type !== 'clean_finish'
-                ? ui.missionDone
-                : map.mission.type === 'survive_armor'
-                ? `${hud.missionCurrent}/${hud.missionTarget}%`
-                : map.mission.type === 'boost_time'
-                ? `${hud.missionCurrent}/${hud.missionTarget}${lang === 'en' ? 's' : 'с'}`
-                : `${hud.missionCurrent}/${hud.missionTarget}`}
-            </span>
-          </div>
-
-          {hud.slowMoActive && (
-            <div className="hud-chamfer-sm font-racing mt-2 border border-[#f05a28] bg-[#160b09]/95 px-4 py-1 text-[11px] font-bold uppercase tracking-[0.16em] text-[#ff7648]">
-              {ui.directHit}
-            </div>
-          )}
-
-          {hud.incomingAlert && !hud.slowMoActive && (
-            <div className="hud-chamfer-sm font-racing mt-2 border border-rose-500 bg-[#2a0912]/94 px-4 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-rose-200 shadow-[0_0_20px_rgba(244,63,94,0.45)]">
-              {ui.incomingMissileHud}
-            </div>
-          )}
-
-          {hud.eventBanner && !hud.slowMoActive && !hud.incomingAlert && (
-            <div
-              className={`hud-chamfer-sm mt-2 border px-4 py-1 text-[10px] font-bold uppercase tracking-[0.12em] ${
-                hud.eventTone === 'gold'
-                  ? 'border-[#f5c249]/65 bg-[#12100a]/94 text-[#fde047]'
-                  : hud.eventTone === 'rose'
-                  ? 'border-rose-400/65 bg-[#170b10]/94 text-rose-300'
-                  : 'border-sky-400/65 bg-[#0a121b]/94 text-sky-300'
-              }`}
-            >
-              {hud.eventBanner}
-            </div>
-          )}
-
-          {hud.takedownBadgeActive && hud.takedownSeq > 0 && (
-            <div
-              key={hud.takedownSeq}
-              data-takedown-badge="true"
-              className="hud-chamfer-sm mt-2 flex items-center gap-1.5 border border-[#f5c249]/85 bg-[#16100a]/95 px-3.5 py-1 text-[#fde047] shadow-[0_0_22px_rgba(245,194,73,0.45)]"
-            >
-              <Skull className="h-4 w-4 text-rose-400" />
-              <span className="font-racing font-mono-num text-base font-extrabold tracking-[0.04em]">
-                -1
-              </span>
-            </div>
-          )}
-
-          {hud.mode === 'playing' && !hud.slowMoActive && hud.upcomingHint && (
-            <div
-              data-hud-hint={hud.upcomingHint.kind}
-              className={`hud-chamfer-sm mt-2 flex items-center gap-2.5 border px-3 py-1 backdrop-blur-sm transition-all ${
-                hud.upcomingHint.tone === 'red'
-                  ? 'border-rose-500/75 bg-[#2a0710]/68 text-rose-200 shadow-[0_0_24px_rgba(244,63,94,0.4)]'
-                  : hud.upcomingHint.tone === 'gold'
-                  ? 'border-amber-400/75 bg-[#1a1306]/64 text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.3)]'
-                  : 'border-sky-400/75 bg-[#071526]/64 text-sky-200 shadow-[0_0_20px_rgba(56,189,248,0.3)]'
-              }`}
-            >
-              <div
-                className={`flex h-6 w-6 items-center justify-center border ${
-                  hud.upcomingHint.tone === 'red'
-                    ? 'border-rose-400/80 bg-rose-500/25 text-rose-200'
-                    : hud.upcomingHint.tone === 'gold'
-                    ? 'border-amber-400/80 bg-amber-400/20 text-amber-200'
-                    : 'border-sky-400/80 bg-sky-400/20 text-sky-200'
-                }`}
+            <div className="pointer-events-none absolute top-0 right-2.5 h-[1px] w-7 bg-cyan-300/60" />
+            <span className="relative z-10 flex items-center gap-1">
+              {/* Ultra-clean minimalist geometric vector missile silhouette */}
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+                className="shrink-0"
               >
-                {hud.upcomingHint.dir === 'up' ? (
-                  <ArrowUp className="h-3.5 w-3.5 animate-bounce" />
-                ) : hud.upcomingHint.dir === 'down' ? (
-                  <ArrowDown className="h-3.5 w-3.5 animate-bounce" />
-                ) : hud.upcomingHint.dir === 'left' ? (
-                  <ArrowLeft className="h-3.5 w-3.5 animate-pulse" />
-                ) : (
-                  <ArrowRight className="h-3.5 w-3.5 animate-pulse" />
-                )}
-              </div>
-              {(hud.upcomingHint.kind.startsWith('rocket') ||
-                hud.upcomingHint.kind === 'tunnel_rocket') && (
-                <div
-                  className={`flex h-6 w-6 items-center justify-center border ${
-                    hud.upcomingHint.tone === 'red'
-                      ? 'border-rose-400/80 bg-rose-600/35 text-rose-100'
-                      : 'border-amber-400/80 bg-amber-500/25 text-amber-100'
-                  }`}
-                >
-                  <Rocket className="h-3.5 w-3.5" />
-                </div>
+                <path
+                  d="M19.8 4.2L15.4 5.1L8.1 12.4L11.6 15.9L18.9 8.6L19.8 4.2Z"
+                  fill={missilesReady ? (hud.lockedTargetName ? '#fb7185' : '#22e6ff') : '#64748b'}
+                  fillOpacity={missilesReady ? '0.92' : '0.45'}
+                />
+                <path
+                  d="M8.1 12.4L4.4 12.8L6.8 15.2L8.8 17.2L11.2 19.6L11.6 15.9"
+                  stroke={missilesReady ? (hud.lockedTargetName ? '#fda4af' : '#bae6fd') : '#64748b'}
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+                <line
+                  x1="5.2"
+                  y1="18.8"
+                  x2="3.2"
+                  y2="20.8"
+                  stroke={missilesReady ? '#f8fafc' : '#475569'}
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              </svg>
+              {hud.salvoSize >= 2 && (
+                <span className="font-mono-num text-[9px] font-extrabold text-cyan-300">×2</span>
               )}
-              <span className="font-racing text-[11px] font-bold uppercase tracking-[0.11em]">
-                {hud.upcomingHint.label}
-              </span>
-            </div>
-          )}
+            </span>
+            <span
+              className={`font-racing font-mono-num relative z-10 text-[16px] font-black italic leading-none tracking-[0.03em] sm:text-[18px] ${
+                missilesReady
+                  ? 'text-white drop-shadow-[0_0_8px_rgba(56,226,255,0.45)]'
+                  : 'text-white/40'
+              }`}
+            >
+              {hud.missiles}
+              <span className="mx-1 text-[11px] font-semibold not-italic text-cyan-300/65">/</span>
+              <span className="text-[13px] font-bold text-slate-300/85 sm:text-[14px]">{hud.maxMissiles}</span>
+            </span>
+          </button>
         </div>
-
-        {/* Top-Right: Subtle spacer keeps progress bar centered */}
-        <div className="pointer-events-none flex w-[84px] items-center justify-end" aria-hidden="true" />
       </div>
 
       {/* CENTER: Tactical Avionics Pitch Ladder & Boresight Reticle OR Countdown */}
@@ -545,125 +556,334 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
         </div>
       )}
 
-      {/* Floating Desktop Mouse Flight Cursor Ring */}
-      {hud.mode === 'playing' && hud.mouseSteerActive && !sensor.active && !hud.slowMoActive && (
+      {/* Floating desktop mouse cursor ring intentionally removed for clean unobstructed flight */}
+
+      {/* GAME-DEV CARGO INTERCEPT PROMPT ([SHIFT] ПЕРЕХВАТИТЬ ГРУЗ) — Crimson-glass matching softened red arrow */}
+      {hud.mode === 'playing' && !hud.slowMoActive && hud.cargoGrabPrompt === 'rival' && (
         <div
-          className="pointer-events-none fixed z-10 -translate-x-1/2 -translate-y-1/2"
-          style={{
-            left: `${50 + hud.mouseCursorX * 44}%`,
-            top: `${50 - hud.mouseCursorY * 44}%`,
-          }}
+          data-hud-cargo-grab-prompt="true"
+          className="pointer-events-auto fixed bottom-6 left-1/2 z-30 -translate-x-1/2 select-none sm:bottom-8"
         >
-          <div className="flex h-8 w-8 items-center justify-center rounded-full border border-[#f05a28]/80">
-            <div className="h-1.5 w-1.5 rounded-full bg-[#f05a28]" />
-          </div>
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={blurClick(() => onGrabCargo?.())}
+            aria-label={
+              lang === 'en'
+                ? 'Press Shift to intercept cargo'
+                : 'Нажмите Shift для перехвата груза'
+            }
+            className="group relative flex items-center gap-3 rounded-sm border border-rose-400/75 bg-[#1b0812]/88 px-4 py-2 text-left shadow-[0_0_26px_rgba(244,63,94,0.42)] backdrop-blur-md transition-transform active:scale-95"
+          >
+            <div className="pointer-events-none absolute top-0 left-1/2 h-[2px] w-20 -translate-x-1/2 bg-rose-300/90" />
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="shrink-0 animate-bounce">
+              <path
+                d="M12 19L4.8 10.6L7.6 9.1L10.3 11.4V4H13.7V11.4L16.4 9.1L19.2 10.6L12 19Z"
+                fill="#fb7185"
+                stroke="#ffe4e6"
+                strokeWidth="1.2"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span className="font-mono-num rounded-[3px] border border-rose-300/85 bg-rose-500/32 px-2.5 py-0.5 text-[11px] font-black tracking-[0.14em] text-rose-50 shadow-[0_0_12px_rgba(244,63,94,0.48)]">
+              SHIFT
+            </span>
+            <span className="font-racing text-[13px] font-bold tracking-[0.06em] text-white sm:text-[14px]">
+              {lang === 'en' ? 'INTERCEPT CARGO' : 'ПЕРЕХВАТИТЬ ГРУЗ'}
+            </span>
+          </button>
         </div>
       )}
 
-      {/* BOTTOM-RIGHT VERTICAL STACK: MISSILES -> AFTERBURNER -> PAUSE */}
-      <div className="pointer-events-auto fixed right-3 bottom-3 z-30 flex flex-col items-center gap-2.5 sm:right-5 sm:bottom-4">
-        {/* Missile Launch Button */}
-        <button
-          type="button"
-          tabIndex={-1}
-          data-fire-missile="true"
-          aria-label={ui.fireMissileAria}
-          onClick={blurClick(onFireMissile)}
-          className={`relative flex h-15 w-15 cursor-pointer select-none flex-col items-center justify-center rounded-full border-2 shadow-xl transition active:scale-95 sm:h-[68px] sm:w-[68px] ${
-            missilesReady && hud.lockedTargetName
-              ? 'border-[#f05a28] bg-rose-600 text-white shadow-[0_0_24px_rgba(225,29,72,0.55)]'
-              : missilesReady
-              ? 'border-rose-500/85 bg-[#181219]/92 text-rose-400 hover:bg-[#231620]'
-              : 'border-white/14 bg-[#101520]/85 text-white/30'
-          }`}
-        >
-          {hud.salvoSize >= 2 && (
-            <span
-              className={`font-mono-num absolute -top-1 -right-1 rounded-xs px-1 py-0.5 text-[9px] font-bold leading-none ${
-                missilesReady ? 'bg-[#f05a28] text-white' : 'bg-[#0b0e14] text-white/40'
-              }`}
-            >
-              ×2
-            </span>
-          )}
-          <Rocket className="h-5 w-5 sm:h-6 sm:w-6" />
-          <span
-            className={`font-mono-num mt-0.5 text-[11px] font-bold leading-none ${
-              missilesReady ? 'text-white' : 'text-white/35'
-            }`}
-          >
-            {hud.missiles}
-          </span>
-        </button>
+      {/* BOTTOM-LEFT CORNER: Glowing Segmented Circular Arc Speedometer (Reference Style) */}
+      <div
+        data-hud-speedometer="true"
+        className="pointer-events-none fixed bottom-3 left-3 z-30 select-none sm:bottom-5 sm:left-5"
+      >
+        {(() => {
+          const maxDialSpeed = Math.max(plane.boostSpeedKmh, 520);
+          const speedFrac = Math.min(1, Math.max(0, hud.speedKmh / maxDialSpeed));
+          const litSegments = Math.max(1, Math.round(speedFrac * SPEEDO_SEGMENT_COUNT));
+          const stepDeg = SPEEDO_SWEEP_DEG / SPEEDO_SEGMENT_COUNT;
+          const gapDeg = 2.1;
 
-        {/* Afterburner Boost Button */}
-        <button
-          type="button"
-          tabIndex={-1}
-          data-boost="true"
-          aria-label={ui.boostAria}
-          onClick={blurClick(onTriggerBoost)}
-          className={`flex h-13 w-13 cursor-pointer select-none flex-col items-center justify-center rounded-full border-2 shadow-xl transition active:scale-95 sm:h-[56px] sm:w-[56px] ${
-            hud.boosting
-              ? 'border-[#f05a28] bg-[#f05a28] text-white shadow-[0_0_20px_rgba(232,80,30,0.55)]'
-              : boostReady
-              ? 'border-sky-400/85 bg-[#0d111a]/92 text-sky-400 hover:bg-[#131d2c]'
-              : 'border-white/12 bg-[#101520]/80 text-white/30'
-          }`}
-        >
-          <Flame className="h-4 w-4 sm:h-5 sm:w-5" />
-          <span className="font-mono-num mt-0.5 text-[9px] font-bold leading-none">
-            {hud.nitroPct}%
-          </span>
-        </button>
+          return (
+            <div className="relative flex h-[132px] w-[132px] items-center justify-center sm:h-[154px] sm:w-[154px]">
+              <svg
+                viewBox="0 0 160 160"
+                className="h-full w-full drop-shadow-[0_0_18px_rgba(34,211,238,0.38)]"
+                aria-hidden="true"
+              >
+                <defs>
+                  <radialGradient id="speedoDialBg" cx="50%" cy="48%" r="52%">
+                    <stop offset="0%" stopColor="#0b2042" stopOpacity="0.9" />
+                    <stop offset="72%" stopColor="#051024" stopOpacity="0.86" />
+                    <stop offset="100%" stopColor="#040a18" stopOpacity="0.18" />
+                  </radialGradient>
+                  <filter id="speedoArcGlow" x="-25%" y="-25%" width="150%" height="150%">
+                    <feGaussianBlur stdDeviation="2.1" result="blur" />
+                    <feMerge>
+                      <feMergeNode in="blur" />
+                      <feMergeNode in="SourceGraphic" />
+                    </feMerge>
+                  </filter>
+                </defs>
 
-        {/* Pause Button */}
-        <button
-          type="button"
-          tabIndex={-1}
-          data-pause-btn="true"
-          aria-label={ui.pauseAria}
-          onClick={blurClick(onPause)}
-          className="mt-0.5 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/16 bg-[#0d111a]/90 text-[#cbd5e1] shadow-lg transition hover:border-white/35 hover:text-white active:scale-95"
-        >
-          <Pause className="h-4 w-4" />
-        </button>
+                {/* Translucent dark sapphire circular backdrop */}
+                <circle cx="80" cy="80" r="73" fill="url(#speedoDialBg)" />
+
+                {/* Sweeping open-bottom outer neon bezel arc (matches reference open dial base) */}
+                <path
+                  d={describeOpenArc(80, 80, 73, 130, 410)}
+                  fill="none"
+                  stroke={hud.boosting ? 'rgba(251,146,60,0.9)' : 'rgba(56,232,255,0.78)'}
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  filter="url(#speedoArcGlow)"
+                />
+
+                {/* Subtle inner tactical open arc line */}
+                <path
+                  d={describeOpenArc(80, 80, 48, 140, 400)}
+                  fill="none"
+                  stroke="rgba(56,226,255,0.28)"
+                  strokeWidth="1.2"
+                  strokeLinecap="round"
+                />
+
+                {/* 24 Segmented Speed Arc Bars: Cyan -> Lime -> Gold -> Orange -> Red */}
+                {Array.from({ length: SPEEDO_SEGMENT_COUNT }, (_, idx) => {
+                  const sDeg = SPEEDO_START_DEG + idx * stepDeg;
+                  const eDeg = sDeg + stepDeg - gapDeg;
+                  const isLit = idx < litSegments;
+                  const fill = isLit ? getSpeedoSegmentColor(idx, SPEEDO_SEGMENT_COUNT) : 'rgba(71, 140, 195, 0.2)';
+                  return (
+                    <path
+                      key={idx}
+                      d={describeArcSegment(80, 80, 52, 68, sDeg, eDeg)}
+                      fill={fill}
+                      filter={isLit ? 'url(#speedoArcGlow)' : undefined}
+                      opacity={isLit ? 1 : 0.72}
+                    />
+                  );
+                })}
+              </svg>
+
+              {/* Center Speed Readout */}
+              <div className="absolute inset-0 flex flex-col items-center justify-center pt-2.5">
+                <span
+                  className={`font-racing font-mono-num text-[32px] font-black italic leading-none tracking-[-0.02em] sm:text-[38px] ${
+                    hud.boosting
+                      ? 'text-[#ffba6b] drop-shadow-[0_0_14px_rgba(251,146,60,0.9)]'
+                      : 'text-white drop-shadow-[0_0_12px_rgba(56,226,255,0.7)]'
+                  }`}
+                >
+                  {hud.speedKmh}
+                </span>
+                <span className="mt-1 text-[10px] font-extrabold uppercase tracking-[0.18em] text-cyan-200/90 sm:text-[11px]">
+                  {ui.speedUnit}
+                </span>
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
-      {/* BOTTOM-CENTER: Chamfered Avionics Speedometer + Afterburner Bar */}
-      <div className="relative z-20 flex items-end justify-center">
-        <div className="hud-chamfer relative flex items-center gap-3.5 border border-white/14 bg-[#0d111a]/92 px-4 py-2 shadow-xl">
-          <div className="pointer-events-none absolute top-0 left-3 h-[2px] w-8 bg-[#f05a28]/85" />
-          <div className="flex items-baseline gap-1.5">
-            <span
-              className={`font-racing font-mono-num text-2xl font-bold leading-none ${
-                hud.boosting ? 'text-[#f05a28]' : 'text-[#edf2f7]'
+      {/* BOTTOM-RIGHT CORNER: Ultra-Clean Precision Radial BOOST Dial (matches Speedometer's exact design grammar) */}
+      <div className="pointer-events-auto fixed right-3 bottom-3 z-30 select-none sm:right-5 sm:bottom-5">
+        {(() => {
+          const boostSegCount = 20;
+          const startDeg = 140;
+          const sweepDeg = 260;
+          const stepDeg = sweepDeg / boostSegCount;
+          const gapDeg = 2.6;
+          const fillPct = Math.min(100, Math.max(0, hud.nitroPct));
+          const litSegs = Math.round((fillPct / 100) * boostSegCount);
+          const isActiveBoost = hud.boosting;
+
+          const getBoostSegColor = (idx: number): string => {
+            if (isActiveBoost) return idx > boostSegCount * 0.6 ? '#fb923c' : '#ff4d4f';
+            const frac = idx / Math.max(1, boostSegCount - 1);
+            if (frac < 0.5) return '#22e6ff';
+            if (frac < 0.78) return '#f59e0b';
+            return '#ff5550';
+          };
+
+          return (
+            <button
+              type="button"
+              tabIndex={-1}
+              data-boost="true"
+              data-boost-rmb-mouse="true"
+              aria-label={ui.boostAria}
+              onClick={blurClick(onTriggerBoost)}
+              className={`group relative flex h-[116px] w-[116px] cursor-pointer items-center justify-center rounded-full transition-transform active:scale-95 sm:h-[132px] sm:w-[132px] ${
+                isActiveBoost ? 'scale-[1.03]' : boostReady ? 'hover:scale-[1.02]' : 'opacity-68'
               }`}
             >
-              {hud.speedKmh}
-            </span>
-            <span className="text-[10px] font-bold uppercase tracking-[0.06em] text-[#8c9ab0]">
-              {ui.speedUnit}
-            </span>
-          </div>
-
-          <div className="h-6 w-px bg-white/14" aria-hidden="true" />
-
-          <div className="w-28 sm:w-32">
-            <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-[0.08em]">
-              <span className="truncate text-[#94a3b8]">{locPlane.name}</span>
-              <span className="font-mono-num text-[#cbd5e1]">{hud.nitroPct}%</span>
-            </div>
-            <div className="mt-1 h-1.5 w-full overflow-hidden bg-white/10">
-              <div
-                className={`h-full transition-all duration-100 ${
-                  hud.boosting ? 'bg-[#f05a28]' : 'bg-sky-400'
+              <svg
+                viewBox="0 0 160 160"
+                className={`h-full w-full transition ${
+                  isActiveBoost
+                    ? 'drop-shadow-[0_0_20px_rgba(255,94,58,0.58)]'
+                    : boostReady
+                    ? 'drop-shadow-[0_0_16px_rgba(34,211,238,0.34)]'
+                    : ''
                 }`}
-                style={{ width: `${hud.nitroPct}%` }}
-              />
-            </div>
-          </div>
-        </div>
+                aria-hidden="true"
+              >
+                <defs>
+                  <radialGradient id="boostPrecisionBg" cx="50%" cy="48%" r="52%">
+                    <stop offset="0%" stopColor={isActiveBoost ? '#241221' : '#0b2042'} stopOpacity="0.9" />
+                    <stop offset="72%" stopColor={isActiveBoost ? '#140b18' : '#051024'} stopOpacity="0.86" />
+                    <stop offset="100%" stopColor="#040a18" stopOpacity="0.18" />
+                  </radialGradient>
+                  <linearGradient id="precisionRmbGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor={isActiveBoost ? '#ffd08a' : '#ff8a80'} />
+                    <stop offset="55%" stopColor={isActiveBoost ? '#ff5733' : '#ff3b47'} />
+                    <stop offset="100%" stopColor="#e11d48" />
+                  </linearGradient>
+                  <filter id="boostDialGlow" x="-25%" y="-25%" width="150%" height="150%">
+                    <feGaussianBlur stdDeviation="2.0" result="blur" />
+                    <feMerge>
+                      <feMergeNode in="blur" />
+                      <feMergeNode in="SourceGraphic" />
+                    </feMerge>
+                  </filter>
+                </defs>
+
+                {/* Translucent dark sapphire circular backdrop (matches speedometer exactly) */}
+                <circle cx="80" cy="80" r="73" fill="url(#boostPrecisionBg)" />
+
+                {/* Open-bottom hairline neon bezel arc */}
+                <path
+                  d={describeOpenArc(80, 80, 73, 130, 410)}
+                  fill="none"
+                  stroke={isActiveBoost ? 'rgba(255,112,67,0.88)' : boostReady ? 'rgba(56,232,255,0.68)' : 'rgba(148,163,184,0.28)'}
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  filter="url(#boostDialGlow)"
+                />
+
+                {/* Subtle inner reference ring */}
+                <path
+                  d={describeOpenArc(80, 80, 49, 140, 400)}
+                  fill="none"
+                  stroke={isActiveBoost ? 'rgba(255,138,101,0.34)' : 'rgba(56,226,255,0.24)'}
+                  strokeWidth="1.1"
+                  strokeLinecap="round"
+                />
+
+                {/* 20 Ultra-Clean Segmented Boost Energy Arc Ticks */}
+                {Array.from({ length: boostSegCount }, (_, idx) => {
+                  const sDeg = startDeg + idx * stepDeg;
+                  const eDeg = sDeg + stepDeg - gapDeg;
+                  const isLit = idx < litSegs;
+                  return (
+                    <path
+                      key={idx}
+                      d={describeArcSegment(80, 80, 54, 67, sDeg, eDeg)}
+                      fill={isLit ? getBoostSegColor(idx) : 'rgba(71, 140, 195, 0.18)'}
+                      filter={isLit ? 'url(#boostDialGlow)' : undefined}
+                      opacity={isLit ? 0.96 : 0.65}
+                    />
+                  );
+                })}
+
+                {/* Ultra-clean minimalist precision vector mouse (ONLY right-click quadrant glows crimson-amber!) */}
+                <g transform="translate(61, 46)">
+                  {/* Outer thin glass mouse capsule */}
+                  <rect
+                    x="1"
+                    y="1"
+                    width="36"
+                    height="50"
+                    rx="17"
+                    fill="rgba(7, 16, 34, 0.88)"
+                    stroke={isActiveBoost ? 'rgba(255,190,140,0.85)' : boostReady ? 'rgba(186,230,253,0.72)' : 'rgba(148,163,184,0.38)'}
+                    strokeWidth="1.7"
+                  />
+
+                  {/* Subtle muted left button */}
+                  <path
+                    d="M 19 2.2 H 18 C 9.2 2.2 2.2 9.2 2.2 18 V 23.5 H 19 Z"
+                    fill="rgba(148, 163, 184, 0.08)"
+                  />
+
+                  {/* Glowing RIGHT-CLICK BOOST QUADRANT (minimal, razor sharp, zero cartoon flame!) */}
+                  <path
+                    d="M 19 2.2 H 20 C 28.8 2.2 35.8 9.2 35.8 18 V 23.5 H 19 Z"
+                    fill={boostReady || isActiveBoost ? 'url(#precisionRmbGrad)' : 'rgba(100,116,139,0.28)'}
+                    filter={boostReady || isActiveBoost ? 'url(#boostDialGlow)' : undefined}
+                  />
+
+                  {/* Crisp specular hairline reflection inside lit RMB quadrant */}
+                  {(boostReady || isActiveBoost) && (
+                    <path
+                      d="M 22.5 5.4 C 28.5 6.0 32.6 10.6 33.1 16.5"
+                      fill="none"
+                      stroke="rgba(255,255,255,0.72)"
+                      strokeWidth="1.35"
+                      strokeLinecap="round"
+                    />
+                  )}
+
+                  {/* Hairline button divider seams */}
+                  <line
+                    x1="2.2"
+                    y1="23.5"
+                    x2="35.8"
+                    y2="23.5"
+                    stroke={isActiveBoost ? 'rgba(255,200,150,0.75)' : 'rgba(186,230,253,0.45)'}
+                    strokeWidth="1.2"
+                  />
+                  <line
+                    x1="19"
+                    y1="2.2"
+                    x2="19"
+                    y2="23.5"
+                    stroke={isActiveBoost ? 'rgba(255,200,150,0.75)' : 'rgba(186,230,253,0.45)'}
+                    strokeWidth="1.2"
+                  />
+
+                  {/* Minimalist scroll wheel capsule */}
+                  <rect
+                    x="17"
+                    y="8.5"
+                    width="4"
+                    height="9.5"
+                    rx="2"
+                    fill="#051024"
+                    stroke={boostReady || isActiveBoost ? 'rgba(255,255,255,0.82)' : 'rgba(148,163,184,0.45)'}
+                    strokeWidth="1.2"
+                  />
+                </g>
+              </svg>
+
+              {/* Crisp minimalist BOOST + % readout neatly inside open bottom arc */}
+              <div className="pointer-events-none absolute bottom-[12px] flex flex-col items-center leading-none sm:bottom-[14px]">
+                <span
+                  className={`font-racing text-[9.5px] font-black italic uppercase tracking-[0.18em] sm:text-[10.5px] ${
+                    isActiveBoost
+                      ? 'text-orange-300 drop-shadow-[0_0_8px_rgba(251,146,60,0.8)]'
+                      : boostReady
+                      ? 'text-cyan-200/95'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  BOOST
+                </span>
+                <span
+                  className={`font-mono-num mt-0.5 text-[9px] font-bold ${
+                    isActiveBoost ? 'text-amber-200' : boostReady ? 'text-white/80' : 'text-slate-500'
+                  }`}
+                >
+                  {hud.nitroPct}%
+                </span>
+              </div>
+            </button>
+          );
+        })()}
       </div>
     </div>
   );

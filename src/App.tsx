@@ -95,6 +95,8 @@ const INITIAL_HUD: AirHudSnapshot = {
   eventBanner: null,
   eventTone: 'gold',
   upcomingHint: null,
+  cargoGrabPrompt: 'none',
+  cargoGrabDistM: 0,
   takedownSeq: 0,
   takedownBadgeActive: false,
 };
@@ -684,10 +686,20 @@ export function App() {
     return getCrashRecommendation(save, lastFinish.planeId, lastFinish.mapId, lang);
   }, [lang, lastFinish, save]);
 
+  const hideGameCursor =
+    (hud.mode === 'playing' || hud.mode === 'countdown') && modalKind === 'none' && !storeOpen;
+
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#15141a]">
+    <div
+      className={`relative h-screen w-screen overflow-hidden bg-[#15141a] ${
+        hideGameCursor ? 'cursor-none' : ''
+      }`}
+    >
       {/* Dedicated WebGL Mount Container */}
-      <div ref={mountRef} className="fixed inset-0 z-0 h-full w-full" />
+      <div
+        ref={mountRef}
+        className={`fixed inset-0 z-0 h-full w-full ${hideGameCursor ? 'cursor-none' : ''}`}
+      />
 
       {engineError && (
         <div className="fixed inset-x-0 top-16 z-30 mx-auto max-w-md rounded-sm border border-[#f05a28]/50 bg-[#1d1b24]/95 px-4 py-3 text-center text-xs text-[#f6f3ee] shadow-xl">
@@ -735,6 +747,7 @@ export function App() {
           onTouchSteer={(x, y) => engineRef.current?.setTouchSteer(x, y)}
           onTriggerBoost={() => engineRef.current?.triggerBoostAction()}
           onFireMissile={() => engineRef.current?.fireMissileAction()}
+          onGrabCargo={() => engineRef.current?.triggerCargoGrabAction()}
         />
       )}
 

@@ -1,5 +1,58 @@
 import * as THREE from 'three';
 import type { MapDef } from './airCatalog';
+import { ASTEROID_MOTION_PRESET_COUNT, computePlanetDayNightSunDir } from './asteroidMotion';
+import { computeCargoPlatformAnchor } from './cargoAndPortalVisuals';
+import {
+  JUPITER_PHOTO_FRAGMENT,
+  JUPITER_ATMO_OUTER_FRAGMENT,
+  MOON_REALISTIC_PHOTO_FRAGMENT,
+  OCEAN_WATER_PLANET_FRAGMENT,
+  OCEAN_ATMO_OUTER_FRAGMENT,
+  buildGasMeteoriteSharedResources,
+  createGasMeteoriteAssembly,
+  createLunarCraterAsteroidGeometry,
+  createLunarCraterTextures,
+  createGraphiteMetalMeteoriteTextures,
+  createObsidianMeteoriteTextures,
+  createOceanReefMeteoriteTextures,
+  createVolumetricCloudSharedResources,
+  createVolumetricCloudCluster,
+  type GasMeteoriteSharedResources,
+  type VolumetricCloudSharedResources,
+} from './mapMeteoriteVisuals';
+import {
+  WAR_SHATTERED_PLANET_FRAGMENT,
+  WAR_SHATTERED_ATMO_FRAGMENT,
+  PLASMA_GLOBE_PLANET_FRAGMENT,
+  PLASMA_GLOBE_OUTER_FRAGMENT,
+  TRASH_PLANET_FRAGMENT,
+  TRASH_ATMO_OUTER_FRAGMENT,
+  createSpaceMineSharedResources,
+  createBlinkingFiveDotMine,
+  createSpikedNavalMine,
+  createElectricChargeOrbSharedResources,
+  createElectricChargeOrb,
+  createSpaceJunkSharedResources,
+  createSpaceJunkAssembly,
+  type SpaceMineSharedResources,
+  type ElectricChargeOrbSharedResources,
+  type SpaceJunkSharedResources,
+} from './map678Visuals';
+import {
+  SNOW_PLANET_FRAGMENT,
+  SNOW_ATMO_OUTER_FRAGMENT,
+  createStormOvercastSkyTexture,
+  createMap10LavaSharedResources,
+  createPureMoltenLavaMass,
+  createCooledMagmaStone,
+  type Map10LavaSharedResources,
+} from './map910Visuals';
+import {
+  createJellyfishSharedResources,
+  createJellyfishAssembly,
+  type JellyfishSharedResources,
+} from './map5Jellyfish';
+import type { ElectricOrbRepulsionNode } from './asteroidMotion';
 
 export const SPACE_SKY_DOME_RADIUS = 9000;
 export const PLANET_SURFACE_TEXTURE_WIDTH = 1536;
@@ -17,6 +70,7 @@ export interface SpaceEnvironmentTextures {
   obsSolarBronze: THREE.Texture | null;
   obsHydroSteel: THREE.Texture | null;
   canyonRock?: THREE.Texture | null;
+  asteroidRegolith?: THREE.Texture | null;
   volcanoBasalt?: THREE.Texture | null;
   glacierIce?: THREE.Texture | null;
   bumpTex: THREE.Texture;
@@ -36,7 +90,7 @@ export interface SpaceWorldProfile {
 }
 
 const PROFILES: SpaceWorldProfile[] = [
-  { name: 'Lumen Asteroid Frontier', archetype: 'floating basalt asteroid cathedral', body: 'rocky', structure: 'ring_station', primary: 0x344c6d, secondary: 0x111b35, accent: 0x48eaff, atmosphere: 0x397dce, debris: true, rings: true },
+  { name: 'Lumen Asteroid Frontier', archetype: 'floating basalt asteroid cathedral', body: 'rocky', structure: 'ring_station', primary: 0x344c6d, secondary: 0x111b35, accent: 0x48eaff, atmosphere: 0x397dce, debris: true, rings: false },
   { name: 'Ashen Moon', archetype: 'volcanic moon and plasma vents', body: 'rocky', structure: 'citadel', primary: 0x512d3b, secondary: 0x180d20, accent: 0xff744e, atmosphere: 0xf05a4f, debris: true, rings: false },
   { name: 'Astra Shipyards', archetype: 'industrial orbital shipyard and dry docks', body: 'gas', structure: 'shipyard', primary: 0x385b79, secondary: 0x101d32, accent: 0x42dfff, atmosphere: 0x2d98c4, debris: true, rings: true },
   { name: 'Cryo Halo', archetype: 'fractured ice moon and aurora', body: 'ice', structure: 'crystal_reef', primary: 0x4589ad, secondary: 0x0a2947, accent: 0x86fff2, atmosphere: 0x55caff, debris: true, rings: false },
@@ -45,27 +99,7 @@ const PROFILES: SpaceWorldProfile[] = [
   { name: 'Neon Vertical', archetype: 'orbital megacity towers and skybridges', body: 'rocky', structure: 'citadel', primary: 0x3e438a, secondary: 0x0a1031, accent: 0x65eaff, atmosphere: 0x7164d9, debris: false, rings: true },
   { name: 'Pelagic Abyss', archetype: 'ocean moon with submerged orbital vents', body: 'ice', structure: 'magnetar', primary: 0x155d83, secondary: 0x031b31, accent: 0x55eaff, atmosphere: 0x258fc7, debris: true, rings: false },
   { name: 'Asterion Refinery', archetype: 'asteroid refinery and mining platforms', body: 'rocky', structure: 'shipyard', primary: 0x626e80, secondary: 0x111827, accent: 0xffb35f, atmosphere: 0x647da1, debris: true, rings: false },
-  { name: 'Helios Gate', archetype: 'solar collectors and an enormous orbital gate', body: 'star', structure: 'solar_array', primary: 0xe9a94f, secondary: 0x392c42, accent: 0xffe29b, atmosphere: 0xffae55, debris: false, rings: true },
-  { name: 'Obsidian Rift', archetype: 'black glass moon split by a violet spatial rift', body: 'rocky', structure: 'chrono', primary: 0x282443, secondary: 0x080a1b, accent: 0xb18cff, atmosphere: 0x6749d5, debris: true, rings: false },
-  { name: 'Tempest-12', archetype: 'striped gas giant and lightning superstorm', body: 'gas', structure: 'magnetar', primary: 0x92614c, secondary: 0x252447, accent: 0xffd17c, atmosphere: 0xe28c62, debris: true, rings: true },
-  { name: 'Fortress of the Void', archetype: 'armoured orbital fortress and shield arrays', body: 'rocky', structure: 'citadel', primary: 0x536178, secondary: 0x111827, accent: 0xff5d67, atmosphere: 0x46618e, debris: false, rings: true },
-  { name: 'Prism Expanse', archetype: 'giant refractive crystal formations in deep nebula', body: 'crystal', structure: 'crystal_reef', primary: 0x7957b6, secondary: 0x17122d, accent: 0x83efff, atmosphere: 0xa579e8, debris: true, rings: false },
-  { name: 'Gravity Lens', archetype: 'gravitational lensing rings and floating platforms', body: 'blackhole', structure: 'ring_station', primary: 0x33365d, secondary: 0x060817, accent: 0x73ecff, atmosphere: 0xa78bfa, debris: false, rings: true },
-  { name: 'Asteria Habitat', archetype: 'rotating orbital habitat ring and spokes', body: 'rocky', structure: 'ring_station', primary: 0x526d7d, secondary: 0x101b2c, accent: 0x72e7ff, atmosphere: 0x498ab5, debris: false, rings: true },
-  { name: 'Mycelium Deep', archetype: 'cavernous asteroid with glowing alien fungal growth', body: 'crystal', structure: 'crystal_reef', primary: 0x49477a, secondary: 0x100d2b, accent: 0xc3a3ff, atmosphere: 0x7d6de0, debris: true, rings: false },
-  { name: 'Nova Graveyard', archetype: 'derelict starships and torn solar sails', body: 'rocky', structure: 'wreckage', primary: 0x56647b, secondary: 0x101827, accent: 0xff9f7b, atmosphere: 0x8e78bc, debris: true, rings: false },
-  { name: 'Magma Bazaar', archetype: 'alien floating bazaar above a molten moon', body: 'rocky', structure: 'ark', primary: 0x733e4a, secondary: 0x210d25, accent: 0xffbd67, atmosphere: 0xd96756, debris: false, rings: true },
-  { name: 'Event Horizon', archetype: 'black hole photon ring and accretion disk', body: 'blackhole', structure: 'ring_station', primary: 0x11162e, secondary: 0x02030a, accent: 0x68dfff, atmosphere: 0x7b62d8, debris: true, rings: true },
-  { name: 'Quantum Reef', archetype: 'crystalline mineral reef drifting in a nebula', body: 'crystal', structure: 'crystal_reef', primary: 0x3c758e, secondary: 0x07192f, accent: 0x79f4ff, atmosphere: 0x56b9e8, debris: true, rings: false },
-  { name: 'Chronos Array', archetype: 'clockwork megastructure with rotating gears', body: 'rocky', structure: 'chrono', primary: 0x84704b, secondary: 0x1c1b35, accent: 0xffd16e, atmosphere: 0x9676a7, debris: false, rings: true },
-  { name: 'Ghost Nebula', archetype: 'purple nebula and derelict silhouettes', body: 'gas', structure: 'wreckage', primary: 0x5c4b8c, secondary: 0x100b2c, accent: 0xb69cff, atmosphere: 0x795cd0, debris: true, rings: false },
-  { name: 'Leviathan Ossuary', archetype: 'colossal alien skeletons and frozen orbital remains', body: 'ice', structure: 'ark', primary: 0x8ba9b7, secondary: 0x15243c, accent: 0x9cf7ff, atmosphere: 0x65b7d7, debris: true, rings: false },
-  { name: 'Solar Furnace', archetype: 'close star with collector shields and flare lanes', body: 'star', structure: 'solar_array', primary: 0xffaa52, secondary: 0x491e36, accent: 0xffe6a1, atmosphere: 0xff754f, debris: false, rings: true },
-  { name: 'Broken Dimension', archetype: 'fractured space-time slabs and phase gates', body: 'crystal', structure: 'chrono', primary: 0x6052a1, secondary: 0x11102a, accent: 0x6ef4ff, atmosphere: 0x9b7aff, debris: true, rings: false },
-  { name: 'Ancient Ark', archetype: 'world-sized alien mothership and hangar doors', body: 'rocky', structure: 'ark', primary: 0x59607c, secondary: 0x101426, accent: 0x8eeeff, atmosphere: 0x7568c3, debris: false, rings: true },
-  { name: 'Magnetar Passage', archetype: 'magnetar with charged debris and field coils', body: 'star', structure: 'magnetar', primary: 0x3e719d, secondary: 0x07162c, accent: 0x8eeaff, atmosphere: 0x4fc4e8, debris: true, rings: false },
-  { name: 'Silent Singularity', archetype: 'dark singularity with a distorted photon halo', body: 'blackhole', structure: 'ring_station', primary: 0x25243e, secondary: 0x03040c, accent: 0xe29cff, atmosphere: 0x7652b8, debris: true, rings: true },
-  { name: 'Galactic Crown', archetype: 'galactic crown with seven orbital spires', body: 'gas', structure: 'crown', primary: 0x536b9c, secondary: 0x11142e, accent: 0xffdf8b, atmosphere: 0x6b8ee7, debris: true, rings: true },
+  { name: 'Helios Gate', archetype: 'solar core with levitating molten lava and cooled magma', body: 'star', structure: 'solar_array', primary: 0xe9a94f, secondary: 0x392c42, accent: 0xffe29b, atmosphere: 0xffae55, debris: false, rings: false },
 ];
 
 export function getSpaceWorldProfile(index: number): SpaceWorldProfile {
@@ -149,6 +183,9 @@ function rgba(color: THREE.Color, alpha: number): [number, number, number, numbe
 }
 
 function createSkyTexture(map: MapDef, source: THREE.Texture | null, worldGroup: THREE.Group): THREE.Texture {
+  if (map.index === 9) {
+    return createStormOvercastSkyTexture((tex) => registerSpaceTexture(worldGroup, tex));
+  }
   const size = 1024;
   const canvas = document.createElement('canvas');
   canvas.width = size * 2;
@@ -177,26 +214,52 @@ function createSkyTexture(map: MapDef, source: THREE.Texture | null, worldGroup:
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   } else {
     const liftedBase = base.clone().lerp(new THREE.Color(0x0d1b3e), 0.45);
-    const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-    gradient.addColorStop(0, `#${liftedBase.clone().multiplyScalar(0.65).getHexString()}`);
-    gradient.addColorStop(0.52, `#${liftedBase.getHexString()}`);
-    gradient.addColorStop(1, '#070f26');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    const image = ctx.createImageData(canvas.width, canvas.height);
-    for (let y = 0; y < canvas.height; y++) {
-      for (let x = 0; x < canvas.width; x++) {
-        const u = x / canvas.width;
-        const v = y / canvas.height;
-        const cloud = fractalNoise(layers, u, v);
-        const density = smooth01((cloud - 0.46) * 3.1);
-        const color = liftedBase.clone().lerp(nebula, density * 0.52).multiplyScalar(0.42 + density * 0.78);
-        const pixel = rgba(color, 1);
-        image.data.set(pixel, (y * canvas.width + x) * 4);
+    // Generate smooth procedural nebula base at 512x256 with zero per-pixel object allocations,
+    // then upscale onto the 2048x1024 sky canvas so startup never stalls the main thread.
+    const noiseW = 512;
+    const noiseH = 256;
+    const noiseCanvas = document.createElement('canvas');
+    noiseCanvas.width = noiseW;
+    noiseCanvas.height = noiseH;
+    const noiseCtx = noiseCanvas.getContext('2d');
+    if (noiseCtx) {
+      const image = noiseCtx.createImageData(noiseW, noiseH);
+      const data = image.data;
+      const br = liftedBase.r;
+      const bg = liftedBase.g;
+      const bb = liftedBase.b;
+      const nr = nebula.r;
+      const ng = nebula.g;
+      const nb = nebula.b;
+      for (let y = 0; y < noiseH; y++) {
+        const v = y / noiseH;
+        const rowOffset = y * noiseW;
+        for (let x = 0; x < noiseW; x++) {
+          const u = x / noiseW;
+          const cloud = fractalNoise(layers, u, v);
+          const density = smooth01((cloud - 0.46) * 3.1);
+          const mix = density * 0.52;
+          const gain = 0.42 + density * 0.78;
+          const r = (br + (nr - br) * mix) * gain;
+          const g = (bg + (ng - bg) * mix) * gain;
+          const b = (bb + (nb - bb) * mix) * gain;
+          const idx = (rowOffset + x) * 4;
+          data[idx] = r <= 0 ? 0 : r >= 1 ? 255 : (r * 255 + 0.5) | 0;
+          data[idx + 1] = g <= 0 ? 0 : g >= 1 ? 255 : (g * 255 + 0.5) | 0;
+          data[idx + 2] = b <= 0 ? 0 : b >= 1 ? 255 : (b * 255 + 0.5) | 0;
+          data[idx + 3] = 255;
+        }
       }
+      noiseCtx.putImageData(image, 0, 0);
+      ctx.drawImage(noiseCanvas, 0, 0, canvas.width, canvas.height);
+    } else {
+      const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+      gradient.addColorStop(0, `#${liftedBase.clone().multiplyScalar(0.65).getHexString()}`);
+      gradient.addColorStop(0.52, `#${liftedBase.getHexString()}`);
+      gradient.addColorStop(1, '#070f26');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
-    ctx.putImageData(image, 0, 0);
     ctx.globalCompositeOperation = 'screen';
   }
 
@@ -218,28 +281,30 @@ function createSkyTexture(map: MapDef, source: THREE.Texture | null, worldGroup:
     ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
   }
 
-  // Long fine filaments give each sky a directional galactic structure instead of round cloud blobs alone.
-  ctx.lineCap = 'round';
-  for (let i = 0; i < 13; i++) {
-    const startX = random() * canvas.width;
-    const startY = random() * canvas.height;
-    const span = 180 + random() * 620;
-    const bend = (random() - 0.5) * 260;
-    const color = i % 2 === 0 ? nebula : atmosphere;
-    ctx.strokeStyle = `rgba(${Math.round(color.r * 255)},${Math.round(color.g * 255)},${Math.round(color.b * 255)},${0.035 + random() * 0.055})`;
-    ctx.lineWidth = 5 + random() * 20;
-    ctx.shadowColor = ctx.strokeStyle;
-    ctx.shadowBlur = 18 + random() * 28;
-    ctx.beginPath();
-    ctx.moveTo(startX, startY);
-    ctx.bezierCurveTo(
-      startX + span * 0.28, startY + bend,
-      startX + span * 0.72, startY - bend,
-      startX + span, startY + (random() - 0.5) * 90
-    );
-    ctx.stroke();
+  // Keep Map 1 & Map 2 sky domes untouched; omit thick curved snake-like bezier filaments on Maps 3+
+  if (map.index <= 2) {
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 13; i++) {
+      const startX = random() * canvas.width;
+      const startY = random() * canvas.height;
+      const span = 180 + random() * 620;
+      const bend = (random() - 0.5) * 260;
+      const color = i % 2 === 0 ? nebula : atmosphere;
+      ctx.strokeStyle = `rgba(${Math.round(color.r * 255)},${Math.round(color.g * 255)},${Math.round(color.b * 255)},${0.035 + random() * 0.055})`;
+      ctx.lineWidth = 5 + random() * 20;
+      ctx.shadowColor = ctx.strokeStyle;
+      ctx.shadowBlur = 18 + random() * 28;
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.bezierCurveTo(
+        startX + span * 0.28, startY + bend,
+        startX + span * 0.72, startY - bend,
+        startX + span, startY + (random() - 0.5) * 90
+      );
+      ctx.stroke();
+    }
+    ctx.shadowBlur = 0;
   }
-  ctx.shadowBlur = 0;
   ctx.globalCompositeOperation = 'source-over';
 
   // Add a small number of brighter colored stars on top of the original star field.
@@ -483,6 +548,48 @@ function createPlanetSurfaceTextures(
     clouds: registerSpaceTexture(worldGroup, clouds) as THREE.CanvasTexture,
     roughness: registerSpaceTexture(worldGroup, roughness) as THREE.CanvasTexture,
   };
+}
+
+function createFastPlanetCloudTexture(
+  mapIndex: number,
+  worldGroup: THREE.Group
+): THREE.CanvasTexture {
+  const width = 512;
+  const height = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context is unavailable for planetary clouds.');
+
+  const layers = makeNoiseLayers(mapIndex * 317 + 41);
+  const detailLayers = makeNoiseLayers(mapIndex * 911 + 83);
+  const cloudImage = ctx.createImageData(width, height);
+  const data = cloudImage.data;
+
+  for (let y = 0; y < height; y++) {
+    const v = y / height;
+    const rowOffset = y * width;
+    for (let x = 0; x < width; x++) {
+      const u = x / width;
+      const broad = fractalNoise(layers, u, v);
+      const detail = fractalNoise(detailLayers, u * 2.4, v * 2.1);
+      const cloudNoise = detail * 0.68 + broad * 0.32;
+      const cloudAlpha = smooth01((cloudNoise - 0.57) * 5.0) * (0.18 + broad * 0.45);
+      const idx = (rowOffset + x) * 4;
+      data[idx] = 236;
+      data[idx + 1] = 246;
+      data[idx + 2] = 255;
+      data[idx + 3] = (cloudAlpha * 255 + 0.5) | 0;
+    }
+  }
+  ctx.putImageData(cloudImage, 0, 0);
+
+  const clouds = new THREE.CanvasTexture(canvas);
+  clouds.colorSpace = THREE.SRGBColorSpace;
+  clouds.wrapS = THREE.RepeatWrapping;
+  clouds.wrapT = THREE.ClampToEdgeWrapping;
+  return registerSpaceTexture(worldGroup, clouds) as THREE.CanvasTexture;
 }
 
 function createAccretionTexture(profile: SpaceWorldProfile, mapIndex: number, worldGroup: THREE.Group): THREE.CanvasTexture {
@@ -730,6 +837,412 @@ const PLANET_LIMB_FRAGMENT = /* glsl */ `
   }
 `;
 
+const EARTH_DAYNIGHT_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vWorldNormal;
+  varying vec3 vViewDir;
+  void main() {
+    vUv = uv;
+    vec4 worldPos = modelMatrix * vec4(position, 1.0);
+    vWorldNormal = normalize(mat3(modelMatrix) * normal);
+    vViewDir = normalize(cameraPosition - worldPos.xyz);
+    gl_Position = projectionMatrix * viewMatrix * worldPos;
+  }
+`;
+
+const EARTH_DAYNIGHT_FRAGMENT = /* glsl */ `
+  uniform sampler2D uDayTex;
+  uniform vec3 uSunDir;
+  uniform vec3 uAtmoColor;
+  varying vec2 vUv;
+  varying vec3 vWorldNormal;
+  varying vec3 vViewDir;
+
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
+  float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
+  void main() {
+    vec3 N = normalize(vWorldNormal);
+    vec3 V = normalize(vViewDir);
+    vec3 L = normalize(uSunDir);
+
+    vec3 texDay = texture2D(uDayTex, vUv).rgb;
+    float ndl = dot(N, L);
+    float dayMask = smoothstep(-0.10, 0.22, ndl);
+    float twilight = exp(-pow((ndl + 0.01) / 0.085, 2.0));
+
+    // Ocean vs land detection from albedo so glowing city lights appear strictly over continents
+    float isOcean = smoothstep(0.025, 0.14, texDay.b - max(texDay.r * 0.90, texDay.g * 0.84));
+    float landMask = 1.0 - isOcean;
+
+    // Day side lighting with realistic subtle ocean specular glint
+    vec3 dayCol = texDay * (0.12 + 1.08 * max(ndl, 0.0));
+    vec3 H = normalize(L + V);
+    float spec = pow(max(dot(N, H), 0.0), 42.0) * isOcean * max(ndl, 0.0);
+    dayCol += vec3(0.55, 0.74, 0.96) * spec * 0.42;
+
+    // Crisp subtle warm atmospheric sunset line right along the day/night terminator
+    vec3 sunsetTint = vec3(0.95, 0.48, 0.22) * twilight * 0.14;
+
+    // Fine pinpoint amber-gold metropolitan city lights across dark continental regions (zero blobby patches!)
+    float region = smoothstep(0.48, 0.78, vnoise(vUv * vec2(38.0, 19.0)));
+    float hubs = smoothstep(0.58, 0.90, vnoise(vUv * vec2(120.0, 60.0)));
+    float pinpoint = smoothstep(0.76, 0.96, vnoise(vUv * vec2(340.0, 170.0)));
+    float micro = smoothstep(0.72, 0.95, hash21(floor(vUv * vec2(420.0, 210.0))));
+    float cityDensity = region * (hubs * 0.35 + pinpoint * 0.75 + micro * 0.45);
+    float nightLatMask = smoothstep(0.08, 0.24, vUv.y) * smoothstep(0.92, 0.76, vUv.y);
+    float nightMask = 1.0 - dayMask;
+    vec3 cityCol = vec3(1.0, 0.76, 0.38) * cityDensity * landMask * nightLatMask * nightMask * 1.65;
+
+    // Subtle deep-indigo starlight bounce on dark night side so silhouette stays readable
+    vec3 nightBase = texDay * 0.055 + vec3(0.012, 0.026, 0.068) * nightMask;
+
+    // Atmospheric Fresnel Rayleigh limb scattering (strongest on sunlit limb, whisper-soft on night)
+    float fresnel = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.6);
+    vec3 atmoRim = uAtmoColor * fresnel * (0.22 + 0.78 * dayMask) * 0.72;
+
+    vec3 finalCol = mix(nightBase, dayCol, dayMask) + sunsetTint + cityCol + atmoRim;
+    gl_FragColor = vec4(finalCol, 1.0);
+  }
+`;
+
+// Cinema-grade ALWAYS-DAYTIME photorealistic Earth shaders (inspired by precomputed Rayleigh scattering + orbital cloud shadows)
+const EARTH_SHARED_CLOUDS_GLSL = /* glsl */ `
+  float eHash(vec2 p) {
+    p = fract(p * vec2(127.1, 311.7));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+  }
+
+  float eNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = eHash(i);
+    float b = eHash(i + vec2(1.0, 0.0));
+    float c = eHash(i + vec2(0.0, 1.0));
+    float d = eHash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
+  float eFbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+    for (int i = 0; i < 6; i++) {
+      v += a * eNoise(p);
+      p = rot * p * 2.07 + vec2(1.7, 9.2);
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  float sampleEarthClouds(vec2 uv, float timeSec) {
+    // Equirectangular seamless-friendly spherical coordinates wrapped along longitude
+    float lon = uv.x * 6.2831853 + timeSec * 0.011;
+    float lat = (uv.y - 0.5) * 3.1415926;
+    // Slight trade-wind shear (faster near equator, sweeping Coriolis bands in mid-latitudes)
+    float coriolis = sin(lat * 2.0) * 0.45 + sin(lat * 4.0) * 0.16;
+    vec2 base = vec2(cos(lon) * 2.25 + sin(lon) * 0.85, lat * 2.85) + vec2(coriolis * 1.4, 0.0);
+    vec2 q = vec2(
+      eFbm(base + vec2(0.0, timeSec * 0.004)),
+      eFbm(base + vec2(5.2, 1.3 - timeSec * 0.003))
+    );
+    vec2 r = vec2(
+      eFbm(base + 2.4 * q + vec2(1.7, 9.2)),
+      eFbm(base + 2.4 * q + vec2(8.3, 2.8))
+    );
+    float raw = eFbm(base * 1.45 + 1.8 * r);
+    // Subtle tropical ITCZ & mid-latitude storm belt density modulation
+    float band = 0.78 + 0.22 * cos(lat * 3.2 - 0.25);
+    // High-res fine wispy cloud breakup
+    float detail = eFbm(base * 6.5 + r * 2.2);
+    float cov = raw * band + (detail - 0.5) * 0.16;
+    return smoothstep(0.47, 0.80, cov);
+  }
+`;
+
+const EARTH_DAY_PHOTO_FRAGMENT = /* glsl */ `
+  uniform sampler2D uDayTex;
+  uniform vec3 uSunDir;
+  uniform float uTime;
+  varying vec2 vUv;
+  varying vec3 vWorldNormal;
+  varying vec3 vViewDir;
+
+  ${EARTH_SHARED_CLOUDS_GLSL}
+
+  void main() {
+    vec3 N = normalize(vWorldNormal);
+    vec3 V = normalize(vViewDir);
+    vec3 L = normalize(uSunDir);
+
+    vec3 albedo = texture2D(uDayTex, vUv).rgb;
+    float lum = dot(albedo, vec3(0.299, 0.587, 0.114));
+
+    // Estimate topographic relief bump from equirectangular neighbors so mountain chains catch sunlight
+    vec2 eps = vec2(1.0 / 2048.0, 1.0 / 1024.0);
+    float lx = dot(texture2D(uDayTex, vUv + vec2(eps.x, 0.0)).rgb, vec3(0.299, 0.587, 0.114));
+    float ly = dot(texture2D(uDayTex, vUv + vec2(0.0, eps.y)).rgb, vec3(0.299, 0.587, 0.114));
+    vec3 bumpGrad = vec3((lum - lx) * 18.0, (lum - ly) * 18.0, 0.0);
+    vec3 upRef = abs(N.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 tangentX = normalize(cross(upRef, N));
+    vec3 tangentY = normalize(cross(N, tangentX));
+
+    // Detect ocean vs land accurately from Blue Marble albedo
+    float blueExcess = albedo.b - max(albedo.r * 0.94, albedo.g * 0.86);
+    float isOcean = smoothstep(0.015, 0.11, blueExcess) * smoothstep(0.58, 0.25, lum);
+    float isLand = 1.0 - isOcean;
+    float isIce = smoothstep(0.68, 0.88, lum) * smoothstep(0.08, 0.01, blueExcess);
+
+    // Subtle crisp relief shading strictly on land mountains (keeps oceans glassy smooth)
+    vec3 Nsurf = normalize(N + (tangentX * bumpGrad.x + tangentY * bumpGrad.y) * isLand * (1.0 - isIce) * 0.28);
+
+    // Always-daytime orbital spherical illumination — naturally balanced & slightly darker (~18% deeper exposure)
+    float ndl = dot(Nsurf, L);
+    float ndv = clamp(dot(N, V), 0.0, 1.0);
+    float sunWrap = smoothstep(-0.62, 0.88, ndl);
+    float diffuse = mix(0.38, 0.96, sunWrap);
+
+    // Restrained NASA Blue Marble color grading (deep cobalt-navy oceans, grounded earthy continents)
+    vec3 oceanCol = mix(vec3(0.011, 0.052, 0.158), albedo * vec3(0.68, 0.85, 1.0), clamp(lum * 1.9, 0.0, 1.0));
+    vec3 landCol = albedo * vec3(0.92, 0.89, 0.82);
+    vec3 surfaceBase = mix(landCol, oceanCol, isOcean);
+
+    // Real parallax cloud shadows cast softly onto continents and oceans beneath the cloud shell
+    vec2 shadowOffset = vec2(0.0045, -0.0032);
+    float cloudShadowRaw = sampleEarthClouds(vUv + shadowOffset, uTime);
+    float cloudShadow = 1.0 - cloudShadowRaw * 0.30 * (0.45 + 0.55 * sunWrap);
+
+    vec3 col = surfaceBase * diffuse * cloudShadow;
+
+    // Dual-lobe physically inspired ocean specular sun glint (sharp sun glitter + broad sky sheen)
+    vec3 H = normalize(L + V);
+    float ndh = max(dot(N, H), 0.0);
+    float specSharp = pow(ndh, 88.0) * 0.52;
+    float specBroad = pow(ndh, 16.0) * 0.16;
+    float fresnelOcean = pow(1.0 - ndv, 3.6);
+    col += vec3(0.76, 0.85, 0.94) * (specSharp + specBroad) * isOcean * (0.42 + 0.58 * sunWrap);
+    // Subtle grazing sky reflection over oceans (never neon cyan)
+    col = mix(col, vec3(0.16, 0.38, 0.68), fresnelOcean * isOcean * 0.30);
+
+    // Restrained Rayleigh aerial perspective haze near the horizon limb
+    float horizonHaze = pow(1.0 - ndv, 2.55);
+    float outerRim = pow(1.0 - ndv, 4.9);
+    vec3 hazeCol = mix(vec3(0.16, 0.40, 0.72), vec3(0.42, 0.65, 0.86), outerRim);
+    col = mix(col, hazeCol, clamp(horizonHaze * 0.42 + outerRim * 0.36, 0.0, 0.78));
+
+    // Natural deep-space filmic contrast (~15-18% darker overall, rich shadows without crushing detail)
+    col = col / (col + vec3(1.05));
+    col = pow(max(col, vec3(0.0)), vec3(0.98)) * 0.96;
+
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+const EARTH_CLOUDS_FRAGMENT = /* glsl */ `
+  uniform vec3 uSunDir;
+  uniform float uTime;
+  varying vec2 vUv;
+  varying vec3 vWorldNormal;
+  varying vec3 vViewDir;
+
+  ${EARTH_SHARED_CLOUDS_GLSL}
+
+  void main() {
+    vec3 N = normalize(vWorldNormal);
+    vec3 V = normalize(vViewDir);
+    vec3 L = normalize(uSunDir);
+
+    float c = sampleEarthClouds(vUv, uTime);
+    if (c < 0.02) discard;
+
+    // Sample slightly sunward to approximate volumetric sunlit cloud tops vs cool blue-grey cloud bases
+    float cSun = sampleEarthClouds(vUv + vec2(0.0028, 0.0022), uTime);
+    float selfShade = clamp(0.74 + (c - cSun) * 0.55, 0.58, 1.04);
+    float sunWrap = smoothstep(-0.55, 0.78, dot(N, L));
+    float ndv = clamp(dot(N, V), 0.0, 1.0);
+
+    vec3 shadowCol = vec3(0.38, 0.49, 0.64);
+    vec3 litCol = vec3(0.84, 0.87, 0.91);
+    vec3 cloudCol = mix(shadowCol, litCol, clamp(sunWrap * 0.68 + selfShade * 0.42, 0.0, 1.0));
+
+    // Slight cool atmospheric tint and optical thickening right at the orbital horizon
+    float rim = pow(1.0 - ndv, 2.9);
+    cloudCol = mix(cloudCol, vec3(0.50, 0.66, 0.84), rim * 0.34);
+    float alpha = clamp(c * (0.76 + rim * 0.20), 0.0, 0.90);
+
+    gl_FragColor = vec4(cloudCol, alpha);
+  }
+`;
+
+const EARTH_ATMO_OUTER_FRAGMENT = /* glsl */ `
+  uniform vec3 uSunDir;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  varying vec3 vWorldNormal;
+
+  void main() {
+    // BackSide halo sphere (radius 1.16x):
+    // At outer edge facing deep space, ndv == 0.0 -> strictly 0.0 (zero glass-bubble seam!).
+    float ndv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
+    float falloff = pow(clamp(ndv * 1.98, 0.0, 1.0), 5.6);
+    float edgeTaper = smoothstep(0.0, 0.16, ndv);
+    float sunSoft = 0.76 + 0.24 * smoothstep(-0.65, 0.65, dot(normalize(vWorldNormal), normalize(uSunDir)));
+
+    vec3 deepCobalt = vec3(0.05, 0.20, 0.60);
+    vec3 brightSky = vec3(0.30, 0.56, 0.84);
+    vec3 col = mix(deepCobalt, brightSky, smoothstep(0.20, 0.56, ndv)) * falloff * edgeTaper * sunSoft * 1.02;
+    float alpha = clamp(falloff * edgeTaper * sunSoft * 0.72, 0.0, 0.72);
+    if (alpha < 0.004) discard;
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+// Cinema-grade photorealistic Mars orbital shaders strictly for Map 2 (matching Map 1 Earth visual fidelity)
+const MARS_PHOTO_FRAGMENT = /* glsl */ `
+  uniform sampler2D uDayTex;
+  uniform vec3 uSunDir;
+  uniform float uTime;
+  varying vec2 vUv;
+  varying vec3 vWorldNormal;
+  varying vec3 vViewDir;
+
+  ${EARTH_SHARED_CLOUDS_GLSL}
+
+  void main() {
+    vec3 N = normalize(vWorldNormal);
+    vec3 V = normalize(vViewDir);
+    vec3 L = normalize(uSunDir);
+
+    vec3 albedo = texture2D(uDayTex, vUv).rgb;
+    float lum = dot(albedo, vec3(0.299, 0.587, 0.114));
+
+    // Topographic canyon & crater relief bump from equirectangular photo neighbors + subtle micro-crater grit
+    vec2 eps = vec2(1.0 / 2048.0, 1.0 / 1024.0);
+    float lx = dot(texture2D(uDayTex, vUv + vec2(eps.x, 0.0)).rgb, vec3(0.299, 0.587, 0.114));
+    float ly = dot(texture2D(uDayTex, vUv + vec2(0.0, eps.y)).rgb, vec3(0.299, 0.587, 0.114));
+    float microA = eNoise(vUv * vec2(260.0, 130.0));
+    float microB = eNoise(vUv * vec2(520.0, 260.0) + vec2(3.7, 8.1));
+    float microDelta = (microA - microB) * 0.16;
+
+    vec3 bumpGrad = vec3((lum - lx) * 24.0 + microDelta, (lum - ly) * 24.0 - microDelta, 0.0);
+    vec3 upRef = abs(N.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 tangentX = normalize(cross(upRef, N));
+    vec3 tangentY = normalize(cross(N, tangentX));
+    vec3 Nsurf = normalize(N + (tangentX * bumpGrad.x + tangentY * bumpGrad.y) * 0.42);
+
+    // Rich sunlit orbital lighting with warm rusty Martian terminator (no harsh black cutoff)
+    float ndl = dot(Nsurf, L);
+    float ndlSmooth = dot(N, L);
+    float ndv = clamp(dot(N, V), 0.0, 1.0);
+    float sunWrap = smoothstep(-0.34, 0.85, ndl);
+    float diffuse = mix(0.14, 1.08, sunWrap);
+    float twilight = exp(-pow((ndlSmooth + 0.04) / 0.16, 2.0));
+
+    // Authentic NASA orbital Mars color grading: deep iron-oxide rust, dusty ochre plains, dark basaltic Syrtis/Valles basins
+    float basaltMask = smoothstep(0.46, 0.22, lum);
+    vec3 rustAlbedo = albedo * vec3(1.08, 0.84, 0.68);
+    vec3 basaltTint = albedo * vec3(0.66, 0.54, 0.48);
+    vec3 surfaceBase = mix(rustAlbedo, basaltTint, basaltMask * 0.52);
+
+    // Subtle crisp polar CO2 / water-ice caps at north and south poles
+    float latAbs = abs(vUv.y - 0.5) * 2.0;
+    float polarNoise = eNoise(vec2(vUv.x * 28.0, vUv.y * 14.0)) * 0.06;
+    float polarCap = smoothstep(0.865, 0.955, latAbs + polarNoise);
+    surfaceBase = mix(surfaceBase, vec3(0.88, 0.84, 0.80), polarCap * 0.78);
+
+    // Subtle high-altitude dust veil softening dark basins slightly
+    float dustSwirl = eFbm(vec2(vUv.x * 9.0 + uTime * 0.004, vUv.y * 5.0));
+    float dustMask = smoothstep(0.56, 0.86, dustSwirl) * (1.0 - polarCap);
+    surfaceBase = mix(surfaceBase, vec3(0.76, 0.45, 0.28), dustMask * 0.14);
+
+    vec3 col = surfaceBase * diffuse;
+
+    // Warm sunlit terracotta-apricot glow along the Martian terminator
+    col += vec3(0.82, 0.34, 0.14) * twilight * 0.12;
+
+    // Thin dusty butterscotch/salmon-amber Martian atmospheric limb scattering (zero blue Earth tint!)
+    float horizonHaze = pow(1.0 - ndv, 3.1);
+    float outerRim = pow(1.0 - ndv, 5.4);
+    float sunRimWeight = 0.26 + 0.74 * smoothstep(-0.30, 0.55, ndlSmooth);
+    vec3 marsHazeCol = mix(vec3(0.68, 0.33, 0.18), vec3(0.92, 0.58, 0.36), outerRim);
+    col = mix(col, marsHazeCol, clamp((horizonHaze * 0.32 + outerRim * 0.42) * sunRimWeight, 0.0, 0.68));
+
+    // Filmic orbital contrast matching Map 1 Earth
+    col = col / (col + vec3(1.02));
+    col = pow(max(col, vec3(0.0)), vec3(0.96)) * 1.02;
+
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+const MARS_DUST_HAZE_FRAGMENT = /* glsl */ `
+  uniform vec3 uSunDir;
+  uniform float uTime;
+  varying vec2 vUv;
+  varying vec3 vWorldNormal;
+  varying vec3 vViewDir;
+
+  ${EARTH_SHARED_CLOUDS_GLSL}
+
+  void main() {
+    vec3 N = normalize(vWorldNormal);
+    vec3 V = normalize(vViewDir);
+    vec3 L = normalize(uSunDir);
+
+    // Very sparse, wispy Martian high-altitude dust & thin cirrus streaks (never thick blue clouds)
+    float lon = vUv.x * 6.2831853 + uTime * 0.007;
+    float lat = (vUv.y - 0.5) * 3.1415926;
+    vec2 p = vec2(cos(lon) * 2.4 + sin(lon) * 0.7, lat * 3.1);
+    float wisp = eFbm(p * 1.8 + vec2(eFbm(p * 2.2), 1.4));
+    float density = smoothstep(0.62, 0.88, wisp);
+    if (density < 0.015) discard;
+
+    float sunWrap = smoothstep(-0.28, 0.72, dot(N, L));
+    float ndv = clamp(dot(N, V), 0.0, 1.0);
+    float rim = pow(1.0 - ndv, 2.4);
+
+    vec3 dustCol = mix(vec3(0.45, 0.24, 0.14), vec3(0.90, 0.62, 0.44), sunWrap);
+    float alpha = clamp(density * (0.14 + rim * 0.22) * (0.25 + 0.75 * sunWrap), 0.0, 0.34);
+    gl_FragColor = vec4(dustCol, alpha);
+  }
+`;
+
+const MARS_ATMO_OUTER_FRAGMENT = /* glsl */ `
+  uniform vec3 uSunDir;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  varying vec3 vWorldNormal;
+
+  void main() {
+    // Thin dusty apricot-amber outer Martian limb halo fading strictly to 0.0 at outer edge
+    float ndv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
+    float falloff = pow(clamp(ndv * 2.04, 0.0, 1.0), 6.2);
+    float edgeTaper = smoothstep(0.0, 0.16, ndv);
+    float sunSoft = 0.28 + 0.72 * smoothstep(-0.35, 0.65, dot(normalize(vWorldNormal), normalize(uSunDir)));
+
+    vec3 col = mix(vec3(0.68, 0.28, 0.14), vec3(0.95, 0.58, 0.34), clamp(falloff * 1.45, 0.0, 1.0));
+    float alpha = clamp(falloff * edgeTaper * sunSoft * 0.36, 0.0, 0.38);
+    if (alpha < 0.003) discard;
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
 export function getPlanetTextureUFromNormal(x: number, z: number): number {
   // Three.js SphereGeometry starts its longitude seam on the negative X axis.
   return (Math.atan2(z, -x) / (Math.PI * 2) + 1) % 1;
@@ -775,11 +1288,17 @@ const planetTextureLoader = new THREE.TextureLoader();
 const cachedPlanetPhotoMaps = new Map<string, THREE.Texture>();
 
 function getPlanetPhotoWrapUrl(profile: SpaceWorldProfile, mapIndex: number): string {
+  if (mapIndex === 5) return '/assets/images/map5_ocean_planet_hd_1798507401221.jpg';
+  if (mapIndex === 6) return '/assets/images/map6_war_planet.jpg';
+  if (mapIndex === 7) return '/assets/images/map7_plasma_globe_hd_1798507403180.jpg';
+  if (mapIndex === 8) return '/assets/images/map8_trash_planet_hd_1798508266040.jpg';
+  if (mapIndex === 9) return '/assets/images/map9_snow_planet_hd_1798509763907.jpg';
   if (profile.body === 'star') return '/assets/planets/planet_sun.jpg';
   if (profile.body === 'gas') {
     return mapIndex % 2 === 0 ? '/assets/planets/planet_saturn.jpg' : '/assets/planets/planet_jupiter.jpg';
   }
   if (profile.body === 'ice') {
+    if (mapIndex === 4) return '/assets/planets/planet_moon.jpg';
     return mapIndex % 2 === 0 ? '/assets/planets/planet_uranus.jpg' : '/assets/planets/planet_neptune.jpg';
   }
   if (profile.body === 'crystal') {
@@ -875,87 +1394,495 @@ function addCelestialBody(
     outerHalo.rotation.x = Math.PI * 0.445;
     group.add(outerHalo);
   } else {
-    const surfaces = createPlanetSurfaceTextures(profile, map.index, worldGroup);
-    const photoMap = loadCachedPlanetPhoto(getPlanetPhotoWrapUrl(profile, map.index));
-    const material = new THREE.MeshStandardMaterial({
-      map: photoMap ?? surfaces.surface,
-      bumpMap: photoMap ?? surfaces.bump,
-      normalMap: photoMap ? null : surfaces.normal,
-      normalScale: new THREE.Vector2(1.15, 1.15),
-      roughnessMap: photoMap ? null : surfaces.roughness,
-      bumpScale: profile.body === 'ice' ? 2.4 : profile.body === 'crystal' ? 2.0 : 1.6,
-      color: 0xffffff,
-      emissive: profile.body === 'star' ? 0xffb347 : profile.atmosphere,
-      emissiveMap: profile.body === 'star' ? (photoMap ?? surfaces.surface) : null,
-      emissiveIntensity: profile.body === 'star' ? 1.85 : 0.14,
-      roughness: profile.body === 'gas' ? 0.56 : profile.body === 'crystal' ? 0.28 : 0.72,
-      metalness: profile.body === 'crystal' ? 0.18 : 0.04,
-    });
+    const photoUrl = getPlanetPhotoWrapUrl(profile, map.index);
+    const isEarth = photoUrl.includes('planet_earth.jpg');
+    const photoMap = loadCachedPlanetPhoto(photoUrl);
+    // Only synthesize heavy 1536x768 procedural planet surface maps when no photographic map is available.
+    const surfaces = photoMap ? null : createPlanetSurfaceTextures(profile, map.index, worldGroup);
+
+    const sunDirScratch = { x: 0.55, y: 0.42, z: 0.72 };
+    computePlanetDayNightSunDir(map.index, Date.now(), 0, sunDirScratch);
+    const isMap1AlwaysDay = isEarth && map.index === 1;
+    // Restore Map 2 original photorealistic shader Mars (dust wisps + amber limb!)
+    const isMap2Mars = map.index === 2 && Boolean(photoMap);
+    const isMap3Jupiter = map.index === 3 && Boolean(photoMap);
+    const isMap4Moon = map.index === 4 && Boolean(photoMap);
+    const isMap5Ocean = map.index === 5 && Boolean(photoMap);
+    const isMap6WarCracked = map.index === 6 && Boolean(photoMap);
+    const isMap7PlasmaGlobe = map.index === 7 && Boolean(photoMap);
+    const isMap8TrashWorld = map.index === 8 && Boolean(photoMap);
+    const isMap9SnowPlanet = map.index === 9 && Boolean(photoMap);
+    const isHeroPhotoPlanet =
+      isMap1AlwaysDay ||
+      isMap2Mars ||
+      isMap3Jupiter ||
+      isMap4Moon ||
+      isMap5Ocean ||
+      isMap6WarCracked ||
+      isMap7PlasmaGlobe ||
+      isMap8TrashWorld ||
+      isMap9SnowPlanet;
+    if (isHeroPhotoPlanet && photoMap) {
+      photoMap.anisotropy = 16;
+      if (isMap6WarCracked || isMap8TrashWorld || isMap9SnowPlanet) {
+        photoMap.wrapS = THREE.RepeatWrapping;
+        photoMap.wrapT = THREE.RepeatWrapping;
+      }
+    }
+    const earthTimeUniform = { value: 0 };
+    const sunDirWorld = isMap1AlwaysDay
+      ? anchor.clone().sub(center).add(new THREE.Vector3(620, 460, 280)).normalize()
+      : isMap2Mars
+      ? anchor.clone().sub(center).add(new THREE.Vector3(-480, 520, 440)).normalize()
+      : isMap3Jupiter
+      ? anchor.clone().sub(center).add(new THREE.Vector3(540, 420, 360)).normalize()
+      : isMap4Moon
+      ? anchor.clone().sub(center).add(new THREE.Vector3(-420, 380, 420)).normalize()
+      : isMap5Ocean
+      ? anchor.clone().sub(center).add(new THREE.Vector3(580, 520, 320)).normalize()
+      : isMap6WarCracked
+      ? anchor.clone().sub(center).add(new THREE.Vector3(-520, 420, 460)).normalize()
+      : isMap7PlasmaGlobe
+      ? anchor.clone().sub(center).add(new THREE.Vector3(480, 580, 340)).normalize()
+      : isMap8TrashWorld
+      ? anchor.clone().sub(center).add(new THREE.Vector3(540, 440, 380)).normalize()
+      : isMap9SnowPlanet
+      ? anchor.clone().sub(center).add(new THREE.Vector3(520, 490, 420)).normalize()
+      : new THREE.Vector3(sunDirScratch.x, sunDirScratch.y, sunDirScratch.z).normalize();
+
+    const material = isMap1AlwaysDay && photoMap
+      ? new THREE.ShaderMaterial({
+          vertexShader: EARTH_DAYNIGHT_VERTEX,
+          fragmentShader: EARTH_DAY_PHOTO_FRAGMENT,
+          uniforms: {
+            uDayTex: { value: photoMap },
+            uSunDir: { value: sunDirWorld },
+            uTime: earthTimeUniform,
+          },
+        })
+      : isMap2Mars && photoMap
+      ? new THREE.ShaderMaterial({
+          vertexShader: EARTH_DAYNIGHT_VERTEX,
+          fragmentShader: MARS_PHOTO_FRAGMENT,
+          uniforms: {
+            uDayTex: { value: photoMap },
+            uSunDir: { value: sunDirWorld },
+            uTime: earthTimeUniform,
+          },
+        })
+      : isMap3Jupiter && photoMap
+      ? new THREE.ShaderMaterial({
+          vertexShader: EARTH_DAYNIGHT_VERTEX,
+          fragmentShader: JUPITER_PHOTO_FRAGMENT,
+          uniforms: {
+            uDayTex: { value: photoMap },
+            uSunDir: { value: sunDirWorld },
+            uTime: earthTimeUniform,
+          },
+        })
+      : isMap4Moon && photoMap
+      ? new THREE.ShaderMaterial({
+          vertexShader: EARTH_DAYNIGHT_VERTEX,
+          fragmentShader: MOON_REALISTIC_PHOTO_FRAGMENT,
+          uniforms: {
+            uDayTex: { value: photoMap },
+            uSunDir: { value: sunDirWorld },
+            uTime: earthTimeUniform,
+          },
+        })
+      : isMap5Ocean && photoMap
+      ? new THREE.ShaderMaterial({
+          vertexShader: EARTH_DAYNIGHT_VERTEX,
+          fragmentShader: OCEAN_WATER_PLANET_FRAGMENT,
+          uniforms: {
+            uDayTex: { value: photoMap },
+            uSunDir: { value: sunDirWorld },
+            uTime: earthTimeUniform,
+          },
+        })
+      : isMap6WarCracked && photoMap
+      ? new THREE.ShaderMaterial({
+          vertexShader: EARTH_DAYNIGHT_VERTEX,
+          fragmentShader: WAR_SHATTERED_PLANET_FRAGMENT,
+          uniforms: {
+            uDayTex: { value: photoMap },
+            uSunDir: { value: sunDirWorld },
+            uTime: earthTimeUniform,
+          },
+        })
+      : isMap7PlasmaGlobe && photoMap
+      ? new THREE.ShaderMaterial({
+          vertexShader: EARTH_DAYNIGHT_VERTEX,
+          fragmentShader: PLASMA_GLOBE_PLANET_FRAGMENT,
+          uniforms: {
+            uDayTex: { value: photoMap },
+            uSunDir: { value: sunDirWorld },
+            uTime: earthTimeUniform,
+          },
+        })
+      : isMap8TrashWorld && photoMap
+      ? new THREE.ShaderMaterial({
+          vertexShader: EARTH_DAYNIGHT_VERTEX,
+          fragmentShader: TRASH_PLANET_FRAGMENT,
+          uniforms: {
+            uDayTex: { value: photoMap },
+            uSunDir: { value: sunDirWorld },
+            uTime: earthTimeUniform,
+          },
+        })
+      : isMap9SnowPlanet && photoMap
+      ? new THREE.ShaderMaterial({
+          vertexShader: EARTH_DAYNIGHT_VERTEX,
+          fragmentShader: SNOW_PLANET_FRAGMENT,
+          uniforms: {
+            uDayTex: { value: photoMap },
+            uSunDir: { value: sunDirWorld },
+            uTime: earthTimeUniform,
+          },
+          fog: false,
+        })
+      : isEarth && photoMap
+      ? new THREE.ShaderMaterial({
+          vertexShader: EARTH_DAYNIGHT_VERTEX,
+          fragmentShader: EARTH_DAYNIGHT_FRAGMENT,
+          uniforms: {
+            uDayTex: { value: photoMap },
+            uSunDir: { value: sunDirWorld },
+            uAtmoColor: { value: new THREE.Color(profile.atmosphere) },
+          },
+        })
+      : new THREE.MeshStandardMaterial({
+          map: photoMap ?? surfaces!.surface,
+          bumpMap: photoMap ?? surfaces!.bump,
+          normalMap: photoMap ? null : surfaces!.normal,
+          normalScale: new THREE.Vector2(1.15, 1.15),
+          roughnessMap: photoMap ? null : surfaces!.roughness,
+          bumpScale: profile.body === 'ice' ? 2.4 : profile.body === 'crystal' ? 2.0 : 1.6,
+          color: 0xffffff,
+          emissive: profile.body === 'star' ? 0xffaa38 : profile.atmosphere,
+          emissiveMap: profile.body === 'star' ? (photoMap ?? surfaces!.surface) : null,
+          emissiveIntensity: profile.body === 'star' ? 2.08 : 0.14,
+          roughness: profile.body === 'gas' ? 0.56 : profile.body === 'crystal' ? 0.28 : 0.72,
+          metalness: profile.body === 'crystal' ? 0.18 : 0.04,
+        });
     const body = new THREE.Mesh(
-      photoMap
-        ? new THREE.SphereGeometry(radius, 96, 64)
+      photoMap || isMap5Ocean || isMap7PlasmaGlobe || isMap9SnowPlanet
+        ? new THREE.SphereGeometry(
+            radius,
+            isHeroPhotoPlanet ? 128 : 96,
+            isHeroPhotoPlanet ? 96 : 64
+          )
         : createPlanetGeometry(radius, profile.body, map.index),
       material
     );
     body.name = `planet-surface-${map.index}`;
-    body.userData.spinRate = 0.0028;
+    body.userData.spinRate = isMap4Moon
+      ? 0.0022
+      : isMap5Ocean
+      ? 0.0038
+      : isMap6WarCracked
+      ? 0.0028
+      : isMap7PlasmaGlobe
+      ? 0.0024
+      : isMap8TrashWorld
+      ? 0.0026
+      : isMap9SnowPlanet
+      ? 0.0024
+      : isEarth
+      ? 0.0062
+      : isMap3Jupiter
+      ? 0.0065
+      : isMap2Mars
+      ? 0.0046
+      : 0.0028;
+    if (isHeroPhotoPlanet) {
+      body.userData.earthTimeUniform = earthTimeUniform;
+    } else if (isEarth) {
+      body.userData.dayNightSunUniform = sunDirWorld;
+      body.userData.dayNightMapIndex = map.index;
+      body.userData.dayNightSeedMs = Date.now();
+    }
     group.add(body);
 
-    if (profile.body !== 'star') {
+    if (isMap1AlwaysDay) {
+      // Swirling multi-octave meteorological cloud layer floating visibly above Earth's surface
+      const cloudShell = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.012, 128, 96),
+        new THREE.ShaderMaterial({
+          vertexShader: EARTH_DAYNIGHT_VERTEX,
+          fragmentShader: EARTH_CLOUDS_FRAGMENT,
+          uniforms: {
+            uSunDir: { value: sunDirWorld },
+            uTime: earthTimeUniform,
+          },
+          transparent: true,
+          depthWrite: false,
+        })
+      );
+      cloudShell.name = `planet-clouds-${map.index}`;
+      cloudShell.userData.spinRate = 0.0085;
+      group.add(cloudShell);
+
+      // Iconic NASA/ISS BackSide Rayleigh scattering outer atmospheric blue halo fading softly into space
+      const atmoOuterHalo = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.16, 96, 64),
+        new THREE.ShaderMaterial({
+          vertexShader: PLANET_LIMB_VERTEX,
+          fragmentShader: EARTH_ATMO_OUTER_FRAGMENT,
+          uniforms: {
+            uSunDir: { value: sunDirWorld },
+          },
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.BackSide,
+        })
+      );
+      atmoOuterHalo.name = `planet-atmo-halo-${map.index}`;
+      group.add(atmoOuterHalo);
+    } else if (isMap2Mars) {
+      // Subtle translucent high-altitude Martian dust wisps (zero blue clouds!)
+      const marsDustShell = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.01, 96, 64),
+        new THREE.ShaderMaterial({
+          vertexShader: EARTH_DAYNIGHT_VERTEX,
+          fragmentShader: MARS_DUST_HAZE_FRAGMENT,
+          uniforms: {
+            uSunDir: { value: sunDirWorld },
+            uTime: earthTimeUniform,
+          },
+          transparent: true,
+          depthWrite: false,
+        })
+      );
+      marsDustShell.name = `planet-mars-dust-${map.index}`;
+      marsDustShell.userData.spinRate = 0.0068;
+      group.add(marsDustShell);
+
+      // Thin dusty apricot-amber Martian BackSide atmospheric limb halo fading cleanly into deep space
+      const marsAtmoHalo = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.135, 96, 64),
+        new THREE.ShaderMaterial({
+          vertexShader: PLANET_LIMB_VERTEX,
+          fragmentShader: MARS_ATMO_OUTER_FRAGMENT,
+          uniforms: {
+            uSunDir: { value: sunDirWorld },
+          },
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.BackSide,
+        })
+      );
+      marsAtmoHalo.name = `planet-atmo-halo-${map.index}`;
+      group.add(marsAtmoHalo);
+    } else if (isMap3Jupiter) {
+      // Subtle warm golden-ochre Jovian upper-atmosphere halo (zero blue cloud wash!)
+      const jupiterAtmoHalo = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.125, 96, 64),
+        new THREE.ShaderMaterial({
+          vertexShader: PLANET_LIMB_VERTEX,
+          fragmentShader: JUPITER_ATMO_OUTER_FRAGMENT,
+          uniforms: {
+            uSunDir: { value: sunDirWorld },
+          },
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.BackSide,
+        })
+      );
+      jupiterAtmoHalo.name = `planet-atmo-halo-${map.index}`;
+      group.add(jupiterAtmoHalo);
+    } else if (isMap4Moon) {
+      // Real airless Moon: ZERO clouds, ZERO blue atmosphere halo!
+    } else if (isMap5Ocean) {
+      // Pure Liquid Ocean Planet: crisp sunlit cerulean-aqua atmospheric limb glow (zero land, zero opaque cloud cover!)
+      const oceanAtmoHalo = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.135, 96, 64),
+        new THREE.ShaderMaterial({
+          vertexShader: PLANET_LIMB_VERTEX,
+          fragmentShader: OCEAN_ATMO_OUTER_FRAGMENT,
+          uniforms: {
+            uSunDir: { value: sunDirWorld },
+          },
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.BackSide,
+        })
+      );
+      oceanAtmoHalo.name = `planet-atmo-halo-${map.index}`;
+      group.add(oceanAtmoHalo);
+    } else if (isMap6WarCracked) {
+      // War-Shattered Planet: NO outer halo/contour ring!
+    } else if (isMap7PlasmaGlobe) {
+      // Giant Glass Plasma Lamp Globe: electric violet-cyan outer plasma aura (ZERO clouds, ZERO Saturn rings!)
+      const plasmaHalo = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.14, 96, 64),
+        new THREE.ShaderMaterial({
+          vertexShader: PLANET_LIMB_VERTEX,
+          fragmentShader: PLASMA_GLOBE_OUTER_FRAGMENT,
+          uniforms: {
+            uTime: earthTimeUniform,
+          },
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.BackSide,
+        })
+      );
+      plasmaHalo.name = `planet-atmo-halo-${map.index}`;
+      group.add(plasmaHalo);
+    } else if (isMap8TrashWorld) {
+      // Trash/Recycling Planet: dusty ochre-steel industrial smog outer rim (zero blue clouds!)
+      const trashAtmoHalo = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.12, 96, 64),
+        new THREE.ShaderMaterial({
+          vertexShader: PLANET_LIMB_VERTEX,
+          fragmentShader: TRASH_ATMO_OUTER_FRAGMENT,
+          uniforms: {
+            uSunDir: { value: sunDirWorld },
+          },
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.BackSide,
+        })
+      );
+      trashAtmoHalo.name = `planet-atmo-halo-${map.index}`;
+      group.add(trashAtmoHalo);
+    } else if (isMap9SnowPlanet) {
+      // Frosty icy-cyan atmospheric limb glow visible right through the winter snowstorm
+      const snowAtmoHalo = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.15, 96, 64),
+        new THREE.ShaderMaterial({
+          vertexShader: PLANET_LIMB_VERTEX,
+          fragmentShader: SNOW_ATMO_OUTER_FRAGMENT,
+          uniforms: {
+            uSunDir: { value: sunDirWorld },
+          },
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.BackSide,
+          fog: false,
+        })
+      );
+      snowAtmoHalo.name = `planet-atmo-halo-${map.index}`;
+      group.add(snowAtmoHalo);
+    } else if (profile.body !== 'star' && map.index !== 2) {
+      const cloudMap = surfaces ? surfaces.clouds : createFastPlanetCloudTexture(map.index, worldGroup);
       const cloudLayer = new THREE.Mesh(
         new THREE.SphereGeometry(radius * 1.012, 144, 96),
         new THREE.MeshBasicMaterial({
-          map: surfaces.clouds,
+          map: cloudMap,
           color: 0xd7f4ff,
           transparent: true,
-          opacity: profile.body === 'gas' ? 0.34 : 0.25,
+          opacity: isEarth ? 0.22 : profile.body === 'gas' ? 0.34 : 0.25,
           depthWrite: false,
           side: THREE.DoubleSide,
         })
       );
       cloudLayer.name = `planet-clouds-${map.index}`;
-      cloudLayer.userData.spinRate = 0.0045;
+      cloudLayer.userData.spinRate = 0.011;
       group.add(cloudLayer);
     } else {
-      const corona = new THREE.Mesh(
-        new THREE.SphereGeometry(radius * 1.11, 64, 40),
-        new THREE.MeshBasicMaterial({
-          color: profile.accent,
+      // Restore the original radiant multi-layered glowing Sun corona (inner golden + outer amber atmosphere + flare sprite)
+      const coronaInner = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.24, 64, 48),
+        new THREE.ShaderMaterial({
+          vertexShader: PLANET_LIMB_VERTEX,
+          fragmentShader: /* glsl */ `
+            varying vec3 vWorldNormal;
+            varying vec3 vViewDir;
+            void main() {
+              float edge = clamp(dot(-normalize(vWorldNormal), normalize(vViewDir)), 0.0, 1.0);
+              float glow = pow(edge, 1.6);
+              gl_FragColor = vec4(vec3(1.0, 0.74, 0.24), glow * 0.56);
+            }
+          `,
           transparent: true,
-          opacity: 0.18,
-          side: THREE.BackSide,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
+          side: THREE.BackSide,
+          toneMapped: false,
         })
       );
-      group.add(corona);
-      const innerCorona = new THREE.Mesh(
-        new THREE.SphereGeometry(radius * 1.045, 64, 40),
-        new THREE.MeshBasicMaterial({
-          color: 0xffe3ad,
+      group.add(coronaInner);
+
+      const coronaOuter = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.56, 64, 48),
+        new THREE.ShaderMaterial({
+          vertexShader: PLANET_LIMB_VERTEX,
+          fragmentShader: /* glsl */ `
+            varying vec3 vWorldNormal;
+            varying vec3 vViewDir;
+            void main() {
+              float edge = clamp(dot(-normalize(vWorldNormal), normalize(vViewDir)), 0.0, 1.0);
+              float glow = pow(edge, 2.8);
+              gl_FragColor = vec4(vec3(1.0, 0.46, 0.10), glow * 0.46);
+            }
+          `,
           transparent: true,
-          opacity: 0.15,
-          side: THREE.BackSide,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
+          side: THREE.BackSide,
+          toneMapped: false,
         })
       );
-      group.add(innerCorona);
+      group.add(coronaOuter);
+
+      const glowCanvas = document.createElement('canvas');
+      glowCanvas.width = 256;
+      glowCanvas.height = 256;
+      const gCtx = glowCanvas.getContext('2d');
+      if (gCtx) {
+        const rg = gCtx.createRadialGradient(128, 128, 30, 128, 128, 128);
+        rg.addColorStop(0.0, 'rgba(255, 244, 192, 0.85)');
+        rg.addColorStop(0.24, 'rgba(255, 178, 72, 0.52)');
+        rg.addColorStop(0.56, 'rgba(255, 96, 18, 0.20)');
+        rg.addColorStop(1.0, 'rgba(255, 48, 0, 0.0)');
+        gCtx.fillStyle = rg;
+        gCtx.fillRect(0, 0, 256, 256);
+      }
+      const glowTex = registerSpaceTexture(worldGroup, new THREE.CanvasTexture(glowCanvas));
+      glowTex.colorSpace = THREE.SRGBColorSpace;
+      const coronaSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: glowTex,
+          color: 0xffd284,
+          transparent: true,
+          opacity: 0.92,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          toneMapped: false,
+        })
+      );
+      coronaSprite.scale.setScalar(radius * 4.25);
+      group.add(coronaSprite);
     }
 
-    // REMOVED harsh BackSide toneMapped:false white halo sphere that caused the white outline around Saturn & planets!
-    // Apply ONLY a whisper-subtle sunlit directional Rayleigh rim on atmospheric rocky/ice worlds (ZERO white outline on Saturn/gas giants!).
-    const sunDirWorld = new THREE.Vector3(0.55, 0.42, 0.72).normalize();
-    if (profile.body !== 'star' && profile.body !== 'gas') {
+    // Apply subtle sunlit directional Rayleigh rim on atmospheric rocky/ice worlds (ZERO on custom hero planets 4..9!)
+    if (
+      profile.body !== 'star' &&
+      profile.body !== 'gas' &&
+      !isMap4Moon &&
+      !isMap5Ocean &&
+      !isMap6WarCracked &&
+      !isMap7PlasmaGlobe &&
+      !isMap8TrashWorld &&
+      !isMap9SnowPlanet
+    ) {
       const softLimb = new THREE.Mesh(
-        new THREE.SphereGeometry(radius * 1.016, 72, 48),
+        new THREE.SphereGeometry(radius * 1.018, 96, 64),
         new THREE.ShaderMaterial({
           vertexShader: PLANET_LIMB_VERTEX,
           fragmentShader: PLANET_LIMB_FRAGMENT,
           uniforms: {
-            uAtmoColor: { value: new THREE.Color(profile.atmosphere) },
+            uAtmoColor: { value: new THREE.Color(isMap1AlwaysDay ? 0x4b8fd4 : profile.atmosphere) },
             uSunDir: { value: sunDirWorld },
-            uIntensity: { value: profile.body === 'ice' ? 0.24 : 0.18 },
+            uIntensity: { value: isMap1AlwaysDay ? 0.25 : isEarth ? 0.32 : profile.body === 'ice' ? 0.24 : 0.18 },
           },
           transparent: true,
           blending: THREE.AdditiveBlending,
@@ -966,8 +1893,18 @@ function addCelestialBody(
       group.add(softLimb);
     }
 
-    // Photorealistic multi-band Cassini-division planetary ring with TRUE radial UVs & real planet-cast shadow!
-    if (profile.body === 'gas' || profile.rings) {
+    // Photorealistic multi-band Cassini-division planetary ring — STRICTLY DISABLED on Earth & Maps 3, 5, 6, 7, 8, 9, 10!
+    if (
+      !isEarth &&
+      map.index !== 3 &&
+      map.index !== 5 &&
+      map.index !== 6 &&
+      map.index !== 7 &&
+      map.index !== 8 &&
+      map.index !== 9 &&
+      map.index !== 10 &&
+      (profile.body === 'gas' || profile.rings)
+    ) {
       const ringTexture = createPlanetRingTexture(profile, map.index, worldGroup);
       const innerR = radius * (profile.body === 'gas' ? 1.24 : 1.32);
       const outerR = radius * (profile.body === 'gas' ? 2.38 : 2.12);
@@ -993,7 +1930,17 @@ function addCelestialBody(
     }
   }
 
-  const planetLight = new THREE.PointLight(profile.accent, profile.body === 'star' ? 7.5 : 1.8, radius * 5.5, 1.8);
+  const planetLightColor =
+    map.index === 4
+      ? 0xdce2ec
+      : map.index === 6
+      ? 0xff6e38
+      : map.index === 7
+      ? 0x9b6bff
+      : map.index === 8
+      ? 0xd9a05b
+      : profile.accent;
+  const planetLight = new THREE.PointLight(planetLightColor, profile.body === 'star' ? 7.5 : 1.8, radius * 5.5, 1.8);
   planetLight.position.set(radius * 0.45, radius * 0.28, radius * 0.65);
   group.add(planetLight);
 
@@ -1002,6 +1949,8 @@ function addCelestialBody(
 }
 
 function addSignatureStructure(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup: THREE.Group, textures: SpaceEnvironmentTextures): void {
+  // Remove floating target-like ring stations, bubbles, castles, houses, wire-wrapped rings & solar rings on Maps 1..10
+  if (map.index >= 1 && map.index <= 10) return;
   const profile = getSpaceWorldProfile(map.index);
   const t = 0.56;
   const point = spline.getPointAt(t);
@@ -1425,111 +2374,43 @@ function addMapHeroLandmark(
 
   switch (map.index) {
     case 1: {
-      addRing(112, 11, 0, 55, 0, hull, 0.16);
-      addRing(84, 2.4, 0, 55, 0, glow, 0.16);
-      for (const x of [-92, -42, 42, 92]) {
-        const mesa = new THREE.Mesh(new THREE.DodecahedronGeometry(28 + Math.abs(x) * 0.08, 1), shadow);
-        mesa.position.set(x, -6, Math.sin(x) * 18);
-        mesa.scale.y = 1.8;
-        group.add(mesa);
-      }
+      // Removed floating ring/headphone landmark next to Earth on Map 1
       break;
     }
     case 2: {
-      addRing(92, 7, 0, -18, 0, gold, 0.14);
-      for (let i = 0; i < 7; i++) {
-        const angle = i / 7 * Math.PI * 2;
-        const x = Math.cos(angle) * 72;
-        const z = Math.sin(angle) * 55;
-        addCylinder(8, 15, 54 + (i % 3) * 22, x, 12, z, shadow);
-        addCone(10, 30 + (i % 3) * 8, x, 58 + (i % 3) * 10, z, glow);
-      }
+      // Removed floating spiked castle/citadel tower ring above Map 2
       break;
     }
     case 3: {
-      for (const x of [-150, -48, 55, 158]) {
-        addBox(11, 210, 14, x, 52, 0, shadow);
-        addBox(88, 10, 13, x + (x < 0 ? 40 : -40), 160, 0, gold);
-        addBox(8, 90, 8, x, -95, 0, glow);
-        addBeam(new THREE.Vector3(x, 155, 0), new THREE.Vector3(x + (x < 0 ? 48 : -48), 65, 0), 2.8, hull);
-      }
-      addBox(360, 12, 18, 0, 205, 0, glow);
+      // Removed floating shipyard gantry building on Map 3
       break;
     }
     case 4: {
-      for (let i = 0; i < 9; i++) {
-        const x = (i - 4) * 28;
-        addCrystal(x, 14 + (i % 4) * 14, Math.sin(i * 1.4) * 18, 15 + (i % 3) * 8, i % 2 === 0 ? glow : hull, (i - 4) * 0.11);
-      }
-      addRing(132, 2.2, 0, 24, 0, softGlow, 0.8);
+      // Removed floating crystal cluster & ring above Map 4
       break;
     }
     case 5: {
-      for (let i = 0; i < 7; i++) {
-        const x = (i - 3) * 38;
-        const stem = addCylinder(3.2, 5.2, 90 + (i % 3) * 18, x, 35, Math.sin(i * 1.6) * 26, shadow);
-        stem.rotation.z = (i - 3) * 0.07;
-        const cap = new THREE.Mesh(new THREE.SphereGeometry(24 + (i % 2) * 8, 18, 14), softGlow);
-        cap.scale.set(1.7, 0.62, 1.1);
-        cap.position.set(x, 92 + (i % 3) * 18, Math.sin(i * 1.6) * 26);
-        group.add(cap);
-        addRing(27 + (i % 2) * 8, 1.2, x, 94 + (i % 3) * 18, Math.sin(i * 1.6) * 26, glow, Math.PI / 2);
-      }
+      // Removed target-ring canopy landmark on Map 5 Ocean World
       break;
     }
     case 6: {
-      for (let i = 0; i < 6; i++) {
-        const x = (i - 2.5) * 42;
-        const fin = addCrystal(x, 6, (i % 2) * 38, 22 + (i % 3) * 8, i % 2 === 0 ? gold : shadow, (i - 2.5) * 0.09);
-        fin.scale.set(1.9, 1.1 + (i % 2) * 0.4, 0.45);
-      }
-      addRing(155, 2.1, 0, 25, 0, softGlow, 0.34);
+      // Removed distant bubbles & crystal ring landmark on Map 6 War-Shattered Planet
       break;
     }
     case 7: {
-      for (let i = 0; i < 8; i++) {
-        const x = (i - 3.5) * 48;
-        const h = 100 + (i % 4) * 48;
-        addBox(30, h, 30, x, h * 0.5, 0, i % 2 === 0 ? hull : shadow);
-        for (let floor = 0; floor < 5; floor++) {
-          addBox(30.8, 2.4, 30.8, x, 18 + floor * 18, 15.8, glow);
-        }
-      }
-      for (let bridge = 0; bridge < 4; bridge++) {
-        addBox(310, 6, 12, 0, 64 + bridge * 28, -36 + bridge * 24, gold, bridge % 2 === 0 ? 0.03 : -0.03);
-      }
+      // Removed floating skyscraper castles & bridges on Map 7 Plasma Globe
       break;
     }
     case 8: {
-      addRing(118, 5.5, 0, 12, 0, hull, 0.2);
-      for (let i = 0; i < 8; i++) {
-        const angle = i / 8 * Math.PI * 2;
-        const x = Math.cos(angle) * 84;
-        const z = Math.sin(angle) * 64;
-        addCylinder(3.8, 7.8, 82 + (i % 3) * 16, x, 30, z, shadow);
-        addRing(7.5, 1.4, x, 72 + (i % 3) * 8, z, glow);
-      }
+      // Removed ring-with-pillars landmark on Map 8 Trash/Recycling Planet
       break;
     }
     case 9: {
-      addBox(250, 32, 90, 0, 0, 0, hull);
-      for (const x of [-102, 102]) {
-        addCylinder(12, 17, 74, x, -10, 0, shadow);
-        addRing(21, 2.4, x, 34, 0, glow);
-        addBox(18, 8, 210, x, 42, 0, gold, x < 0 ? -0.2 : 0.2);
-        addCone(12, 40, x, -60, 0, shadow);
-      }
+      // Removed house-like refinery structure on Map 9 Storm Break
       break;
     }
     case 10: {
-      addRing(190, 9, 0, 10, 0, gold, 0.36);
-      addRing(165, 1.9, 0, 10, 0, glow, 0.36);
-      for (let i = 0; i < 16; i++) {
-        const angle = i / 16 * Math.PI * 2;
-        const x = Math.cos(angle) * 170;
-        const z = Math.sin(angle) * 170;
-        addBox(62, 5, 38, x, 8, z, i % 2 === 0 ? gold : hull, angle);
-      }
+      // Removed solar collector contour rings around the Sun on Map 10
       break;
     }
     case 11: {
@@ -1764,48 +2645,179 @@ function addMapHeroLandmark(
 }
 
 function createSculptedAsteroidGeometry(seed: number): THREE.BufferGeometry {
-  const geo = new THREE.IcosahedronGeometry(1, 2);
-  const pos = geo.attributes.position;
+  const geo = new THREE.IcosahedronGeometry(1, 3);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const colors = new Float32Array(pos.count * 3);
   const v = new THREE.Vector3();
+  const dir = new THREE.Vector3();
   const s1 = seed * 1.37 + 0.7;
   const s2 = seed * 2.13 + 1.9;
   const s3 = seed * 0.79 + 3.1;
-  // Deterministic 3 crater centers per asteroid shape for authentic pitted space rocks
-  const craters = [
-    new THREE.Vector3(Math.sin(s1), Math.cos(s2), Math.sin(s3)).normalize(),
-    new THREE.Vector3(Math.cos(s2), Math.sin(s3), -Math.cos(s1)).normalize(),
-    new THREE.Vector3(-Math.sin(s3), Math.cos(s1), Math.sin(s2)).normalize(),
+
+  // Deterministic 5 concave impact craters with sharp raised rims per sculpted asteroid
+  const craters: Array<{ center: THREE.Vector3; rad: number; depth: number }> = [
+    { center: new THREE.Vector3(Math.sin(s1), Math.cos(s2), Math.sin(s3)).normalize(), rad: 0.45, depth: 0.25 },
+    { center: new THREE.Vector3(Math.cos(s2), Math.sin(s3), -Math.cos(s1)).normalize(), rad: 0.37, depth: 0.21 },
+    { center: new THREE.Vector3(-Math.sin(s3), Math.cos(s1), Math.sin(s2)).normalize(), rad: 0.32, depth: 0.19 },
+    { center: new THREE.Vector3(Math.sin(s2 + 1.5), -Math.cos(s3), Math.cos(s1 + 0.8)).normalize(), rad: 0.27, depth: 0.16 },
+    { center: new THREE.Vector3(-Math.cos(s1 + 0.5), -Math.sin(s2 + 1.2), -Math.sin(s3 + 0.3)).normalize(), rad: 0.24, depth: 0.14 },
   ];
+
+  const stretchX = 1.14 + Math.sin(s1 * 1.5) * 0.13;
+  const stretchY = 0.80 + Math.cos(s2 * 1.4) * 0.09;
+  const stretchZ = 1.04 + Math.sin(s3 * 1.7) * 0.12;
+
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
-    const dir = v.clone().normalize();
-    // Multi-octave rocky ridges + oblong asteroid asymmetry
-    const n1 = Math.sin(dir.x * 3.1 + s1) * Math.cos(dir.y * 2.7 + s2) * Math.sin(dir.z * 3.4 + s3);
-    const n2 = Math.sin(dir.x * 7.2 - s2) * Math.sin(dir.y * 6.5 + s3) * Math.cos(dir.z * 6.9 + s1);
-    let r = 1.0 + n1 * 0.24 + n2 * 0.085;
-    // Carve concave impact craters with raised rims
+    dir.copy(v).normalize();
+    // Multi-octave rocky ridges + fractured strata + oblong asteroid asymmetry
+    const n1 = Math.sin(dir.x * 2.6 + s1) * Math.cos(dir.y * 2.4 + s2) * Math.sin(dir.z * 2.8 + s3);
+    const ridgeRaw = Math.sin(dir.x * 5.1 - s2) * Math.cos(dir.y * 4.7 + s3) * Math.sin(dir.z * 5.3 + s1);
+    const ridge = (1 - Math.abs(ridgeRaw) * 2) * 0.13;
+    const n2 = Math.sin(dir.x * 8.8 - s2) * Math.sin(dir.y * 8.1 + s3) * Math.cos(dir.z * 8.4 + s1) * 0.055;
+
+    let r = 1.0 + n1 * 0.22 + ridge + n2;
+    let craterOcclusion = 0;
+    let rimHighlight = 0;
+
+    // Carve deep concave impact craters with raised ejecta rims
     for (let c = 0; c < craters.length; c++) {
-      const d = dir.distanceTo(craters[c]);
-      if (d < 0.44) {
-        const bowl = 1 - d / 0.44;
-        r -= bowl * bowl * 0.22;
-      } else if (d < 0.56) {
-        const rim = 1 - Math.abs(d - 0.5) / 0.06;
-        r += rim * 0.055;
+      const cr = craters[c];
+      const d = dir.distanceTo(cr.center);
+      if (d < cr.rad) {
+        const t = 1 - d / cr.rad;
+        const bowl = t * t;
+        r -= bowl * cr.depth;
+        craterOcclusion = Math.max(craterOcclusion, bowl);
+      } else if (d < cr.rad + 0.11) {
+        const rim = 1 - Math.abs(d - (cr.rad + 0.045)) / 0.065;
+        if (rim > 0) {
+          r += rim * cr.depth * 0.34;
+          rimHighlight = Math.max(rimHighlight, rim);
+        }
       }
     }
-    v.copy(dir).multiplyScalar(Math.max(0.55, r));
-    // Slight realistic triaxial ellipsoid stretch
-    v.x *= 1.12;
-    v.y *= 0.86;
-    v.z *= 1.04;
+
+    v.copy(dir).multiplyScalar(Math.max(0.54, r));
+    v.x *= stretchX;
+    v.y *= stretchY;
+    v.z *= stretchZ;
     pos.setXYZ(i, v.x, v.y, v.z);
+
+    // Per-vertex crevice & crater AO shading so craters, ridges, and obsidian/ice facets read with AAA depth
+    const heightNorm = THREE.MathUtils.clamp((r - 0.62) / 0.62, 0, 1);
+    const shade = THREE.MathUtils.clamp(
+      0.56 + heightNorm * 0.48 - craterOcclusion * 0.32 + rimHighlight * 0.18 + Math.max(0, ridge) * 0.65,
+      0.38,
+      1.16
+    );
+    colors[i * 3] = shade;
+    colors[i * 3 + 1] = shade * 0.99;
+    colors[i * 3 + 2] = shade * 0.98;
   }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
   return geo;
 }
 
+const lavaEmissiveMaskCache = new WeakMap<THREE.Texture, THREE.CanvasTexture>();
+
+/**
+ * Extracts a photographic lava-only emissive mask from a dark volcanic basalt/magma texture
+ * (such as tex_basalt_magma_seamless). Dark basalt rock pixels become pure #000000 so only
+ * authentic molten orange/yellow fissures glow intensely while the basalt crust stays shadowy.
+ * Handles both already-decoded images and async-loading HTMLImageElements safely.
+ */
+export function createLavaOnlyEmissiveMap(
+  sourceTex: THREE.Texture | null | undefined,
+  repeat = 2
+): THREE.CanvasTexture | null {
+  if (!sourceTex || typeof document === 'undefined') return null;
+  const cached = lavaEmissiveMaskCache.get(sourceTex);
+  if (cached) {
+    cached.repeat.set(repeat, repeat);
+    return cached;
+  }
+
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, size, size);
+
+  const maskTex = new THREE.CanvasTexture(canvas);
+  maskTex.wrapS = THREE.RepeatWrapping;
+  maskTex.wrapT = THREE.RepeatWrapping;
+  maskTex.repeat.set(repeat, repeat);
+  maskTex.colorSpace = THREE.SRGBColorSpace;
+
+  let painted = false;
+  const paintFromImage = () => {
+    if (painted) return;
+    const img = sourceTex.image as
+      | (HTMLImageElement & { naturalWidth?: number; complete?: boolean })
+      | HTMLCanvasElement
+      | ImageBitmap
+      | undefined;
+    if (!img) return;
+    const w = 'naturalWidth' in img ? img.naturalWidth || img.width : img.width;
+    const h = 'naturalHeight' in img ? img.naturalHeight || img.height : img.height;
+    if (!w || !h) return;
+
+    try {
+      ctx.drawImage(img as CanvasImageSource, 0, 0, size, size);
+      const imgData = ctx.getImageData(0, 0, size, size);
+      const data = imgData.data;
+      for (let i = 0; i < data.length; i += 4) {
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        // Isolate authentic hot molten orange/yellow magma veins; suppress dark basalt rock to pure black
+        const warmth = r - b;
+        if (r > 95 && warmth > 36) {
+          const heat = Math.min(1, (warmth - 36) / 115);
+          const boost = 0.55 + heat * 0.95;
+          data[i] = Math.min(255, Math.round(r * boost + 38 * heat));
+          data[i + 1] = Math.min(255, Math.round(g * boost + 18 * heat));
+          data[i + 2] = Math.min(255, Math.round(b * 0.35));
+        } else {
+          data[i] = 0;
+          data[i + 1] = 0;
+          data[i + 2] = 0;
+        }
+        data[i + 3] = 255;
+      }
+      ctx.putImageData(imgData, 0, 0);
+      maskTex.needsUpdate = true;
+      painted = true;
+    } catch {
+      // Keep clean black canvas fallback if image source cannot be read
+    }
+  };
+
+  paintFromImage();
+  if (!painted) {
+    const img = sourceTex.image as HTMLImageElement | undefined;
+    if (img && typeof img.addEventListener === 'function') {
+      img.addEventListener('load', paintFromImage, { once: true });
+    }
+    if (typeof window !== 'undefined') {
+      window.setTimeout(paintFromImage, 220);
+      window.setTimeout(paintFromImage, 850);
+    }
+  }
+
+  lavaEmissiveMaskCache.set(sourceTex, maskTex);
+  return maskTex;
+}
+
 function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup: THREE.Group, textures: SpaceEnvironmentTextures): void {
+  // Map 9 has NO meteorites or rocks — only heavy rain & low visibility!
+  if (map.index === 9) return;
   const profile = getSpaceWorldProfile(map.index);
   const random = seededRandom(map.index * 173 + 61);
 
@@ -1813,74 +2825,234 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
   const lavaTex = textures.volcanoBasalt ?? rockTex;
   const iceTex = textures.glacierIce ?? rockTex;
 
-  const configureWrap = (tex: THREE.Texture | null | undefined, repeat = 2) => {
+  const configureWrap = (tex: THREE.Texture | null | undefined, repeat = 2, isColor = true) => {
     if (!tex) return null;
     const cloned = tex.clone();
     cloned.wrapS = THREE.RepeatWrapping;
     cloned.wrapT = THREE.RepeatWrapping;
     cloned.repeat.set(repeat, repeat);
-    cloned.colorSpace = THREE.SRGBColorSpace;
+    cloned.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     cloned.needsUpdate = true;
     return registerSpaceTexture(worldGroup, cloned);
   };
 
-  const rockMap = configureWrap(rockTex, 2);
-  const lavaMap = configureWrap(lavaTex, 2);
-  const iceMap = configureWrap(iceTex, 2);
+  const rockyMap = configureWrap(rockTex, 2, true);
+  const rockyBump = configureWrap(rockTex, 2, false);
+  const lavaMap = configureWrap(lavaTex, 2, true);
+  const iceMap = configureWrap(iceTex, 2, true);
 
-  const rockMat = new THREE.MeshStandardMaterial({
-    color: 0xe6d4be,
-    map: rockMap,
-    bumpMap: rockMap ?? textures.bumpTex,
-    bumpScale: 0.72,
-    roughness: 0.76,
-    metalness: 0.12,
-    emissive: 0x261d17,
-    emissiveIntensity: 0.28,
+  // 1. Rocky silicate meteorite — natural weathered canyon strata with cratered relief
+  const rockyMat = new THREE.MeshStandardMaterial({
+    color: 0xd4c8b8,
+    map: rockyMap,
+    bumpMap: rockyBump ?? rockyMap ?? textures.bumpTex,
+    bumpScale: 1.45,
+    roughness: 0.88,
+    metalness: 0.06,
+    emissive: 0x1c1917,
+    emissiveIntensity: 0.12,
+    vertexColors: true,
   });
 
-  const lavaMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    map: lavaMap,
-    bumpMap: lavaMap ?? textures.bumpTex,
-    bumpScale: 0.85,
-    roughness: 0.68,
-    metalness: 0.16,
-    emissive: 0xff5e1a,
-    emissiveMap: lavaMap,
-    emissiveIntensity: 0.92,
-  });
-
-  const iceMat = new THREE.MeshStandardMaterial({
-    color: 0xe8f7ff,
+  // 2. Blue cryo-ice comet meteorite — fractured glacial crystal surface with deep sapphire crevasses & frosted clearcoat
+  const iceMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd4f1ff,
     map: iceMap,
     bumpMap: iceMap ?? textures.bumpTex,
-    bumpScale: 0.65,
-    roughness: 0.34,
-    metalness: 0.24,
-    emissive: 0x38bdf8,
-    emissiveIntensity: 0.22,
+    bumpScale: 1.25,
+    roughness: 0.28,
+    metalness: 0.12,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.22,
+    emissive: 0x0e4d6c,
+    emissiveIntensity: 0.18,
+    vertexColors: true,
   });
+
+  // Volcanic basalt meteorite reserved strictly for star / volcano worlds
+  const lavaMat = new THREE.MeshStandardMaterial({
+    color: 0xd8c6bc,
+    map: lavaMap,
+    bumpMap: lavaMap ?? textures.bumpTex,
+    bumpScale: 1.35,
+    roughness: 0.72,
+    metalness: 0.14,
+    emissive: 0xff4d12,
+    emissiveMap: lavaMap,
+    emissiveIntensity: 0.72,
+    vertexColors: true,
+  });
+
+  // Strictly Map 2 ONLY: photorealistic raw volcanic basalt/chondrite black meteorites (zero plastic shine!)
+  // and real photographic fractured volcanic basalt magma meteorites (Map 1 & Maps 3-30 UNTOUCHED!)
+  let map2BlackMat: THREE.MeshStandardMaterial | null = null;
+  let map2LavaMat: THREE.MeshPhysicalMaterial | null = null;
+  if (map.index === 2) {
+    const obsTex = createObsidianMeteoriteTextures((tex) => registerSpaceTexture(worldGroup, tex));
+    const map2LavaBump = configureWrap(lavaTex, 2, false);
+    const map2LavaEmissive = createLavaOnlyEmissiveMap(lavaTex, 2);
+
+    map2BlackMat = new THREE.MeshStandardMaterial({
+      color: 0xd4d8e0,
+      map: obsTex.albedoTex,
+      bumpMap: obsTex.bumpTex,
+      bumpScale: 2.8,
+      roughnessMap: obsTex.roughnessTex,
+      roughness: 0.94,
+      metalness: 0.12,
+      emissive: 0x050608,
+      emissiveIntensity: 0.04,
+      vertexColors: true,
+    });
+    map2LavaMat = new THREE.MeshPhysicalMaterial({
+      color: 0xd8d2ce,
+      map: lavaMap,
+      bumpMap: map2LavaBump ?? lavaMap ?? textures.bumpTex,
+      bumpScale: 2.0,
+      roughness: 0.64,
+      metalness: 0.18,
+      clearcoat: 0.24,
+      clearcoatRoughness: 0.4,
+      envMapIntensity: 1.2,
+      emissive: 0xff6218,
+      emissiveMap: map2LavaEmissive ?? lavaMap,
+      emissiveIntensity: 2.1,
+      vertexColors: true,
+    });
+  }
+
+  // Strictly Map 3 ONLY: AAA+ Pressurized Gas Meteorites replacing the blue cryo-ice rocks!
+  let map3GasShared: GasMeteoriteSharedResources | null = null;
+  if (map.index === 3) {
+    map3GasShared = buildGasMeteoriteSharedResources((tex) => registerSpaceTexture(worldGroup, tex));
+  }
+
+  // Strictly Map 4 ONLY: Photorealistic NASA Lunar Crater Meteorites paired with
+  // Forged Metallic Silver-Graphite Iron-Nickel Meteorites (real metallic luster, zero plastic!)
+  let map4LunarMat: THREE.MeshStandardMaterial | null = null;
+  let map4MetallicBlackMat: THREE.MeshStandardMaterial | null = null;
+  let map4LunarGeos: THREE.BufferGeometry[] | null = null;
+  if (map.index === 4) {
+    const lunarTex = createLunarCraterTextures((tex) => registerSpaceTexture(worldGroup, tex));
+    map4LunarMat = new THREE.MeshStandardMaterial({
+      color: 0xf4f6fa,
+      map: lunarTex.albedoTex,
+      bumpMap: lunarTex.bumpTex,
+      bumpScale: 2.95,
+      roughnessMap: lunarTex.roughnessTex,
+      roughness: 0.95,
+      metalness: 0.02,
+      emissive: 0x161b24,
+      emissiveIntensity: 0.10,
+      vertexColors: true,
+    });
+    const graphiteTex = createGraphiteMetalMeteoriteTextures((tex) => registerSpaceTexture(worldGroup, tex));
+    map4MetallicBlackMat = new THREE.MeshStandardMaterial({
+      color: 0xc8d2de,
+      map: graphiteTex.albedoTex,
+      bumpMap: graphiteTex.bumpTex,
+      bumpScale: 2.75,
+      roughnessMap: graphiteTex.roughnessTex,
+      roughness: 0.96,
+      metalnessMap: graphiteTex.metalnessTex,
+      metalness: 0.92,
+      envMapIntensity: 2.2,
+      emissive: 0x0b1018,
+      emissiveIntensity: 0.08,
+      vertexColors: true,
+    });
+    map4LunarGeos = [0, 1, 2, 3].map((k) => createLunarCraterAsteroidGeometry(41 + k * 13));
+  }
+
+  // Strictly Map 5 ONLY: Realistic backlit cumulus clouds + diverse pulsating Jellyfish (ZERO meteorites!)
+  let map5CloudShared: VolumetricCloudSharedResources | null = null;
+  let map5JellyShared: JellyfishSharedResources | null = null;
+  let map5OceanReefMat: THREE.MeshStandardMaterial | null = null;
+  const map5CloudHazards: Array<{ obj: THREE.Object3D; radius: number }> = [];
+  if (map.index === 5) {
+    map5CloudShared = createVolumetricCloudSharedResources((tex) => registerSpaceTexture(worldGroup, tex));
+    map5JellyShared = createJellyfishSharedResources((tex) => registerSpaceTexture(worldGroup, tex));
+    const oceanReefTex = createOceanReefMeteoriteTextures((tex) => registerSpaceTexture(worldGroup, tex));
+    map5OceanReefMat = new THREE.MeshStandardMaterial({
+      color: 0xd8eef6,
+      map: oceanReefTex.albedoTex,
+      bumpMap: oceanReefTex.bumpTex,
+      bumpScale: 2.6,
+      roughnessMap: oceanReefTex.roughnessTex,
+      roughness: 0.85,
+      metalness: 0.14,
+      emissive: 0xff3b22,
+      emissiveMap: oceanReefTex.emissiveTex,
+      emissiveIntensity: 1.45,
+      vertexColors: true,
+    });
+  }
+
+  // Strictly Map 6 ONLY: Two distinct Space Mine types (5-dot blinking spherical mine + spiked naval contact mine)!
+  let map6MineShared: SpaceMineSharedResources | null = null;
+  if (map.index === 6) {
+    map6MineShared = createSpaceMineSharedResources((tex) => registerSpaceTexture(worldGroup, tex));
+  }
+
+  // Strictly Map 7 ONLY: Electric Charge Orbs with mutual electrostatic repulsion & shock shudder!
+  let map7ElectricShared: ElectricChargeOrbSharedResources | null = null;
+  const map7ElectricOrbs: Array<{ obj: THREE.Object3D; node: ElectricOrbRepulsionNode }> = [];
+  if (map.index === 7) {
+    map7ElectricShared = createElectricChargeOrbSharedResources((tex) => registerSpaceTexture(worldGroup, tex));
+  }
+
+  // Strictly Map 8 ONLY: Detailed realistic multi-part flying Space Junk debris assemblies!
+  let map8JunkShared: SpaceJunkSharedResources | null = null;
+  if (map.index === 8) {
+    map8JunkShared = createSpaceJunkSharedResources((tex) => registerSpaceTexture(worldGroup, tex));
+  }
+
+  // Strictly Map 10 ONLY: Pure levitating dripping molten lava masses + cooled solidified magma stones!
+  let map10LavaShared: Map10LavaSharedResources | null = null;
+  if (map.index === 10) {
+    map10LavaShared = createMap10LavaSharedResources((tex) => registerSpaceTexture(worldGroup, tex));
+  }
 
   // 4 distinct cratered sculpted asteroid shapes reused across moving rocks for 60 FPS + rich realism
   const asteroidGeos = [0, 1, 2, 3].map((k) => createSculptedAsteroidGeometry(map.index * 13 + k * 7 + 1));
   const pickMaterial = (i: number) => {
+    // STRICTLY Map 2 ONLY: black obsidian & molten lava meteorites (zero blue meteorites!)
+    if (map.index === 2 && map2BlackMat && map2LavaMat) {
+      return i % 2 === 0 ? map2BlackMat : map2LavaMat;
+    }
+    // STRICTLY Map 4 ONLY: White lunar crater meteorites + forged metallic silver-graphite meteorites!
+    if (map.index === 4 && map4LunarMat && map4MetallicBlackMat) {
+      return i % 5 === 0 || i % 5 === 2 ? map4MetallicBlackMat : map4LunarMat;
+    }
+    // STRICTLY Map 5 ONLY: Wet bioluminescent oceanic reef meteorites paired with volumetric clouds!
+    if (map.index === 5 && map5OceanReefMat) {
+      return map5OceanReefMat;
+    }
     if (profile.body === 'ice' || profile.body === 'crystal') {
-      return i % 3 === 0 ? rockMat : iceMat;
+      return i % 3 === 0 ? rockyMat : iceMat;
     }
     if (profile.body === 'star' || map.theme === 'volcano') {
-      return i % 3 === 0 ? rockMat : lavaMat;
+      return i % 2 === 0 ? lavaMat : rockyMat;
     }
-    // Natural stone + blue icy meteorites + orange lava meteorites depending on map (ZERO metallic!)
-    return i % 4 === 0 ? lavaMat : i % 4 === 3 ? iceMat : rockMat;
+    // Rocky silicate and blue cryo-ice meteorites only (Map 1 untouched!)
+    return i % 2 === 0 ? rockyMat : iceMat;
   };
 
-  // Track placed asteroid centers so ZERO asteroids ever overlap or clump together!
+  // Track placed asteroid centers AND keep a generous guaranteed clear zone around the cargo platform & crate!
+  const cargoAnchor = computeCargoPlatformAnchor(map, spline);
   const placedAsteroids: Array<{ pos: THREE.Vector3; rad: number }> = [];
-  const hasClearance = (pos: THREE.Vector3, rad: number, extraGap = 75) =>
-    placedAsteroids.every((a) => a.pos.distanceTo(pos) > a.rad + rad + extraGap);
+  const hasClearance = (pos: THREE.Vector3, rad: number, extraGap = 75) => {
+    const cargoSafeDist = rad + 195 + 42; // platform half-diagonal (~68m) + approach margin + max orbital sway
+    if (
+      pos.distanceTo(cargoAnchor.padPos) < cargoSafeDist ||
+      pos.distanceTo(cargoAnchor.cratePos) < cargoSafeDist
+    ) {
+      return false;
+    }
+    return placedAsteroids.every((a) => a.pos.distanceTo(pos) > a.rad + rad + extraGap);
+  };
 
-  // 1. 18 Hero Near-Corridor Moving & Tumbling Asteroids with DRAMATIC VARIED SIZES (small 7m -> giant 62m!)
+  // 1. 18 Hero Near-Corridor Moving & Tumbling Asteroids (or Volumetric Clouds on Map 5) with DRAMATIC VARIED SIZES
   for (let i = 0; i < 18; i++) {
     const t = 0.04 + (i / 18) * 0.92 + (random() - 0.5) * 0.015;
     const clampedT = THREE.MathUtils.clamp(t, 0.02, 0.98);
@@ -1898,10 +3070,14 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
         : tier === 2
         ? 26.0 + random() * 14.0
         : 44.0 + random() * 22.0;
+    const isMap5Cloud = map.index === 5 && Boolean(map5CloudShared) && i % 5 !== 1 && i % 5 !== 3;
     let basePos: THREE.Vector3 | null = null;
     for (let attempt = 0; attempt < 8; attempt++) {
-      const lateralDist = 92 + radius * 1.45 + random() * 260;
-      const verticalOff = (random() - 0.48) * 195;
+      // On Map 5, let several volumetric storm clouds drift closer to the outer flight envelope so pilots can skim/cut through them!
+      const lateralDist = isMap5Cloud
+        ? 46 + radius * 1.15 + random() * 210
+        : 92 + radius * 1.45 + random() * 260;
+      const verticalOff = (random() - 0.48) * (isMap5Cloud ? 150 : 195);
       const cand = point
         .clone()
         .addScaledVector(right, side * lateralDist)
@@ -1914,32 +3090,156 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
     if (!basePos) continue;
     placedAsteroids.push({ pos: basePos, rad: radius });
 
-    const rock = new THREE.Mesh(asteroidGeos[i % asteroidGeos.length], pickMaterial(i));
-    rock.scale.set(
-      radius * (0.82 + random() * 0.42),
-      radius * (0.72 + random() * 0.38),
-      radius * (0.82 + random() * 0.42)
-    );
+    const sx = radius * (0.82 + random() * 0.42);
+    const sy = radius * (0.72 + random() * 0.38);
+    const sz = radius * (0.82 + random() * 0.42);
+
+    let rock: THREE.Object3D;
+    if (map.index === 3 && map3GasShared && i % 2 === 1) {
+      // Map 3: Replace blue cryo-ice meteorites with AAA+ Pressurized Exploding Gas Meteorites!
+      const periodSec = 5.4 + (i % 4) * 0.95;
+      const phaseOffset = (i * 1.45) % periodSec;
+      rock = createGasMeteoriteAssembly(map3GasShared, i, radius, sx, sy, sz, phaseOffset, periodSec);
+    } else if (isMap5Cloud && map5CloudShared) {
+      const cloudRad = Math.max(22, radius * 1.18);
+      rock = createVolumetricCloudCluster(map5CloudShared, 500 + i, cloudRad);
+      map5CloudHazards.push({ obj: rock, radius: cloudRad * 1.08 });
+    } else if (map.index === 5 && map5JellyShared) {
+      // Map 5: ZERO meteorites — majestic undulating jellyfish of 5 distinct species!
+      const jellyRad = Math.min(34, Math.max(12, radius * 0.92));
+      rock = createJellyfishAssembly(map5JellyShared, 500 + i * 3, jellyRad);
+    } else if (map.index === 6 && map6MineShared) {
+      const mineRad = Math.min(26, Math.max(8, radius * 0.72));
+      rock =
+        i % 2 === 0
+          ? createBlinkingFiveDotMine(map6MineShared, 600 + i, mineRad)
+          : createSpikedNavalMine(map6MineShared, 600 + i, mineRad);
+    } else if (map.index === 7 && map7ElectricShared) {
+      const orbRad = Math.min(24, Math.max(8, radius * 0.7));
+      rock = createElectricChargeOrb(map7ElectricShared, 700 + i, orbRad);
+      map7ElectricOrbs.push({
+        obj: rock,
+        node: {
+          x: basePos.x,
+          y: basePos.y,
+          z: basePos.z,
+          radius: orbRad,
+          repelX: 0,
+          repelY: 0,
+          repelZ: 0,
+          velX: 0,
+          velY: 0,
+          velZ: 0,
+          sparkTimer: 0,
+        },
+      });
+    } else if (map.index === 8 && map8JunkShared) {
+      const junkRad = Math.min(34, Math.max(9, radius * 0.85));
+      rock = createSpaceJunkAssembly(map8JunkShared, 800 + i, junkRad);
+    } else if (map.index === 10 && map10LavaShared) {
+      const lavaRad = Math.min(28, Math.max(9, radius * 0.72));
+      rock =
+        i % 2 === 0
+          ? createPureMoltenLavaMass(map10LavaShared, 1000 + i, lavaRad)
+          : createCooledMagmaStone(map10LavaShared, 1000 + i, lavaRad);
+    } else {
+      const mat = pickMaterial(i);
+      const geo =
+        map.index === 4 && map4LunarGeos && mat === map4LunarMat
+          ? map4LunarGeos[i % map4LunarGeos.length]
+          : asteroidGeos[i % asteroidGeos.length];
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.scale.set(sx, sy, sz);
+      rock = mesh;
+    }
     rock.position.copy(basePos);
-    rock.rotation.set(random() * Math.PI * 2, random() * Math.PI * 2, random() * Math.PI * 2);
-    rock.name = `moving-asteroid-${map.index}-${i}`;
+    const isMap5Jelly = map.index === 5 && !isMap5Cloud && Boolean(map5JellyShared);
+    const isMap10PureLava = map.index === 10 && i % 2 === 0;
+    if (!isMap5Cloud && !isMap5Jelly && map.index !== 6 && !isMap10PureLava) {
+      rock.rotation.set(random() * Math.PI * 2, random() * Math.PI * 2, random() * Math.PI * 2);
+    } else if (map.index === 6) {
+      // Orient Map 6 5-dot blinking mines so the 5 indicator dots face clearly toward approaching pilots
+      rock.lookAt(point.clone().sub(tangent.clone().multiplyScalar(120)));
+    }
+    rock.name = isMap5Cloud
+      ? `volumetric-cloud-${map.index}-${i}`
+      : isMap5Jelly
+      ? `jellyfish-${map.index}-${i}`
+      : map.index === 6
+      ? `space-mine-${i}`
+      : map.index === 7
+      ? `electric-orb-${i}`
+      : map.index === 8
+      ? `space-junk-${i}`
+      : map.index === 10
+      ? isMap10PureLava
+        ? `molten-lava-blob-${i}`
+        : `cooled-magma-stone-${i}`
+      : `moving-asteroid-${map.index}-${i}`;
     rock.userData.orbitAsteroid = {
+      presetIndex: (i + map.index) % ASTEROID_MOTION_PRESET_COUNT,
       baseX: basePos.x,
       baseY: basePos.y,
       baseZ: basePos.z,
-      ampX: 9 + random() * 16,
-      ampY: 7 + random() * 14,
-      ampZ: 6 + random() * 12,
-      speed: (tier === 0 ? 0.42 : 0.22) + random() * 0.34,
+      ampX: isMap5Cloud ? 14 + random() * 16 : isMap5Jelly ? 12 + random() * 14 : map.index === 7 ? 16 + random() * 20 : 9 + random() * 16,
+      ampY: isMap5Cloud ? 4 + random() * 7 : isMap5Jelly ? 10 + random() * 14 : map.index === 7 ? 12 + random() * 16 : 7 + random() * 14,
+      ampZ: isMap5Cloud ? 8 + random() * 12 : 6 + random() * 12,
+      speed: isMap5Cloud ? 0.10 + random() * 0.14 : isMap5Jelly ? 0.16 + random() * 0.18 : (tier === 0 ? 0.42 : 0.22) + random() * 0.34,
       phase: random() * Math.PI * 2,
-      rotX: (random() - 0.5) * 0.58,
-      rotY: (random() - 0.5) * 0.64,
-      rotZ: (random() - 0.5) * 0.48,
+      rotX: isMap5Cloud || isMap5Jelly || isMap10PureLava ? 0 : map.index === 6 ? (random() - 0.5) * 0.12 : (random() - 0.5) * 0.58,
+      rotY: isMap5Cloud || isMap10PureLava ? 0 : isMap5Jelly ? (random() - 0.5) * 0.12 : map.index === 6 ? (random() - 0.5) * 0.18 : (random() - 0.5) * 0.64,
+      rotZ: isMap5Cloud || isMap5Jelly || isMap10PureLava ? 0 : map.index === 6 ? (random() - 0.5) * 0.10 : (random() - 0.5) * 0.48,
     };
     worldGroup.add(rock);
+
+    // Map 7: Spawn a nearby companion Electric Charge Orb for every 3rd near-corridor orb so pilots
+    // regularly witness crackling electrostatic repulsion arcs as pairs drift close and bounce apart!
+    if (map.index === 7 && map7ElectricShared && i % 3 === 0) {
+      const twinRad = Math.min(18, Math.max(7.5, radius * 0.52));
+      const twinPos = basePos
+        .clone()
+        .addScaledVector(right, side * (twinRad * 2.4 + 14))
+        .add(new THREE.Vector3(0, (random() - 0.5) * 18, 12));
+      if (hasClearance(twinPos, twinRad, 18)) {
+        const twin = createElectricChargeOrb(map7ElectricShared, 750 + i, twinRad);
+        twin.position.copy(twinPos);
+        twin.name = `electric-orb-twin-${i}`;
+        twin.userData.orbitAsteroid = {
+          presetIndex: (i + 5) % ASTEROID_MOTION_PRESET_COUNT,
+          baseX: twinPos.x,
+          baseY: twinPos.y,
+          baseZ: twinPos.z,
+          ampX: 22,
+          ampY: 12,
+          ampZ: 12,
+          speed: 0.48 + random() * 0.25,
+          phase: random() * Math.PI * 2,
+          rotX: 0.35,
+          rotY: -0.42,
+          rotZ: 0.25,
+        };
+        map7ElectricOrbs.push({
+          obj: twin,
+          node: {
+            x: twinPos.x,
+            y: twinPos.y,
+            z: twinPos.z,
+            radius: twinRad,
+            repelX: 0,
+            repelY: 0,
+            repelZ: 0,
+            velX: 0,
+            velY: 0,
+            velZ: 0,
+            sparkTimer: 0,
+          },
+        });
+        worldGroup.add(twin);
+      }
+    }
   }
 
-  // 2. 18 Distant Drifting Asteroid Belt Rocks (varied sizes from 14m up to colossal 95m monoliths!)
+  // 2. 18 Distant Drifting Asteroid Belt Rocks (or Map 5 Clouds / Map 6 Mines / Map 7 Electric Orbs / Map 8 Space Junk!)
   for (let i = 0; i < 18; i++) {
     const t = random() * 0.94 + 0.03;
     const point = spline.getPointAt(t);
@@ -1947,6 +3247,7 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
     const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
     const side = random() > 0.5 ? 1 : -1;
     const radius = i % 3 === 0 ? 58 + random() * 38 : 15 + random() * 28;
+    const isMap5Cloud = map.index === 5 && Boolean(map5CloudShared) && i % 5 !== 1 && i % 5 !== 3;
     let basePos: THREE.Vector3 | null = null;
     for (let attempt = 0; attempt < 8; attempt++) {
       const cand = point
@@ -1961,28 +3262,78 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
     if (!basePos) continue;
     placedAsteroids.push({ pos: basePos, rad: radius });
 
-    const rock = new THREE.Mesh(asteroidGeos[(i + 1) % asteroidGeos.length], pickMaterial(i + 1));
-    rock.scale.set(
-      radius * (0.85 + random() * 0.38),
-      radius * (0.76 + random() * 0.35),
-      radius * (0.85 + random() * 0.38)
-    );
+    const sx = radius * (0.85 + random() * 0.38);
+    const sy = radius * (0.76 + random() * 0.35);
+    const sz = radius * (0.85 + random() * 0.38);
+
+    let rock: THREE.Object3D;
+    if (map.index === 3 && map3GasShared && (i + 1) % 2 === 1) {
+      const periodSec = 6.2 + (i % 4) * 1.05;
+      const phaseOffset = (i * 1.85 + 2.1) % periodSec;
+      rock = createGasMeteoriteAssembly(map3GasShared, 20 + i, radius, sx, sy, sz, phaseOffset, periodSec);
+    } else if (isMap5Cloud && map5CloudShared) {
+      rock = createVolumetricCloudCluster(map5CloudShared, 600 + i, Math.max(38, radius * 1.35));
+    } else if (map.index === 5 && map5JellyShared) {
+      const jellyRad = Math.min(48, Math.max(16, radius * 0.88));
+      rock = createJellyfishAssembly(map5JellyShared, 600 + i * 5, jellyRad);
+    } else if (map.index === 6 && map6MineShared) {
+      const mineRad = Math.min(34, Math.max(12, radius * 0.65));
+      rock =
+        (i + 1) % 2 === 0
+          ? createBlinkingFiveDotMine(map6MineShared, 650 + i, mineRad)
+          : createSpikedNavalMine(map6MineShared, 650 + i, mineRad);
+    } else if (map.index === 7 && map7ElectricShared) {
+      const orbRad = Math.min(32, Math.max(12, radius * 0.65));
+      rock = createElectricChargeOrb(map7ElectricShared, 780 + i, orbRad);
+    } else if (map.index === 8 && map8JunkShared) {
+      const junkRad = Math.min(44, Math.max(14, radius * 0.78));
+      rock = createSpaceJunkAssembly(map8JunkShared, 850 + i, junkRad);
+    } else if (map.index === 10 && map10LavaShared) {
+      const lavaRad = Math.min(34, Math.max(12, radius * 0.66));
+      rock =
+        (i + 1) % 2 === 0
+          ? createPureMoltenLavaMass(map10LavaShared, 1050 + i, lavaRad)
+          : createCooledMagmaStone(map10LavaShared, 1050 + i, lavaRad);
+    } else {
+      const mat = pickMaterial(i + 1);
+      const geo =
+        map.index === 4 && map4LunarGeos && mat === map4LunarMat
+          ? map4LunarGeos[(i + 1) % map4LunarGeos.length]
+          : asteroidGeos[(i + 1) % asteroidGeos.length];
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.scale.set(sx, sy, sz);
+      rock = mesh;
+    }
     rock.position.copy(basePos);
-    rock.rotation.set(random() * Math.PI * 2, random() * Math.PI * 2, random() * Math.PI * 2);
+    const isMap5BeltJelly = map.index === 5 && !isMap5Cloud && Boolean(map5JellyShared);
+    const isMap10BeltPureLava = map.index === 10 && (i + 1) % 2 === 0;
+    if (!isMap5Cloud && !isMap5BeltJelly && map.index !== 6 && !isMap10BeltPureLava) {
+      rock.rotation.set(random() * Math.PI * 2, random() * Math.PI * 2, random() * Math.PI * 2);
+    } else if (map.index === 6) {
+      rock.lookAt(point);
+    }
     rock.userData.orbitAsteroid = {
+      presetIndex: (i + 7 + map.index * 3) % ASTEROID_MOTION_PRESET_COUNT,
       baseX: basePos.x,
       baseY: basePos.y,
       baseZ: basePos.z,
       ampX: 10 + random() * 18,
-      ampY: 8 + random() * 14,
+      ampY: isMap5Cloud ? 4 + random() * 8 : 8 + random() * 14,
       ampZ: 6 + random() * 12,
-      speed: 0.12 + random() * 0.22,
+      speed: isMap5Cloud ? 0.08 + random() * 0.12 : 0.12 + random() * 0.22,
       phase: random() * Math.PI * 2,
-      rotX: (random() - 0.5) * 0.26,
-      rotY: (random() - 0.5) * 0.30,
-      rotZ: (random() - 0.5) * 0.22,
+      rotX: isMap5Cloud || isMap10BeltPureLava ? 0 : map.index === 6 ? (random() - 0.5) * 0.08 : (random() - 0.5) * 0.26,
+      rotY: isMap5Cloud || isMap10BeltPureLava ? 0 : map.index === 6 ? (random() - 0.5) * 0.12 : (random() - 0.5) * 0.30,
+      rotZ: isMap5Cloud || isMap10BeltPureLava ? 0 : map.index === 6 ? (random() - 0.5) * 0.08 : (random() - 0.5) * 0.22,
     };
     worldGroup.add(rock);
+  }
+
+  if (map5CloudHazards.length > 0) {
+    worldGroup.userData.cloudHazardObjects = map5CloudHazards;
+  }
+  if (map7ElectricOrbs.length > 0) {
+    worldGroup.userData.electricOrbs = map7ElectricOrbs;
   }
 }
 
@@ -2316,6 +3667,12 @@ export function buildSpaceEnvironment(
   skyMesh.frustumCulled = false;
   worldGroup.add(skyMesh);
 
+  // Map 9 Winter Snowstorm: frosty snow planet visible through drifting snow — ZERO stars, dots, structures, or rocks!
+  if (map.index === 9) {
+    addCelestialBody(map, spline, worldGroup, textures);
+    return { skyMesh, ambientParticles: new THREE.Points() };
+  }
+
   const random = seededRandom(map.index * 409 + 7);
   const starSprite = createStarSpriteTexture(worldGroup);
   const starLayers = [
@@ -2378,26 +3735,28 @@ export function buildSpaceEnvironment(
   addMapHeroLandmark(map, spline, worldGroup, textures);
   addAsteroidBelt(map, spline, worldGroup, textures);
 
-  const moonPhoto = loadCachedPlanetPhoto('/assets/planets/planet_moon.jpg');
-  const smallMoon = new THREE.Mesh(
-    new THREE.SphereGeometry(150 + (map.index % 3) * 38, 48, 32),
-    new THREE.MeshStandardMaterial({
-      color: moonPhoto ? 0xeef4ff : profile.secondary,
-      map: moonPhoto,
-      roughness: 0.84,
-      metalness: 0.06,
-      bumpMap: moonPhoto ?? textures.bumpTex,
-      bumpScale: 0.65,
-    })
-  );
-  const moonPoint = spline.getPointAt(0.72);
-  const moonTangent = spline.getTangentAt(0.72).normalize();
-  const moonRight = new THREE.Vector3().crossVectors(moonTangent, new THREE.Vector3(0, 1, 0)).normalize();
-  smallMoon.position.copy(moonPoint).addScaledVector(moonRight, map.index % 2 === 0 ? -3300 : 3300);
-  smallMoon.position.y += 1380 + (map.index % 4) * 155;
-  smallMoon.name = `orbital-moon-${map.index}`;
-  smallMoon.userData.spinRate = 0.012;
-  worldGroup.add(smallMoon);
+  if (map.index !== 6 && map.index !== 9) {
+    const moonPhoto = loadCachedPlanetPhoto('/assets/planets/planet_moon.jpg');
+    const smallMoon = new THREE.Mesh(
+      new THREE.SphereGeometry(150 + (map.index % 3) * 38, 48, 32),
+      new THREE.MeshStandardMaterial({
+        color: moonPhoto ? 0xeef4ff : profile.secondary,
+        map: moonPhoto,
+        roughness: 0.84,
+        metalness: 0.06,
+        bumpMap: moonPhoto ?? textures.bumpTex,
+        bumpScale: 0.65,
+      })
+    );
+    const moonPoint = spline.getPointAt(0.72);
+    const moonTangent = spline.getTangentAt(0.72).normalize();
+    const moonRight = new THREE.Vector3().crossVectors(moonTangent, new THREE.Vector3(0, 1, 0)).normalize();
+    smallMoon.position.copy(moonPoint).addScaledVector(moonRight, map.index % 2 === 0 ? -3300 : 3300);
+    smallMoon.position.y += 1380 + (map.index % 4) * 155;
+    smallMoon.name = `orbital-moon-${map.index}`;
+    smallMoon.userData.spinRate = 0.012;
+    worldGroup.add(smallMoon);
+  }
 
   return { skyMesh, ambientParticles: ambientParticles ?? new THREE.Points() };
 }

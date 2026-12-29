@@ -1,0 +1,265 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PLANES } from './airCatalog';
+import {
+  applyCloudDragSpeed,
+  CLOUD_DRAG_DURATION_SEC,
+  CLOUD_DRAG_SPEED_MULTIPLIER,
+  computeHullControlModifier,
+  getShipHandlingProfile,
+  shapeSteerInput,
+  stepFreeFlightState,
+  yawPitchFromForward,
+  hasReachedFreeFlightFinish,
+  resolveTrackMissilePickupCount,
+  computeRelativeTargetDirection,
+  CORRIDOR_LIMITS,
+  stepCorridorManeuverState,
+} from './flightControlLogic';
+
+test('losing armor never degrades handling; degradation triggers strictly below 20% hull HP', () => {
+  // Full armor + full HP => crisp 100% handling
+  const full = computeHullControlModifier(100, 100, 80);
+  assert.equal(full.degraded, false);
+  assert.equal(full.handlingMult, 1);
+  assert.equal(full.shudderAmp, 0);
+
+  // Armor completely stripped (0 armor) while HP is healthy => still 100% handling!
+  const noArmorFullHp = computeHullControlModifier(100, 100, 0);
+  assert.equal(noArmorFullHp.degraded, false);
+  assert.equal(noArmorFullHp.handlingMult, 1);
+  assert.equal(noArmorFullHp.dampMult, 1);
+  assert.equal(noArmorFullHp.shudderAmp, 0);
+
+  // Armor stripped + exactly 20% HP => still 100% handling (threshold is strictly < 20%)
+  const atTwentyPct = computeHullControlModifier(20, 100, 0);
+  assert.equal(atTwentyPct.degraded, false);
+  assert.equal(atTwentyPct.handlingMult, 1);
+
+  // Below 20% HP => handling noticeably degrades + shudder appears, yet remains controllable
+  const atFifteenPct = computeHullControlModifier(15, 100, 0);
+  assert.equal(atFifteenPct.degraded, true);
+  assert.ok(atFifteenPct.handlingMult < 0.8 && atFifteenPct.handlingMult >= 0.55);
+  assert.ok(atFifteenPct.dampMult < 0.75);
+  assert.ok(atFifteenPct.shudderAmp > 0);
+
+  const critical = computeHullControlModifier(2, 100, 0);
+  assert.equal(critical.degraded, true);
+  assert.ok(critical.handlingMult < atFifteenPct.handlingMult);
+  assert.ok(critical.handlingMult >= 0.55, 'Ship must remain flyable even at critical HP');
+});
+
+test('all 10 ships have balanced, enjoyable handling without sluggish outliers', () => {
+  for (const plane of PLANES) {
+    const prof = getShipHandlingProfile(plane.id, plane.index, plane.handling);
+    assert.ok(
+      prof.yawRate >= 1.2 && prof.yawRate <= 1.85,
+      `${plane.name} yawRate (${prof.yawRate}) must feel responsive and controllable`
+    );
+    assert.ok(
+      prof.pitchRate >= 0.95 && prof.pitchRate <= 1.5,
+      `${plane.name} pitchRate (${prof.pitchRate}) must feel smooth and balanced`
+    );
+    assert.ok(
+      prof.turnDamp >= 9.0 && prof.turnDamp <= 16.0,
+      `${plane.name} turnDamp (${prof.turnDamp}) must avoid heavy sluggish lag`
+    );
+  }
+});
+
+test('free-flight steering allows unrestricted 3D flight far off centerline without rail clamping', () => {
+  const prof = getShipHandlingProfile('strizh_1', 1, 72);
+  const fullControl = computeHullControlModifier(100, 100, 0);
+  const startAngles = yawPitchFromForward({ x: 0, y: 0, z: -1 });
+  let state = {
+    x: 0,
+    y: 0,
+    z: 0,
+    yaw: startAngles.yaw,
+    pitch: startAngles.pitch,
+    yawVel: 0,
+    pitchVel: 0,
+  };
+
+  // Bank hard right and climb for 2.5 seconds — ship should fly far beyond the old 38m rail clamp!
+  for (let i = 0; i < 150; i++) {
+    const res = stepFreeFlightState({
+      state,
+      steerRight: 1,
+      steerUp: 0.65,
+      forwardSpeedUnits: 180,
+      profile: prof,
+      damageMod: fullControl,
+      dt: 1 / 60,
+    });
+    state = res.next;
+  }
+
+  assert.ok(state.x > 100, `Expected free flight far right of centerline (>100m), got x=${state.x.toFixed(1)}`);
+  assert.ok(state.y > 80, `Expected free climb far above old 24m ceiling (>80m), got y=${state.y.toFixed(1)}`);
+
+  // Releasing controls should NOT pull ship back toward centerline!
+  const headingBeforeRelease = state.yaw;
+  for (let i = 0; i < 60; i++) {
+    const res = stepFreeFlightState({
+      state,
+      steerRight: 0,
+      steerUp: 0,
+      forwardSpeedUnits: 180,
+      profile: prof,
+      damageMod: fullControl,
+      dt: 1 / 60,
+    });
+    state = res.next;
+  }
+  assert.ok(
+    Math.abs(state.yaw - headingBeforeRelease) < 0.25,
+    'Releasing controls must hold the pilot heading instead of snapping back to a rail'
+  );
+});
+
+test('wide-corridor mouse steering glides smoothly to altitude and levels out (zero runaway dive/climb)', () => {
+  const prof = getShipHandlingProfile('strizh_1', 1, 72);
+  const fullControl = computeHullControlModifier(100, 100, 0);
+  let state = { offsetX: 0, offsetY: 0, velX: 0, velY: 0 };
+
+  // Slight downward mouse nudge (-0.25) for 3 full seconds should settle gently around ~ -7m and level out!
+  for (let i = 0; i < 180; i++) {
+    state = stepCorridorManeuverState({
+      state,
+      mouseActive: true,
+      mouseNormX: 0,
+      mouseNormY: -0.25,
+      keyRight: 0,
+      keyUp: 0,
+      profile: prof,
+      damageMod: fullControl,
+      dt: 1 / 60,
+    }).next;
+  }
+  assert.ok(
+    state.offsetY < -4 && state.offsetY > -12,
+    `Expected gentle settled downward offset around -7m, got ${state.offsetY.toFixed(2)}`
+  );
+  assert.ok(
+    Math.abs(state.velY) < 0.5,
+    `Ship must level out cleanly instead of diving forever (velY=${state.velY.toFixed(2)})`
+  );
+
+  // Moving mouse up (+0.9) climbs cleanly over tall meteorites (>40m) and holds steady!
+  for (let i = 0; i < 180; i++) {
+    state = stepCorridorManeuverState({
+      state,
+      mouseActive: true,
+      mouseNormX: 0.9,
+      mouseNormY: 0.9,
+      keyRight: 0,
+      keyUp: 0,
+      profile: prof,
+      damageMod: fullControl,
+      dt: 1 / 60,
+    }).next;
+  }
+  assert.ok(state.offsetY > 40 && state.offsetY <= CORRIDOR_LIMITS.maxOffsetUp);
+  assert.ok(state.offsetX > 55 && state.offsetX <= CORRIDOR_LIMITS.maxOffsetX);
+  assert.ok(Math.abs(state.velY) < 0.5 && Math.abs(state.velX) < 0.5);
+});
+
+test('wide-corridor keyboard steering holds position on release without snapping back to center', () => {
+  const prof = getShipHandlingProfile('typhoon_s', 3, 80);
+  const fullControl = computeHullControlModifier(100, 100, 0);
+  let state = { offsetX: 0, offsetY: 0, velX: 0, velY: 0 };
+
+  // Climb up and right for 0.8s to fly over an asteroid
+  for (let i = 0; i < 48; i++) {
+    state = stepCorridorManeuverState({
+      state,
+      mouseActive: false,
+      mouseNormX: 0,
+      mouseNormY: 0,
+      keyRight: 1,
+      keyUp: 1,
+      profile: prof,
+      damageMod: fullControl,
+      dt: 1 / 60,
+    }).next;
+  }
+  const climbedY = state.offsetY;
+  assert.ok(climbedY > 20, `Expected crisp climb over asteroid (>20m), got ${climbedY.toFixed(1)}`);
+
+  // Release keys for 1.5s — ship should level out and STAY at high altitude (no pull back to 0!)
+  for (let i = 0; i < 90; i++) {
+    state = stepCorridorManeuverState({
+      state,
+      mouseActive: false,
+      mouseNormX: 0,
+      mouseNormY: 0,
+      keyRight: 0,
+      keyUp: 0,
+      profile: prof,
+      damageMod: fullControl,
+      dt: 1 / 60,
+    }).next;
+  }
+  assert.ok(state.offsetY >= climbedY, 'Releasing keys must hold altitude rather than pulling back down');
+  assert.ok(Math.abs(state.velY) < 0.25, 'Vertical velocity must damp smoothly to level flight');
+});
+
+test('steer input shaping applies clean deadzone and monotonic smooth curve', () => {
+  assert.equal(shapeSteerInput(0.03), 0);
+  assert.equal(shapeSteerInput(-0.04), 0);
+  assert.ok(shapeSteerInput(0.5) > 0 && shapeSteerInput(0.5) < 0.5);
+  assert.equal(shapeSteerInput(1), 1);
+  assert.equal(shapeSteerInput(-1), -1);
+});
+
+test('finish detection triggers from any free-flight approach angle around finish portal', () => {
+  const finish = { x: 0, y: 120, z: -5000 };
+  // Approaching from wide left/above within portal capture radius
+  assert.equal(hasReachedFreeFlightFinish({ x: -110, y: 170, z: -4980 }, finish, 0.94), true);
+  // Far away should not trigger
+  assert.equal(hasReachedFreeFlightFinish({ x: -400, y: 120, z: -4800 }, finish, 0.94), false);
+});
+
+test('track missile pickup count always spawns 3 to 4 rockets depending on map', () => {
+  assert.equal(resolveTrackMissilePickupCount(2, 7200, 1), 3);
+  assert.equal(resolveTrackMissilePickupCount(3, 9800, 4), 3);
+  assert.equal(resolveTrackMissilePickupCount(3, 12200, 6), 4);
+  assert.equal(resolveTrackMissilePickupCount(4, 14000, 9), 4);
+});
+
+test('relative 3D target direction resolves left/right/up/down accurately during free flight', () => {
+  const ship = { x: 0, y: 50, z: 0 };
+  const fwd = { x: 0, y: 0, z: -1 };
+
+  const rightRocket = computeRelativeTargetDirection(ship, fwd, { x: 45, y: 52, z: -120 });
+  assert.equal(rightRocket.dir, 'right');
+  assert.equal(rightRocket.isAhead, true);
+
+  const leftRocket = computeRelativeTargetDirection(ship, fwd, { x: -42, y: 49, z: -110 });
+  assert.equal(leftRocket.dir, 'left');
+  assert.equal(leftRocket.isAhead, true);
+
+  const highRocket = computeRelativeTargetDirection(ship, fwd, { x: 4, y: 95, z: -110 });
+  assert.equal(highRocket.dir, 'up');
+
+  const lowRocket = computeRelativeTargetDirection(ship, fwd, { x: -2, y: 5, z: -110 });
+  assert.equal(lowRocket.dir, 'down');
+
+  const behindRocket = computeRelativeTargetDirection(ship, fwd, { x: 0, y: 50, z: 120 });
+  assert.equal(behindRocket.isAhead, false);
+});
+
+test('Map 5 volumetric cloud drag reduces speed cleanly inside cloud and recovers to 100% outside', () => {
+  assert.equal(applyCloudDragSpeed(600, 0), 600);
+  const deepInCloud = applyCloudDragSpeed(600, CLOUD_DRAG_DURATION_SEC);
+  assert.ok(
+    Math.abs(deepInCloud - 600 * CLOUD_DRAG_SPEED_MULTIPLIER) < 1e-6,
+    `Expected full cloud drag speed ${600 * CLOUD_DRAG_SPEED_MULTIPLIER}, got ${deepInCloud}`
+  );
+  const exitingCloud = applyCloudDragSpeed(600, CLOUD_DRAG_DURATION_SEC * 0.25);
+  assert.ok(exitingCloud > deepInCloud && exitingCloud < 600);
+});
+
+
+

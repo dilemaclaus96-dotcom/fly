@@ -2,9 +2,22 @@ import * as THREE from 'three';
 import { PlaneDef, PlaneSilhouette } from './airCatalog';
 import { buildKorsarRig } from './models/korsarModel';
 import { buildModernJetRig } from './models/modernJetsBuilder';
+import { buildSpacecraftFleetRig } from './models/spacecraftFleetBuilder';
 import { buildStarshipGlbRig } from './models/shipGlbLoader';
 import { buildStrizhRig } from './models/strizhModel';
 import { createAileronPivot } from './models/aircraftGeoUtils';
+
+const UPLOADED_GLB_PLANE_IDS = new Set<string>([
+  'strizh_1',
+  'korsar_2',
+  'typhoon_s',
+  'yastreb_m',
+  'valkyrie_gt',
+  'buran_9',
+  'phantom_x',
+  'mirage_v',
+  'thunder_s',
+]);
 
 export interface AircraftRig {
   root: THREE.Group;
@@ -427,10 +440,10 @@ export function buildAircraftRig(
 
   const accentMat = new THREE.MeshStandardMaterial({
     color: cfg.accentColor,
-    metalness: isEliteGold ? 0.94 : 0.76,
-    roughness: isEliteGold ? 0.14 : 0.22,
-    emissive: isEliteGold ? cfg.accentColor : 0x000000,
-    emissiveIntensity: isEliteGold ? 0.18 : 0,
+    metalness: 0.78,
+    roughness: 0.22,
+    emissive: 0x000000,
+    emissiveIntensity: 0,
   });
 
   const titaniumMat = new THREE.MeshStandardMaterial({
@@ -1095,8 +1108,11 @@ export function buildPlaneFromDef(
   def: PlaneDef,
   visibleMissiles: number,
   _textures: AircraftTextures,
-  _isSoftwareGl: boolean
+  isSoftwareGl: boolean
 ): AircraftRig {
   void buildModernJetRig;
-  return buildStarshipGlbRig(def, visibleMissiles);
+  if (typeof window !== 'undefined' && UPLOADED_GLB_PLANE_IDS.has(def.id)) {
+    return buildStarshipGlbRig(def, visibleMissiles);
+  }
+  return buildSpacecraftFleetRig(def, visibleMissiles, isSoftwareGl);
 }

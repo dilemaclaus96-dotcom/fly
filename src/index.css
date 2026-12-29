@@ -110,19 +110,11 @@
   animation: flysAddGlow 2.2s ease-in-out infinite;
 }
 
-/* Steady ascending golden FRAME-ONLY glow (Mirage -> Striker -> Falcon Gold) */
-.plane-glow-mirage {
-  filter: drop-shadow(0 0 4px rgba(250, 204, 21, 0.45));
-}
-
-.plane-glow-striker {
-  filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.72))
-    drop-shadow(0 0 12px rgba(245, 158, 11, 0.36));
-}
-
+/* Planes 8, 9, and 10 match all other models with no special golden card glow */
+.plane-glow-mirage,
+.plane-glow-striker,
 .plane-glow-falcon {
-  filter: drop-shadow(0 0 8px rgba(254, 240, 138, 0.94))
-    drop-shadow(0 0 18px rgba(251, 191, 36, 0.72));
+  filter: none;
 }
 
 /* Selected aircraft card: unmistakable electric-blue frame, distinct from rarity colors. */
@@ -137,5 +129,101 @@
   filter: drop-shadow(0 0 7px rgba(56, 189, 248, 0.92))
     drop-shadow(0 0 18px rgba(14, 165, 233, 0.62));
 }
+
+/* Holographic Alien Atlas Cards (Common / Rare / Epic / Legendary) */
+@keyframes holoSweep {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes holoGoldPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 12px rgba(250, 204, 21, 0.32), inset 0 0 14px rgba(253, 224, 71, 0.14);
+  }
+  50% {
+    box-shadow: 0 0 24px rgba(251, 191, 36, 0.62), inset 0 0 22px rgba(254, 240, 138, 0.24);
+  }
+}
+
+.holo-card-common {
+  border-color: rgba(203, 213, 225, 0.36);
+  background: linear-gradient(155deg, rgba(30, 36, 48, 0.96) 0%, rgba(16, 20, 30, 0.98) 100%);
+  box-shadow: inset 0 1px 0 rgba(248, 250, 252, 0.18);
+}
+
+.holo-card-rare {
+  border-color: rgba(56, 189, 248, 0.62);
+  background: linear-gradient(
+    135deg,
+    rgba(14, 34, 56, 0.96) 0%,
+    rgba(19, 24, 42, 0.98) 50%,
+    rgba(12, 42, 64, 0.96) 100%
+  );
+  background-size: 200% 200%;
+  animation: holoSweep 7s ease infinite;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.22), inset 0 1px 0 rgba(125, 211, 252, 0.28);
+}
+
+.holo-card-epic {
+  border-color: rgba(192, 132, 252, 0.72);
+  background: linear-gradient(
+    130deg,
+    rgba(44, 18, 68, 0.96) 0%,
+    rgba(19, 17, 38, 0.98) 48%,
+    rgba(58, 22, 82, 0.96) 100%
+  );
+  background-size: 220% 220%;
+  animation: holoSweep 5.2s ease infinite;
+  box-shadow: 0 0 18px rgba(192, 132, 252, 0.3), inset 0 1px 0 rgba(216, 180, 254, 0.34);
+}
+
+.holo-card-legendary {
+  border-color: rgba(250, 204, 21, 0.92);
+  background: linear-gradient(
+    125deg,
+    rgba(58, 40, 12, 0.97) 0%,
+    rgba(24, 18, 12, 0.98) 45%,
+    rgba(74, 46, 10, 0.97) 100%
+  );
+  background-size: 240% 240%;
+  animation: holoSweep 4.2s ease infinite, holoGoldPulse 3.2s ease-in-out infinite;
+}
+
+.radar-glitch {
+  animation: radarJitter 0.22s steps(2) infinite;
+}
+
+@keyframes radarJitter {
+  0% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  50% {
+    transform: translateX(1.5px);
+    opacity: 0.78;
+  }
+  100% {
+    transform: translateX(-1.5px);
+    opacity: 0.94;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .holo-card-rare,
+  .holo-card-epic,
+  .holo-card-legendary,
+  .radar-glitch {
+    animation: none;
+  }
+}
+
 
 

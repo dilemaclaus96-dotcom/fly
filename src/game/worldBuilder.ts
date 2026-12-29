@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MapDef } from './airCatalog';
-import { buildSpaceEnvironment, getSpaceWorldProfile } from './spaceEnvironment';
+import { buildSpaceEnvironment, createLavaOnlyEmissiveMap, getSpaceWorldProfile } from './spaceEnvironment';
 import { computeMapMissilePickupCount } from './airEconomy';
 import {
   buildMapEncounterSpecs,
@@ -15,6 +15,40 @@ import {
   createRealisticPortalGate,
   type CargoWorldNode,
 } from './cargoAndPortalVisuals';
+import { resolveTrackMissilePickupCount } from './flightControlLogic';
+import {
+  createGraphiteMetalMeteoriteTextures,
+  createLunarCraterTextures,
+  createObsidianMeteoriteTextures,
+  createOceanReefMeteoriteTextures,
+  createVolumetricCloudCluster,
+  createVolumetricCloudSharedResources,
+  type VolumetricCloudSharedResources,
+} from './mapMeteoriteVisuals';
+import {
+  createBlinkingFiveDotMine,
+  createElectricChargeOrb,
+  createElectricChargeOrbSharedResources,
+  createSpaceJunkAssembly,
+  createSpaceJunkSharedResources,
+  createSpaceMineSharedResources,
+  createSpikedNavalMine,
+  type ElectricChargeOrbSharedResources,
+  type SpaceJunkSharedResources,
+  type SpaceMineSharedResources,
+} from './map678Visuals';
+import {
+  createCooledMagmaStone,
+  createMap10LavaSharedResources,
+  createPureMoltenLavaMass,
+  type Map10LavaSharedResources,
+} from './map910Visuals';
+import {
+  createJellyfishAssembly,
+  createJellyfishSharedResources,
+  type JellyfishSharedResources,
+} from './map5Jellyfish';
+import { createBespokeBlenderMissile } from './models/shipGlbLoader';
 
 export type MissilePickupChallengeKind = 'high_climb' | 'low_dive' | 'tunnel_risk';
 
@@ -42,6 +76,10 @@ export interface ObstacleNode {
   doorRight?: THREE.Object3D;
   doorBaseHalfGap?: number;
   bonusVisual?: THREE.Object3D;
+  isCloudHazard?: boolean;
+  cloudRadius?: number;
+  isElectricHazard?: boolean;
+  electricRadius?: number;
 }
 
 export interface AnimatedArrowNode {
@@ -59,6 +97,24 @@ export interface TurretNode {
   pos: THREE.Vector3;
   cooldown: number;
   beaconMat: THREE.MeshBasicMaterial;
+  group: THREE.Group;
+  headGroup: THREE.Group;
+  muzzleLeft: THREE.Object3D;
+  muzzleRight: THREE.Object3D;
+  muzzleFlashMats: [THREE.MeshBasicMaterial, THREE.MeshBasicMaterial];
+  barrelMeshes: [THREE.Mesh, THREE.Mesh];
+  barrelRecoil: [number, number];
+  burstShotsRemaining: number;
+  burstShotTimer: number;
+  barrelToggle: boolean;
+  laserBeam: THREE.Mesh;
+  laserBeamMat: THREE.MeshBasicMaterial;
+  laserCore: THREE.Mesh;
+  laserCoreMat: THREE.MeshBasicMaterial;
+  laserFlashTimer: number;
+  hoverBaseY: number;
+  hoverPhase: number;
+  alive: boolean;
 }
 
 export interface MilitaryBlastEvent {
@@ -76,6 +132,7 @@ export interface WorldTextures {
   skyVolcano: THREE.Texture | null;
   skyOrbital: THREE.Texture | null;
   canyonRock: THREE.Texture | null;
+  asteroidRegolith?: THREE.Texture | null;
   alpineRock: THREE.Texture | null;
   volcanoBasalt: THREE.Texture | null;
   glacierIce: THREE.Texture | null;
@@ -726,6 +783,7 @@ interface BiomeMats {
   easternMat: THREE.Material;
   magmaMat: THREE.Material;
   stoneMeteorMat: THREE.Material;
+  blackMeteorMat: THREE.Material;
   blueMeteorMat: THREE.Material;
   volcanoCalderaMat: THREE.Material;
   orbitalHullMat: THREE.Material;
@@ -736,6 +794,15 @@ interface BiomeMats {
   hydroSteelMat: THREE.Material;
   pagodaGoldMat: THREE.Material;
   forbiddenTex: THREE.Texture;
+  lunarCraterMat?: THREE.Material;
+  graphiteMetalMat?: THREE.Material;
+  oceanReefMat?: THREE.Material;
+  map5CloudShared?: VolumetricCloudSharedResources | null;
+  map5JellyShared?: JellyfishSharedResources | null;
+  map6MineShared?: SpaceMineSharedResources | null;
+  map7ElectricShared?: ElectricChargeOrbSharedResources | null;
+  map8JunkShared?: SpaceJunkSharedResources | null;
+  map10LavaShared?: Map10LavaSharedResources | null;
 }
 
 function buildOrbitalSatellite(
@@ -876,24 +943,82 @@ function buildNeonSquareFrame(
   return frame;
 }
 
-function createHazardAsteroidGeo(seed: number, radius = 1): THREE.BufferGeometry {
-  const geo = new THREE.IcosahedronGeometry(radius, 2);
-  const pos = geo.attributes.position;
+export function createHazardAsteroidGeo(seed: number, radius = 1): THREE.BufferGeometry {
+  const geo = new THREE.IcosahedronGeometry(radius, 3);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const colors = new Float32Array(pos.count * 3);
   const v = new THREE.Vector3();
-  const s1 = seed * 1.43 + 0.5;
-  const s2 = seed * 2.17 + 1.1;
-  const s3 = seed * 0.91 + 2.3;
+  const dir = new THREE.Vector3();
+
+  const s1 = seed * 1.37 + 0.65;
+  const s2 = seed * 2.19 + 1.45;
+  const s3 = seed * 0.87 + 2.75;
+
+  // 5 deterministic concave impact craters with raised ejecta rims
+  const craters: Array<{ center: THREE.Vector3; rad: number; depth: number }> = [
+    { center: new THREE.Vector3(Math.sin(s1), Math.cos(s2), Math.sin(s3)).normalize(), rad: 0.44, depth: 0.25 },
+    { center: new THREE.Vector3(Math.cos(s2), Math.sin(s3), -Math.cos(s1)).normalize(), rad: 0.36, depth: 0.21 },
+    { center: new THREE.Vector3(-Math.sin(s3), Math.cos(s1), Math.sin(s2)).normalize(), rad: 0.32, depth: 0.19 },
+    { center: new THREE.Vector3(Math.sin(s2 + 1.4), -Math.cos(s3), Math.cos(s1 + 0.9)).normalize(), rad: 0.27, depth: 0.16 },
+    { center: new THREE.Vector3(-Math.cos(s1 + 0.6), -Math.sin(s2 + 1.1), -Math.sin(s3 + 0.4)).normalize(), rad: 0.24, depth: 0.14 },
+  ];
+
+  // Pronounced per-seed triaxial asteroid stretch (angular oblong rock, never a smooth sphere)
+  const stretchX = 1.14 + Math.sin(s1 * 1.7) * 0.14;
+  const stretchY = 0.78 + Math.cos(s2 * 1.3) * 0.10;
+  const stretchZ = 1.02 + Math.sin(s3 * 1.9) * 0.14;
+
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
-    const d = v.clone().normalize();
-    const bump =
-      Math.sin(d.x * 3.4 + s1) * Math.cos(d.y * 3.1 + s2) * Math.sin(d.z * 3.6 + s3) * 0.22 +
-      Math.sin(d.x * 7.1 - s2) * Math.cos(d.z * 6.8 + s1) * 0.08;
-    v.copy(d).multiplyScalar(radius * Math.max(0.62, 1 + bump));
-    v.x *= 1.12;
-    v.y *= 0.88;
+    dir.copy(v).normalize();
+
+    // Multi-octave craggy ridged strata + fractured rocky facets
+    const lobe = Math.sin(dir.x * 2.4 + s1) * Math.cos(dir.y * 2.2 + s2) * Math.sin(dir.z * 2.5 + s3);
+    const ridgeRaw = Math.sin(dir.x * 4.8 - s2) * Math.cos(dir.y * 4.4 + s3) * Math.sin(dir.z * 5.1 + s1);
+    const ridge = (1 - Math.abs(ridgeRaw) * 2) * 0.14;
+    const fine = Math.sin(dir.x * 9.3 + dir.z * 7.8 + s2) * Math.cos(dir.y * 8.9 - s1) * 0.055;
+
+    let radial = 1.0 + lobe * 0.22 + ridge + fine;
+    let craterOcclusion = 0;
+    let rimHighlight = 0;
+
+    for (let c = 0; c < craters.length; c++) {
+      const cr = craters[c];
+      const d = dir.distanceTo(cr.center);
+      if (d < cr.rad) {
+        const t = 1 - d / cr.rad;
+        const bowl = t * t;
+        radial -= bowl * cr.depth;
+        craterOcclusion = Math.max(craterOcclusion, bowl);
+      } else if (d < cr.rad + 0.11) {
+        const rim = 1 - Math.abs(d - (cr.rad + 0.045)) / 0.065;
+        if (rim > 0) {
+          radial += rim * cr.depth * 0.34;
+          rimHighlight = Math.max(rimHighlight, rim);
+        }
+      }
+    }
+
+    const finalR = radius * Math.max(0.54, radial);
+    v.copy(dir).multiplyScalar(finalR);
+    v.x *= stretchX;
+    v.y *= stretchY;
+    v.z *= stretchZ;
     pos.setXYZ(i, v.x, v.y, v.z);
+
+    // Per-vertex crevice & crater ambient occlusion shading: dark crater bowls/fissures, crisp sunlit rims
+    const heightNorm = THREE.MathUtils.clamp((radial - 0.62) / 0.62, 0, 1);
+    const shade = THREE.MathUtils.clamp(
+      0.56 + heightNorm * 0.48 - craterOcclusion * 0.32 + rimHighlight * 0.18 + Math.max(0, ridge) * 0.65,
+      0.38,
+      1.16
+    );
+    colors[i * 3] = shade;
+    colors[i * 3 + 1] = shade * 0.99;
+    colors[i * 3 + 2] = shade * 0.98;
   }
+
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
   return geo;
 }
@@ -927,15 +1052,27 @@ function buildBiomeObstacle(
   let bonusVisual: THREE.Object3D | undefined;
 
   const spaceProfile = getSpaceWorldProfile(map.index);
-  // Map-dependent stone, blue icy, and orange lava meteorites (ZERO metallic asteroids!)
   const pickMeteorMat = (seed: number) => {
+    const m = Math.abs(seed);
+    // STRICTLY Map 2 ONLY: black obsidian & molten lava-veined meteorites (zero blue meteorites!)
+    if (map.index === 2) {
+      return m % 2 === 0 ? mats.blackMeteorMat : mats.magmaMat;
+    }
+    // STRICTLY Map 4 ONLY: lunar crater & forged metallic silver-graphite meteorites!
+    if (map.index === 4 && mats.lunarCraterMat && mats.graphiteMetalMat) {
+      return m % 5 === 0 || m % 5 === 2 ? mats.graphiteMetalMat : mats.lunarCraterMat;
+    }
+    // STRICTLY Map 5 ONLY: wet bioluminescent ocean-reef meteorites paired with volumetric clouds!
+    if (map.index === 5 && mats.oceanReefMat) {
+      return mats.oceanReefMat;
+    }
     if (spaceProfile.body === 'ice' || spaceProfile.body === 'crystal') {
-      return seed % 3 === 0 ? mats.stoneMeteorMat : mats.blueMeteorMat;
+      return m % 3 === 0 ? mats.stoneMeteorMat : mats.blueMeteorMat;
     }
     if (spaceProfile.body === 'star' || map.theme === 'volcano') {
-      return seed % 3 === 0 ? mats.stoneMeteorMat : mats.magmaMat;
+      return m % 2 === 0 ? mats.magmaMat : mats.stoneMeteorMat;
     }
-    return seed % 4 === 0 ? mats.magmaMat : seed % 4 === 3 ? mats.blueMeteorMat : mats.stoneMeteorMat;
+    return m % 2 === 0 ? mats.stoneMeteorMat : mats.blueMeteorMat;
   };
   const rockMat = pickMeteorMat(spec.id);
   const hazardMat = new THREE.MeshBasicMaterial({
@@ -943,7 +1080,50 @@ function buildBiomeObstacle(
     toneMapped: false,
   });
 
+  let isElectricHazard = false;
+  let electricRadius: number | undefined;
+
   const makeMovingRock = (radius: number, seed: number, mat: THREE.Material = pickMeteorMat(seed)) => {
+    if (map.index === 5 && mats.map5JellyShared) {
+      // Map 5: ZERO meteorites — majestic undulating jellyfish upright in the flight lane!
+      return createJellyfishAssembly(mats.map5JellyShared, seed, radius * 1.48);
+    }
+    if (map.index === 6 && mats.map6MineShared) {
+      const mine =
+        Math.abs(seed) % 2 === 0
+          ? createBlinkingFiveDotMine(mats.map6MineShared, seed, radius * 1.05)
+          : createSpikedNavalMine(mats.map6MineShared, seed, radius * 1.12);
+      if (Math.abs(seed) % 2 === 0) {
+        mine.rotation.set(0, Math.PI, 0);
+      } else {
+        mine.rotation.set(seed * 0.5, seed * 0.8, seed * 0.3);
+        spinPivots.push(mine);
+      }
+      return mine;
+    }
+    if (map.index === 7 && mats.map7ElectricShared) {
+      isElectricHazard = true;
+      electricRadius = Math.max(electricRadius ?? 0, radius * 1.2);
+      const orb = createElectricChargeOrb(mats.map7ElectricShared, seed, radius * 1.06);
+      orb.rotation.set(seed * 0.4, seed * 0.7, seed * 0.3);
+      spinPivots.push(orb);
+      return orb;
+    }
+    if (map.index === 8 && mats.map8JunkShared) {
+      const junk = createSpaceJunkAssembly(mats.map8JunkShared, seed, radius * 1.05);
+      junk.rotation.set(seed * 0.6, seed * 0.9, seed * 0.4);
+      spinPivots.push(junk);
+      return junk;
+    }
+    if (map.index === 10 && mats.map10LavaShared) {
+      if (Math.abs(Math.floor(seed)) % 2 === 0) {
+        return createPureMoltenLavaMass(mats.map10LavaShared, seed, radius * 1.04);
+      }
+      const cooled = createCooledMagmaStone(mats.map10LavaShared, seed, radius * 1.08);
+      cooled.rotation.set(seed * 0.7, seed * 1.1, seed * 0.4);
+      spinPivots.push(cooled);
+      return cooled;
+    }
     const rock = new THREE.Mesh(createHazardAsteroidGeo(seed, radius), mat);
     rock.rotation.set(seed * 0.7, seed * 1.1, seed * 0.4);
     spinPivots.push(rock);
@@ -951,7 +1131,25 @@ function buildBiomeObstacle(
   };
   void rockMat;
 
-  if (spec.kind === 'drone_wave' || spec.kind === 'aa_flak_curtain') {
+  // Map 5 ONLY: ~55% of non-drone track obstacles become lush Volumetric 3D Storm Clouds
+  // that slow down BOTH player and rivals on pass-through with ZERO damage!
+  const isMap5CloudObstacle =
+    map.index === 5 &&
+    Boolean(mats.map5CloudShared) &&
+    spec.kind !== 'drone_wave' &&
+    spec.kind !== 'aa_flak_curtain' &&
+    spec.id % 5 !== 1 &&
+    spec.id % 5 !== 3;
+  let isCloudHazard = false;
+  let cloudRadius: number | undefined;
+
+  if (isMap5CloudObstacle && mats.map5CloudShared) {
+    isCloudHazard = true;
+    const rad = Math.max(19, Math.min(30, (spec.pillarRadius || 12) * 1.55));
+    cloudRadius = rad;
+    const cloudCluster = createVolumetricCloudCluster(mats.map5CloudShared, spec.id * 37 + 5, rad);
+    group.add(cloudCluster);
+  } else if (spec.kind === 'drone_wave' || spec.kind === 'aa_flak_curtain') {
     // Sleek futuristic enemy interceptor drone squadron (no boxy turrets or arches!)
     const droneCount = spec.kind === 'drone_wave' ? 3 : 2;
     for (let i = 0; i < droneCount; i++) {
@@ -1021,6 +1219,10 @@ function buildBiomeObstacle(
     doorRight,
     doorBaseHalfGap,
     bonusVisual,
+    isCloudHazard,
+    cloudRadius,
+    isElectricHazard,
+    electricRadius,
   };
 }
 
@@ -1417,26 +1619,6 @@ const MAP_SIGNATURES: Partial<Record<MapDef['id'], MapSignatureSpec>> = {
   storm_sea: { kind: 'airship', t: 0.48, side: -1, elevation: 225, scale: 1.15, primary: 0x24495b, accent: 0x57eaff },
   volcano: { kind: 'skyline', t: 0.72, side: 1, elevation: 210, scale: 1.12, primary: 0x252c45, accent: 0xffb35b },
   stratosphere: { kind: 'orbital', t: 0.55, side: -1, elevation: 245, scale: 1.12, primary: 0x475569, accent: 0xffd66e },
-  red_mesa_rally: { kind: 'obelisk', t: 0.32, side: 1, elevation: 200, scale: 1.2, primary: 0x9a4b2b, accent: 0xf59e0b },
-  iron_fortress: { kind: 'airship', t: 0.66, side: -1, elevation: 205, scale: 1.05, primary: 0x475569, accent: 0xef4444 },
-  pine_avalanche: { kind: 'fortress', t: 0.38, side: 1, elevation: 235, scale: 1.15, primary: 0x64748b, accent: 0xe0f2fe },
-  aurora_drift: { kind: 'crystal', t: 0.7, side: -1, elevation: 235, scale: 1.25, primary: 0x38bdf8, accent: 0xa78bfa },
-  crimson_pagoda: { kind: 'skyline', t: 0.44, side: 1, elevation: 205, scale: 1.2, primary: 0x991b1b, accent: 0xfbbf24 },
-  mirage_dunes: { kind: 'skyline', t: 0.74, side: -1, elevation: 190, scale: 1.25, primary: 0xb77936, accent: 0x38bdf8 },
-  cyber_grid: { kind: 'spire', t: 0.35, side: 1, elevation: 220, scale: 1.2, primary: 0x312e81, accent: 0xf472b6 },
-  maelstrom_dive: { kind: 'vent', t: 0.62, side: -1, elevation: 250, scale: 1.2, primary: 0x334155, accent: 0x67e8f9 },
-  magma_ridge: { kind: 'pagoda', t: 0.4, side: 1, elevation: 210, scale: 1.3, primary: 0x292524, accent: 0xf97316 },
-  solar_ring: { kind: 'orbital', t: 0.72, side: -1, elevation: 260, scale: 1.2, primary: 0x334155, accent: 0xfde047 },
-  obsidian_canyon: { kind: 'crystal', t: 0.6, side: 1, elevation: 250, scale: 1.4, primary: 0x426c80, accent: 0x6cf3ff },
-  bunker_gauntlet: { kind: 'pagoda', t: 0.34, side: -1, elevation: 250, scale: 1.35, primary: 0x3e4b79, accent: 0xffd36f },
-  thunder_peaks: { kind: 'spire', t: 0.68, side: 1, elevation: 285, scale: 1.45, primary: 0x51417d, accent: 0x9b8cff },
-  frostbite_chasm: { kind: 'airship', t: 0.4, side: -1, elevation: 270, scale: 1.5, primary: 0x3b7183, accent: 0x75f1ff },
-  amber_metropolis: { kind: 'skyline', t: 0.72, side: 1, elevation: 255, scale: 1.45, primary: 0x68434b, accent: 0xffd16c },
-  sirocco_sprint: { kind: 'crystal', t: 0.42, side: -1, elevation: 250, scale: 1.5, primary: 0x49446d, accent: 0x7beeff },
-  midnight_overdrive: { kind: 'fortress', t: 0.68, side: 1, elevation: 270, scale: 1.45, primary: 0x29354f, accent: 0x8feaff },
-  kraken_trench: { kind: 'vent', t: 0.4, side: -1, elevation: 285, scale: 1.45, primary: 0x23475b, accent: 0x52e7ff },
-  inferno_core: { kind: 'obelisk', t: 0.64, side: 1, elevation: 255, scale: 1.6, primary: 0x211c33, accent: 0xb7a3ff },
-  zenith_orbit: { kind: 'orbital', t: 0.52, side: -1, elevation: 305, scale: 1.55, primary: 0x405b86, accent: 0xffdf82 },
 };
 
 function createChamferedLandmarkBox(width: number, height: number, depth: number): THREE.ExtrudeGeometry {
@@ -1791,14 +1973,22 @@ export function buildRaceWorld(
     emissiveIntensity: 0.22,
   });
 
-  const magmaTiled = makeTiledTexture(textures.obsMagma || textures.volcanoBasalt, 2.0, 2.0);
+  const magmaTiled = makeTiledTexture(
+    textures.volcanoBasalt ?? textures.canyonRock ?? null,
+    2.0,
+    2.0
+  );
   const magmaMat = new THREE.MeshStandardMaterial({
-    color: 0xff9f4a,
+    color: 0xd8c6bc,
     map: magmaTiled,
-    emissive: 0xff4500,
-    emissiveIntensity: 1.15,
-    roughness: 0.3,
-    metalness: 0.2,
+    bumpMap: magmaTiled ?? textures.bumpTex,
+    bumpScale: 1.35,
+    emissive: 0xff4d12,
+    emissiveMap: magmaTiled,
+    emissiveIntensity: 0.72,
+    roughness: 0.72,
+    metalness: 0.14,
+    vertexColors: true,
   });
 
   let rawObsTex: THREE.Texture | null = textures.obsCanyonBronze;
@@ -1961,27 +2151,172 @@ export function buildRaceWorld(
   const militaryBlastEvents: MilitaryBlastEvent[] = [];
 
 
-  const stoneRockTex = makeTiledTexture(textures.canyonRock || textures.volcanoBasalt, 2.0, 2.0);
+  const stoneRockTex = makeTiledTexture(textures.canyonRock ?? null, 2.0, 2.0);
+
+  // 1. Rocky silicate meteorite — weathered stratified canyon stone with deep crater AO crevices
   const stoneMeteorMat = new THREE.MeshStandardMaterial({
-    color: 0xaab4c4,
+    color: 0xd4c8b8,
     map: stoneRockTex,
     bumpMap: stoneRockTex ?? textures.bumpTex,
-    bumpScale: 0.78,
+    bumpScale: 1.45,
     roughness: 0.88,
-    metalness: 0.04,
+    metalness: 0.06,
+    emissive: 0x1c1917,
+    emissiveIntensity: 0.12,
+    vertexColors: true,
   });
 
-  const blueIceTex = makeTiledTexture(textures.glacierIce, 2.0, 2.0);
-  const blueMeteorMat = new THREE.MeshStandardMaterial({
-    color: 0xe8f7ff,
+  // 2. Classic black basalt meteorite — photorealistic raw volcanic dark stone wrap strictly on Map 2 (zero plastic sheen!), original dark basalt elsewhere
+  const registerWorldTex = (tex: THREE.Texture) => {
+    const list = (worldGroup.userData.spaceGeneratedTextures as THREE.Texture[] | undefined) ?? [];
+    list.push(tex);
+    worldGroup.userData.spaceGeneratedTextures = list;
+    return tex;
+  };
+  const map2ObsidianTex = map.index === 2 ? createObsidianMeteoriteTextures(registerWorldTex) : null;
+  const blackMeteorMat: THREE.MeshStandardMaterial =
+    map.index === 2 && map2ObsidianTex
+      ? new THREE.MeshStandardMaterial({
+          color: 0xd4d8e0,
+          map: map2ObsidianTex.albedoTex,
+          bumpMap: map2ObsidianTex.bumpTex,
+          bumpScale: 2.8,
+          roughnessMap: map2ObsidianTex.roughnessTex,
+          roughness: 0.94,
+          metalness: 0.12,
+          emissive: 0x050608,
+          emissiveIntensity: 0.04,
+          vertexColors: true,
+        })
+      : new THREE.MeshStandardMaterial({
+          color: 0x383f4d,
+          map: stoneRockTex,
+          bumpMap: stoneRockTex ?? textures.bumpTex,
+          bumpScale: 1.5,
+          roughness: 0.78,
+          metalness: 0.14,
+          emissive: 0x0d121c,
+          emissiveIntensity: 0.14,
+          vertexColors: true,
+        });
+
+  // Strictly Map 2 ONLY: authentic photographic fractured basalt magma material with molten fissure emissive mask
+  let effectiveMagmaMat: THREE.MeshStandardMaterial = magmaMat;
+  if (map.index === 2) {
+    const map2LavaEmissive = createLavaOnlyEmissiveMap(textures.volcanoBasalt ?? textures.canyonRock, 2.0);
+    effectiveMagmaMat = new THREE.MeshPhysicalMaterial({
+      color: 0xd8d2ce,
+      map: magmaTiled,
+      bumpMap: magmaTiled ?? textures.bumpTex,
+      bumpScale: 2.0,
+      roughness: 0.64,
+      metalness: 0.18,
+      clearcoat: 0.24,
+      clearcoatRoughness: 0.4,
+      envMapIntensity: 1.2,
+      emissive: 0xff6218,
+      emissiveMap: map2LavaEmissive ?? magmaTiled,
+      emissiveIntensity: 2.1,
+      vertexColors: true,
+    });
+  }
+
+  // 3. Blue cryo-ice comet meteorite — fractured glacial crystal surface with deep sapphire crevasses & frosted clearcoat
+  const blueIceTex = makeTiledTexture(textures.glacierIce ?? null, 2.0, 2.0);
+  const blueMeteorMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd4f1ff,
     map: blueIceTex,
     bumpMap: blueIceTex ?? textures.bumpTex,
-    bumpScale: 0.65,
-    roughness: 0.34,
-    metalness: 0.14,
-    emissive: 0x38bdf8,
-    emissiveIntensity: 0.24,
+    bumpScale: 1.25,
+    roughness: 0.28,
+    metalness: 0.12,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.22,
+    emissive: 0x0e4d6c,
+    emissiveIntensity: 0.18,
+    vertexColors: true,
   });
+
+  // Map 4 ONLY: lunar crater & metallic silver-graphite obstacle materials
+  let map4LunarCraterMat: THREE.MeshStandardMaterial | undefined;
+  let map4GraphiteMetalMat: THREE.MeshStandardMaterial | undefined;
+  if (map.index === 4) {
+    const lTex = createLunarCraterTextures(registerWorldTex);
+    map4LunarCraterMat = new THREE.MeshStandardMaterial({
+      color: 0xf4f6fa,
+      map: lTex.albedoTex,
+      bumpMap: lTex.bumpTex,
+      bumpScale: 2.95,
+      roughnessMap: lTex.roughnessTex,
+      roughness: 0.95,
+      metalness: 0.02,
+      emissive: 0x161b24,
+      emissiveIntensity: 0.10,
+      vertexColors: true,
+    });
+    const gTex = createGraphiteMetalMeteoriteTextures(registerWorldTex);
+    map4GraphiteMetalMat = new THREE.MeshStandardMaterial({
+      color: 0xc8d2de,
+      map: gTex.albedoTex,
+      bumpMap: gTex.bumpTex,
+      bumpScale: 2.75,
+      roughnessMap: gTex.roughnessTex,
+      roughness: 0.96,
+      metalnessMap: gTex.metalnessTex,
+      metalness: 0.92,
+      envMapIntensity: 2.2,
+      emissive: 0x0b1018,
+      emissiveIntensity: 0.08,
+      vertexColors: true,
+    });
+  }
+
+  // Map 5 ONLY: volumetric 3D storm clouds + wet bioluminescent ocean-reef meteorite obstacles
+  let map5OceanReefMat: THREE.MeshStandardMaterial | undefined;
+  let map5CloudShared: VolumetricCloudSharedResources | null = null;
+  let map5JellyShared: JellyfishSharedResources | null = null;
+  if (map.index === 5) {
+    map5CloudShared = createVolumetricCloudSharedResources(registerWorldTex);
+    map5JellyShared = createJellyfishSharedResources(registerWorldTex);
+    const oTex = createOceanReefMeteoriteTextures(registerWorldTex);
+    map5OceanReefMat = new THREE.MeshStandardMaterial({
+      color: 0xd8eef6,
+      map: oTex.albedoTex,
+      bumpMap: oTex.bumpTex,
+      bumpScale: 2.6,
+      roughnessMap: oTex.roughnessTex,
+      roughness: 0.85,
+      metalness: 0.14,
+      emissive: 0xff3b22,
+      emissiveMap: oTex.emissiveTex,
+      emissiveIntensity: 1.25,
+      vertexColors: true,
+    });
+  }
+
+  // Map 6 ONLY: Two distinct Space Mine types (5-dot blinking spherical mine + spiked naval contact mine)
+  let map6MineShared: SpaceMineSharedResources | null = null;
+  if (map.index === 6) {
+    map6MineShared = createSpaceMineSharedResources(registerWorldTex);
+  }
+
+  // Map 7 ONLY: Electric Charge Orbs with crackling cyan-violet discharges
+  let map7ElectricShared: ElectricChargeOrbSharedResources | null = null;
+  if (map.index === 7) {
+    map7ElectricShared = createElectricChargeOrbSharedResources(registerWorldTex);
+  }
+
+  // Map 8 ONLY: Detailed multi-part realistic Space Junk assemblies
+  let map8JunkShared: SpaceJunkSharedResources | null = null;
+  if (map.index === 8) {
+    map8JunkShared = createSpaceJunkSharedResources(registerWorldTex);
+  }
+
+  // Map 10 ONLY: Pure molten dripping lava masses + dark cooled solidified magma stones
+  let map10LavaShared: Map10LavaSharedResources | null = null;
+  if (map.index === 10) {
+    map10LavaShared = createMap10LavaSharedResources(registerWorldTex);
+  }
 
   const obstacles: ObstacleNode[] = [];
   const animatedArrows: AnimatedArrowNode[] = [];
@@ -1992,8 +2327,9 @@ export function buildRaceWorld(
     timberMat,
     africanMat,
     easternMat,
-    magmaMat,
+    magmaMat: effectiveMagmaMat,
     stoneMeteorMat,
+    blackMeteorMat,
     blueMeteorMat,
     volcanoCalderaMat,
     orbitalHullMat,
@@ -2004,10 +2340,28 @@ export function buildRaceWorld(
     hydroSteelMat,
     pagodaGoldMat,
     forbiddenTex,
+    lunarCraterMat: map4LunarCraterMat,
+    graphiteMetalMat: map4GraphiteMetalMat,
+    oceanReefMat: map5OceanReefMat,
+    map5CloudShared,
+    map5JellyShared,
+    map6MineShared,
+    map7ElectricShared,
+    map8JunkShared,
+    map10LavaShared,
   };
+
+  // 6b. Unique per-map square cargo container on monumental glowing orbital anti-grav platform (built FIRST so obstacles stay clear!)
+  const cargoNode = buildMapCargoNode(map, spline, worldGroup, biomeMats.stoneMeteorMat);
+  const cargoPadPos = cargoNode.platformGroup.position;
+  const cargoCratePos = cargoNode.baseCrateWorldPos;
 
   const encounterSpecs = buildMapEncounterSpecs(map, profile.archGapRadius, profile.damageScale);
   for (const spec of encounterSpecs) {
+    // Map 9: Zero meteorites or obstacles — heavy rain & low visibility is the sole hazard!
+    if (map.index === 9) continue;
+    // Guarantee ZERO meteorites or obstacles sit on or swing across the cargo platform pickup area!
+    if (Math.abs(spec.t - cargoNode.t) < 0.052) continue;
     const obsNode = buildBiomeObstacle(
       spec,
       spline,
@@ -2016,12 +2370,75 @@ export function buildRaceWorld(
       p.ringAccent,
       animatedArrows
     );
+    const swayPad = (spec.motionAmp || 0) + Math.max(spec.gapRadius || 16, spec.pillarRadius || 16) + 175;
+    if (
+      obsNode.basePos.distanceTo(cargoPadPos) < swayPad ||
+      obsNode.basePos.distanceTo(cargoCratePos) < swayPad
+    ) {
+      continue;
+    }
     worldGroup.add(obsNode.group);
     obstacles.push(obsNode);
   }
 
-  // 5b. Floating AA turrets removed for clean open-space flight (combat relies on rival starfighters & moving space hazards).
+  // 5b. High-detail Military-Grade Levitating Orbital Rail-Defense Turrets (PBR hull armor, ion thruster pods, electro-optic sensor & twin rail-plasma cannons!)
   const turrets: TurretNode[] = [];
+  const turretCount = Math.max(2, Math.min(5, profile.turretCount || 3));
+  const turretArmorMat = new THREE.MeshPhysicalMaterial({
+    color: 0x8fa5bf,
+    map: orbitalHullTiled,
+    bumpMap: textures.bumpTex,
+    bumpScale: 0.52,
+    metalness: 0.58,
+    roughness: 0.34,
+    emissive: 0x0c1726,
+    emissiveIntensity: 0.38,
+    clearcoat: 0.32,
+    clearcoatRoughness: 0.26,
+  });
+  const turretGunmetalMat = new THREE.MeshPhysicalMaterial({
+    color: 0xb6c7dc,
+    map: hydroSteelTiled,
+    bumpMap: textures.bumpTex,
+    bumpScale: 0.42,
+    metalness: 0.7,
+    roughness: 0.26,
+    emissive: 0x0e1826,
+    emissiveIntensity: 0.28,
+    clearcoat: 0.28,
+    clearcoatRoughness: 0.22,
+  });
+  const turretDarkChassisMat = new THREE.MeshStandardMaterial({
+    color: 0x2f3c4e,
+    bumpMap: textures.bumpTex,
+    bumpScale: 0.34,
+    metalness: 0.54,
+    roughness: 0.44,
+    emissive: 0x070d16,
+    emissiveIntensity: 0.25,
+  });
+  const turretCopperCoilMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd97706,
+    metalness: 0.92,
+    roughness: 0.2,
+    emissive: 0x5c1d0c,
+    emissiveIntensity: 0.45,
+    clearcoat: 0.35,
+  });
+  const turretAccentMat = new THREE.MeshBasicMaterial({
+    color: 0xff2d48,
+    toneMapped: false,
+  });
+  const turretHeatVentMat = new THREE.MeshBasicMaterial({
+    color: 0xff7a22,
+    toneMapped: false,
+  });
+  const turretRepulsorMat = new THREE.MeshBasicMaterial({
+    color: 0x38f2ff,
+    transparent: true,
+    opacity: 0.88,
+    toneMapped: false,
+  });
 
   // 6. NO start portal (open deep-space launch!) + COLOSSAL mesmerizing astral finish jumpgate portal!
   void createStartFinishGantry;
@@ -2033,10 +2450,7 @@ export function buildRaceWorld(
 
   const portalVortexUniforms = [finishGantry.vortexUniforms];
 
-  // 6b. Unique per-map square cargo container on clean beveled titanium platform (zero protruding poles, tricky asteroid-flanked spot)
-  const cargoNode = buildMapCargoNode(map, spline, worldGroup, biomeMats.stoneMeteorMat);
-
-  // Shared soft additive radial glow textures positioned BEHIND pickups (never slicing across or covering!)
+  // Shared soft additive radial glow textures positioned BEHIND pickups & thrusters
   const makeRadialGlowTex = (inner: string, mid: string, outer: string) => {
     const c = document.createElement('canvas');
     c.width = 128;
@@ -2053,40 +2467,480 @@ export function buildRaceWorld(
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   };
-  // Combat amber/crimson missile badge ("Г—1" rocket icon вЂ” ZERO green medkit "+" cross!)
-  const makeRocketBadgeTex = () => {
-    const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
-    const ctx = c.getContext('2d')!;
-    ctx.clearRect(0, 0, 128, 128);
-    ctx.save();
-    ctx.translate(64, 64);
-    ctx.rotate(Math.PI / 4);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-    ctx.fillRect(-38, -38, 76, 76);
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = '#f97316';
-    ctx.strokeRect(-38, -38, 76, 76);
-    ctx.restore();
-    // Crisp white rocket silhouette + "Г—1" label
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 42px "Chakra Petch", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('Г—1', 64, 67);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  };
 
-  // 7. Track coins/crystals, legacy orange pickups, and track arrows removed cleanly per user request.
+  const cyanHaloTex = makeRadialGlowTex(
+    'rgba(103, 232, 249, 0.95)',
+    'rgba(56, 232, 255, 0.42)',
+    'rgba(14, 165, 233, 0.12)'
+  );
+  const amberGlowTex = makeRadialGlowTex(
+    'rgba(254, 243, 199, 0.96)',
+    'rgba(251, 146, 60, 0.55)',
+    'rgba(249, 115, 22, 0.12)'
+  );
+
+  // Populate Orbital Laser Defense Turrets along the track (offset cleanly from cargo platform)
+  const turretLaserOuterGeo = new THREE.CylinderGeometry(0.55, 0.55, 1, 8, 1, true);
+  turretLaserOuterGeo.rotateX(Math.PI / 2);
+  turretLaserOuterGeo.translate(0, 0, 0.5);
+  const turretLaserCoreGeo = new THREE.CylinderGeometry(0.18, 0.18, 1, 6, 1, true);
+  turretLaserCoreGeo.rotateX(Math.PI / 2);
+  turretLaserCoreGeo.translate(0, 0, 0.5);
+
+  const upVec = new THREE.Vector3(0, 1, 0);
+  const tmpTan = new THREE.Vector3();
+  const tmpRight = new THREE.Vector3();
+
+  for (let ti = 0; ti < turretCount; ti++) {
+    let t = turretCount === 1 ? 0.48 : 0.175 + (ti / Math.max(1, turretCount - 1)) * 0.66;
+    if (Math.abs(t - cargoNode.t) < 0.055) {
+      t = Math.min(0.88, cargoNode.t + 0.068);
+    }
+    const basePt = spline.getPointAt(t);
+    spline.getTangentAt(t, tmpTan).normalize();
+    tmpRight.crossVectors(tmpTan, upVec).normalize();
+
+    const side = ti % 2 === 0 ? 1 : -1;
+    const lateral = (34 + ((ti * 7 + map.index * 3) % 12)) * side;
+    const vert = ti === 0 ? 5.5 : ((ti % 3) - 1) * 7.5;
+    const turretPos = basePt
+      .clone()
+      .addScaledVector(tmpRight, lateral)
+      .addScaledVector(upVec, vert);
+
+    const g = new THREE.Group();
+    g.name = `orbital-laser-turret-${ti}`;
+    g.position.copy(turretPos);
+
+    // 1. Armored octagonal gyro-stabilizer hull + geared azimuth bearing + 4 ion thruster pods
+    const upperBaseRing = new THREE.Mesh(new THREE.CylinderGeometry(4.55, 5.1, 1.35, 8), turretArmorMat);
+    upperBaseRing.position.y = -1.65;
+    g.add(upperBaseRing);
+
+    const lowerBaseHull = new THREE.Mesh(new THREE.CylinderGeometry(4.85, 2.85, 2.1, 8), turretDarkChassisMat);
+    lowerBaseHull.position.y = -3.35;
+    g.add(lowerBaseHull);
+
+    // Geared machined azimuth turntable collar supporting the rotating weapon head
+    const bearingCollar = new THREE.Mesh(new THREE.CylinderGeometry(3.35, 3.65, 0.9, 16), turretGunmetalMat);
+    bearingCollar.position.y = -0.58;
+    g.add(bearingCollar);
+    const bearingRim = new THREE.Mesh(new THREE.TorusGeometry(3.52, 0.24, 8, 24), turretDarkChassisMat);
+    bearingRim.rotation.x = Math.PI / 2;
+    bearingRim.position.y = -0.95;
+    g.add(bearingRim);
+
+    // Central bottom anti-grav repulsor core + soft volumetric thruster glow
+    const repulsorRing = new THREE.Mesh(new THREE.TorusGeometry(2.65, 0.28, 8, 24), turretRepulsorMat);
+    repulsorRing.rotation.x = Math.PI / 2;
+    repulsorRing.position.y = -4.42;
+    g.add(repulsorRing);
+
+    const hoverGlow = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: cyanHaloTex,
+        color: 0x38f2ff,
+        transparent: true,
+        opacity: 0.62,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    hoverGlow.position.y = -5.0;
+    hoverGlow.scale.set(11.5, 11.5, 1);
+    g.add(hoverGlow);
+
+    // 4 heavy armored outrigger struts terminating in dedicated cylindrical ion thruster pods
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.35, 3.8), turretArmorMat);
+      strut.position.set(Math.cos(a) * 4.4, -1.9, Math.sin(a) * 4.4);
+      strut.rotation.y = -a + Math.PI / 2;
+      g.add(strut);
+
+      const podX = Math.cos(a) * 6.05;
+      const podZ = Math.sin(a) * 6.05;
+      const podCasing = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 1.08, 2.35, 10), turretGunmetalMat);
+      podCasing.position.set(podX, -2.05, podZ);
+      g.add(podCasing);
+
+      const podCap = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.92, 0.55, 10), turretArmorMat);
+      podCap.position.set(podX, -0.62, podZ);
+      g.add(podCap);
+
+      const podNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.84, 0.55, 10), turretDarkChassisMat);
+      podNozzle.position.set(podX, -3.45, podZ);
+      g.add(podNozzle);
+
+      const podRing = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.14, 6, 14), turretRepulsorMat);
+      podRing.rotation.x = Math.PI / 2;
+      podRing.position.set(podX, -3.72, podZ);
+      g.add(podRing);
+    }
+
+    // 2. Articulated Military-Grade Armored Twin-Railgun Head (tracks player smoothly in 3D!)
+    const headGroup = new THREE.Group();
+    headGroup.position.y = 0.85;
+
+    // Main faceted armored mantle + sloped ballistic frontal glacis + dark underside cradle
+    const mainChassis = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.75, 5.6), turretArmorMat);
+    mainChassis.position.set(0, 0.3, -0.3);
+    headGroup.add(mainChassis);
+
+    const upperGlacis = new THREE.Mesh(new THREE.CylinderGeometry(2.55, 3.65, 1.45, 6), turretArmorMat);
+    upperGlacis.rotation.y = Math.PI / 6;
+    upperGlacis.position.set(0, 2.15, -0.45);
+    headGroup.add(upperGlacis);
+
+    const frontMantle = new THREE.Mesh(new THREE.BoxGeometry(4.1, 2.05, 1.9), turretGunmetalMat);
+    frontMantle.position.set(0, 0.25, 2.85);
+    headGroup.add(frontMantle);
+
+    // Armored side cheek shields protecting weapon trunnions
+    for (const sx of [-1, 1]) {
+      const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.65, 2.35, 4.9), turretArmorMat);
+      cheek.position.set(sx * 2.85, 0.4, -0.1);
+      cheek.rotation.z = sx * -0.14;
+      headGroup.add(cheek);
+    }
+
+    // Rear thermal heatsink radiator block with 5 cooling fins + recessed amber exhaust vent
+    const rearBlock = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.1, 1.85), turretDarkChassisMat);
+    rearBlock.position.set(0, 0.35, -3.65);
+    headGroup.add(rearBlock);
+    for (let fi = -2; fi <= 2; fi++) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.95, 1.25), turretGunmetalMat);
+      fin.position.set(fi * 0.72, 0.45, -4.55);
+      headGroup.add(fin);
+    }
+    const rearGlowVent = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.42, 0.22), turretHeatVentMat);
+    rearGlowVent.position.set(0, 0.35, -4.62);
+    headGroup.add(rearGlowVent);
+
+    // Recessed electro-optic targeting slit visor on frontal mantle
+    const visorHousing = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.92, 0.75), turretDarkChassisMat);
+    visorHousing.position.set(0, 0.62, 3.68);
+    headGroup.add(visorHousing);
+    const visorSlit = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.32, 0.26), turretAccentMat);
+    visorSlit.position.set(0, 0.62, 4.02);
+    headGroup.add(visorSlit);
+
+    // Top armored military FLIR electro-optic targeting pod + dual tactical comms antennas
+    const sensorHousing = new THREE.Mesh(new THREE.BoxGeometry(2.15, 1.15, 1.95), turretArmorMat);
+    sensorHousing.position.set(0, 3.35, 0.35);
+    headGroup.add(sensorHousing);
+    const sensorHood = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.3, 2.25), turretGunmetalMat);
+    sensorHood.position.set(0, 3.98, 0.55);
+    headGroup.add(sensorHood);
+    const sensorBezel = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.74, 0.34), turretDarkChassisMat);
+    sensorBezel.position.set(0, 3.35, 1.26);
+    headGroup.add(sensorBezel);
+
+    const beaconMat = new THREE.MeshBasicMaterial({
+      color: 0xff2d48,
+      toneMapped: false,
+    });
+    // Precision laser-rangefinder optic (right) + secondary cyan FLIR thermal optic (left)
+    const sensorLens = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 0.24, 14), beaconMat);
+    sensorLens.rotation.x = Math.PI / 2;
+    sensorLens.position.set(0.38, 3.35, 1.38);
+    headGroup.add(sensorLens);
+    const flirOptic = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.24, 14), turretRepulsorMat);
+    flirOptic.rotation.x = Math.PI / 2;
+    flirOptic.position.set(-0.36, 3.35, 1.38);
+    headGroup.add(flirOptic);
+
+    const radarMast = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.13, 2.45, 6), turretGunmetalMat);
+    radarMast.position.set(-1.38, 3.85, -1.25);
+    radarMast.rotation.z = 0.08;
+    headGroup.add(radarMast);
+    const radarMast2 = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, 1.65, 6), turretGunmetalMat);
+    radarMast2.position.set(1.38, 3.45, -1.35);
+    radarMast2.rotation.z = -0.07;
+    headGroup.add(radarMast2);
+
+    const muzzleLeft = new THREE.Object3D();
+    const muzzleRight = new THREE.Object3D();
+    const muzzleFlashLeftMat = new THREE.MeshBasicMaterial({
+      color: 0xff2d48,
+      toneMapped: false,
+    });
+    const muzzleFlashRightMat = new THREE.MeshBasicMaterial({
+      color: 0xff2d48,
+      toneMapped: false,
+    });
+
+    // 3. Twin Heavy Rail-Plasma Autocannons (armored breech + recoiling barrel + copper accelerator coils + perforated muzzle brake!)
+    const barrelMeshes: THREE.Mesh[] = [];
+    for (const [bIdx, sx] of [-3.35, 3.35].entries()) {
+      // Heavy armored cannon breech housing & trunnion
+      const breech = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.95, 4.65), turretArmorMat);
+      breech.position.set(sx, -0.05, 1.35);
+      headGroup.add(breech);
+
+      const breechShroud = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.62, 3.9), turretGunmetalMat);
+      breechShroud.position.set(sx, 0.85, 1.65);
+      headGroup.add(breechShroud);
+
+      // Fixed outer twin rail-guide bars flanking the recoiling barrel
+      for (const railY of [-0.52, 0.42]) {
+        const railBar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 5.4), turretDarkChassisMat);
+        railBar.position.set(sx, railY, 5.45);
+        headGroup.add(railBar);
+      }
+
+      // Recoiling heavy stepped ordnance barrel (children recoil cleanly with barrelMeshes[bi]!)
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.48, 6.8, 12), turretGunmetalMat);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(sx, -0.05, 5.5);
+
+      // 3 copper electromagnetic rail accelerator coils mounted along the recoiling barrel
+      for (const cz of [-1.2, 0.45, 1.95]) {
+        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.11, 8, 16), turretCopperCoilMat);
+        coil.rotation.x = Math.PI / 2;
+        coil.position.y = cz;
+        barrel.add(coil);
+      }
+
+      // Machined slotted muzzle brake collar at the barrel tip
+      const muzzleBrake = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.46, 1.05, 8), turretDarkChassisMat);
+      muzzleBrake.position.y = 3.25;
+      barrel.add(muzzleBrake);
+
+      // Flush glowing recessed plasma muzzle vent (NO protruding red sphere ball!)
+      const flashMat = bIdx === 0 ? muzzleFlashLeftMat : muzzleFlashRightMat;
+      const muzzleCore = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.35, 10), flashMat);
+      muzzleCore.position.y = 3.72;
+      barrel.add(muzzleCore);
+
+      headGroup.add(barrel);
+      barrelMeshes.push(barrel);
+
+      const anchor = bIdx === 0 ? muzzleLeft : muzzleRight;
+      anchor.position.set(sx, -0.05, 9.45);
+      headGroup.add(anchor);
+    }
+
+    g.add(headGroup);
+
+    // Compatibility beam meshes remain permanently hidden — turrets fire rapid discrete laser blaster bolts!
+    const laserBeamMat = new THREE.MeshBasicMaterial({
+      color: 0xff2244,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    const laserBeam = new THREE.Mesh(turretLaserOuterGeo, laserBeamMat);
+    laserBeam.visible = false;
+    laserBeam.frustumCulled = false;
+    worldGroup.add(laserBeam);
+
+    const laserCoreMat = new THREE.MeshBasicMaterial({
+      color: 0xffe4e6,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    const laserCore = new THREE.Mesh(turretLaserCoreGeo, laserCoreMat);
+    laserCore.visible = false;
+    laserCore.frustumCulled = false;
+    worldGroup.add(laserCore);
+
+    worldGroup.add(g);
+
+    turrets.push({
+      t,
+      pos: turretPos,
+      cooldown: 0.65 + (ti % 3) * 0.35,
+      beaconMat,
+      group: g,
+      headGroup,
+      muzzleLeft,
+      muzzleRight,
+      muzzleFlashMats: [muzzleFlashLeftMat, muzzleFlashRightMat],
+      barrelMeshes: [barrelMeshes[0], barrelMeshes[1]],
+      barrelRecoil: [0, 0],
+      burstShotsRemaining: 0,
+      burstShotTimer: 0,
+      barrelToggle: ti % 2 === 1,
+      laserBeam,
+      laserBeamMat,
+      laserCore,
+      laserCoreMat,
+      laserFlashTimer: 0,
+      hoverBaseY: turretPos.y,
+      hoverPhase: ti * 1.45,
+      alive: true,
+    });
+  }
+
+  // 7. Restore Collectible Rockets (3 to 4 per map depending on map!) with TWO animated arrows STRICTLY AT THE TOP ONLY!
   const gates: RingGateNode[] = [];
-  void computeMapMissilePickupCount;
+  const baseMissileCount = computeMapMissilePickupCount(
+    map.courseLengthMeters,
+    map.difficultyTier
+  );
+  const missilePickupCount = resolveTrackMissilePickupCount(
+    baseMissileCount,
+    map.courseLengthMeters,
+    map.difficultyTier
+  );
+  const ringMatAmber = new THREE.MeshBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const ringMatCyan = new THREE.MeshBasicMaterial({
+    color: 0x38e8ff,
+    transparent: true,
+    opacity: 0.72,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+
+  for (let mi = 0; mi < missilePickupCount; mi++) {
+    let t = 0.16 + (mi / Math.max(1, missilePickupCount - 1)) * 0.68;
+    // Keep clear separation from the cargo platform so neither crowds the other
+    if (Math.abs(t - cargoNode.t) < 0.06) {
+      t = t < cargoNode.t ? Math.max(0.11, cargoNode.t - 0.068) : Math.min(0.88, cargoNode.t + 0.068);
+    }
+
+    const pt = spline.getPointAt(t);
+    spline.getTangentAt(t, tmpTan).normalize();
+    tmpRight.crossVectors(tmpTan, upVec).normalize();
+
+    const sideSign = mi % 2 === 0 ? -1 : 1;
+    const offX = mi === 0 ? -10 : sideSign * (15 + ((mi * 5 + map.index * 3) % 9));
+    const offY = mi === 0 ? 4.5 : mi % 2 === 1 ? 8.5 : -1.5;
+    const center = pt
+      .clone()
+      .addScaledVector(tmpRight, offX)
+      .addScaledVector(upVec, offY);
+
+    const gateGroup = new THREE.Group();
+    gateGroup.name = `missile-pickup-${mi}`;
+    gateGroup.position.copy(center);
+    // Align local +Z with track direction so the two top chevron arrows face approaching pilots cleanly
+    gateGroup.lookAt(center.clone().add(tmpTan));
+
+    // Spinning heroic 3D collectible rocket + luminous orbital containment rings
+    const innerPivot = new THREE.Group();
+    const rocketMesh = createBespokeBlenderMissile('typhoon_s', 5.4);
+    rocketMesh.rotation.set(0.28, 0.35, -0.38);
+    innerPivot.add(rocketMesh);
+
+    // Crisp glowing SQUARE armored pickup frame (unmistakably distinct from round asteroids!) around the spinning rocket
+    const sqOuterHalf = 6.9;
+    const sqOuterThick = 0.56;
+    const sqOuterLen = sqOuterHalf * 2 + sqOuterThick;
+    const sqBarHGeo = new THREE.BoxGeometry(sqOuterLen, sqOuterThick, sqOuterThick);
+    const sqBarVGeo = new THREE.BoxGeometry(sqOuterThick, sqOuterLen, sqOuterThick);
+    const sqCornerGeo = new THREE.BoxGeometry(1.35, 1.35, 0.95);
+    const sqCornerMat = new THREE.MeshBasicMaterial({
+      color: 0xfff7ed,
+      toneMapped: false,
+    });
+    for (const s of [-1, 1]) {
+      const topBar = new THREE.Mesh(sqBarHGeo, ringMatAmber);
+      topBar.position.set(0, s * sqOuterHalf, 0);
+      gateGroup.add(topBar);
+      const sideBar = new THREE.Mesh(sqBarVGeo, ringMatAmber);
+      sideBar.position.set(s * sqOuterHalf, 0, 0);
+      gateGroup.add(sideBar);
+      for (const sy of [-1, 1]) {
+        const corner = new THREE.Mesh(sqCornerGeo, sqCornerMat);
+        corner.position.set(s * sqOuterHalf, sy * sqOuterHalf, 0);
+        gateGroup.add(corner);
+      }
+    }
+
+    // Secondary sleek inner cyan square hairline gently framing the rocket inside
+    const sqInnerHalf = 5.4;
+    const sqInnerThick = 0.24;
+    const sqInnerLen = sqInnerHalf * 2 + sqInnerThick;
+    const sqInHGeo = new THREE.BoxGeometry(sqInnerLen, sqInnerThick, sqInnerThick);
+    const sqInVGeo = new THREE.BoxGeometry(sqInnerThick, sqInnerLen, sqInnerThick);
+    for (const s of [-1, 1]) {
+      const ih = new THREE.Mesh(sqInHGeo, ringMatCyan);
+      ih.position.set(0, s * sqInnerHalf, 0);
+      gateGroup.add(ih);
+      const iv = new THREE.Mesh(sqInVGeo, ringMatCyan);
+      iv.position.set(s * sqInnerHalf, 0, 0);
+      gateGroup.add(iv);
+    }
+
+    gateGroup.add(innerPivot);
+
+    // Warm radial glow sprite behind rocket
+    const glowSprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: amberGlowTex,
+        transparent: true,
+        opacity: 0.65,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    glowSprite.scale.set(17, 17, 1);
+    gateGroup.add(glowSprite);
+
+    // TWO stacked animated glowing downward chevron arrows STRICTLY DIRECTLY ABOVE the rocket (ZERO side arrows!)
+    const arrowLower = createTranslucentArrowMesh(0xfbbf24, 'down', 1.48, 0.94);
+    arrowLower.group.position.set(0, 10.6, 0);
+    gateGroup.add(arrowLower.group);
+    animatedArrows.push({
+      obj: arrowLower.group,
+      mat: arrowLower.mat,
+      axis: 'y',
+      dir: -1,
+      basePos: 10.6,
+      phase: 0,
+      baseOpacity: 0.94,
+    });
+
+    const arrowUpper = createTranslucentArrowMesh(0xf97316, 'down', 1.18, 0.88);
+    arrowUpper.group.position.set(0, 15.0, 0);
+    gateGroup.add(arrowUpper.group);
+    animatedArrows.push({
+      obj: arrowUpper.group,
+      mat: arrowUpper.mat,
+      axis: 'y',
+      dir: -1,
+      basePos: 15.0,
+      phase: 0.45,
+      baseOpacity: 0.88,
+    });
+
+    worldGroup.add(gateGroup);
+
+    const challengeKind: MissilePickupChallengeKind =
+      offY >= 6 ? 'high_climb' : offY <= -1 ? 'low_dive' : 'tunnel_risk';
+
+    gates.push({
+      index: mi,
+      t,
+      center,
+      radius: 12.5,
+      group: gateGroup,
+      innerMesh: innerPivot,
+      glowSprite,
+      passed: false,
+      kind: 'missile',
+      challengeKind,
+    });
+  }
+
   void getMapSurfaceDangerKind;
-  void createTranslucentArrowMesh;
-  void makeRadialGlowTex;
-  void makeRocketBadgeTex;
   void tier;
 
   // ZERO artificial 3D cloud blobs anywhere!

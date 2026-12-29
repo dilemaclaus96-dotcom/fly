@@ -8,9 +8,11 @@ import {
   Music,
   Play,
   Plus,
+  Radio,
   Rocket,
   Settings,
   Shield,
+  Sparkles,
   Volume2,
   VolumeX,
   X,
@@ -33,12 +35,19 @@ import {
 import {
   AppLang,
   getLocalizedMap,
-  getLocalizedMission,
   getLocalizedPlane,
   getNumberLocale,
   getUiStrings,
 } from '../game/airI18n';
 import { playInterfaceSound } from '../game/airAudio';
+import { ALIEN_CREATURES } from '../game/alienAtlas';
+import {
+  getCargoMissionByMapId,
+  getCargoTypeDef,
+  getLocalizedCargoMission,
+  getLocalizedCargoType,
+  getLocalizedChapter,
+} from '../game/cargoCatalog';
 import { FlysCoin } from './FlysCoin';
 
 export type MenuStep = 'planes' | 'maps' | 'tuning';
@@ -58,6 +67,7 @@ interface AirTitleScreenProps {
   onBuyMissiles: () => void;
   onUpgradeArmor: () => void;
   onOpenStore: () => void;
+  onOpenAtlas?: () => void;
   onStartRace: () => void;
   onChangeLang: (lang: AppLang) => void;
   soundEnabled: boolean;
@@ -149,36 +159,36 @@ function getPlaneCardRarityTheme(index: number, active: boolean): PlaneCardRarit
   if (index === 8) {
     return {
       cardClass:
-        'border-[#eab308]/85 bg-gradient-to-b from-[#221f1c] to-[#18181e] hover:border-[#facc15]' +
+        'border-indigo-300/55 bg-gradient-to-b from-[#232736] to-[#1a1c24] hover:border-indigo-200' +
         activeRing,
       topBarClass: active
         ? 'bg-sky-300'
-        : 'bg-gradient-to-r from-[#ca8a04] via-[#facc15] to-[#ca8a04]',
-      nameClass: active ? 'text-white' : 'text-[#fde68a]',
-      rocketClass: 'text-[#facc15]',
+        : 'bg-gradient-to-r from-slate-400 via-indigo-300 to-slate-400',
+      nameClass: active ? 'text-white' : 'text-indigo-50',
+      rocketClass: 'text-indigo-300',
     };
   }
   if (index === 9) {
     return {
       cardClass:
-        'border-[#facc15] bg-gradient-to-b from-[#262118] to-[#19181d] hover:border-[#fef08a]' +
+        'border-violet-300/55 bg-gradient-to-b from-[#242538] to-[#1a1b24] hover:border-violet-200' +
         activeRing,
       topBarClass: active
         ? 'bg-sky-300'
-        : 'bg-gradient-to-r from-[#f59e0b] via-[#fde047] to-[#f59e0b]',
-      nameClass: active ? 'text-white' : 'text-[#fef08a]',
-      rocketClass: 'text-[#fde047]',
+        : 'bg-gradient-to-r from-slate-400 via-violet-300 to-slate-400',
+      nameClass: active ? 'text-white' : 'text-violet-50',
+      rocketClass: 'text-violet-300',
     };
   }
   return {
     cardClass:
-      'border-2 border-[#fef08a] bg-gradient-to-b from-[#2d2414] to-[#1a1714] hover:border-[#ffffff]' +
+      'border-slate-300/60 bg-gradient-to-b from-[#252936] to-[#1a1c24] hover:border-white/80' +
       activeRing,
     topBarClass: active
       ? 'bg-sky-300'
-      : 'bg-gradient-to-r from-[#f59e0b] via-[#fef9c3] to-[#f59e0b]',
-    nameClass: active ? 'text-white' : 'text-[#fefce8]',
-    rocketClass: 'text-[#fef9c3]',
+      : 'bg-gradient-to-r from-slate-400 via-slate-200 to-slate-400',
+    nameClass: active ? 'text-white' : 'text-slate-100',
+    rocketClass: 'text-slate-200',
   };
 }
 
@@ -195,6 +205,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
   onBuyMissiles,
   onUpgradeArmor,
   onOpenStore,
+  onOpenAtlas,
   onStartRace,
   activeStep,
   onStepChange,
@@ -219,7 +230,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
   const locSelectedPlane = getLocalizedPlane(selectedPlane, lang);
   const locSelectedMap = getLocalizedMap(selectedMap, lang);
   const completedMissionsCount = getCompletedMissionCount(save);
-  const chapterMaps = MAPS.filter((m) => m.chapter === activeChapter);
+  const chapterMaps = MAPS;
 
   const isOwned = save.ownedPlanes.includes(selectedPlane.id);
   const armorLevel = save.armorLevels[selectedPlane.id] ?? 0;
@@ -290,6 +301,20 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
               </React.Fragment>
             );
           })}
+          <span className="mx-0.5 h-4 w-px bg-white/14" aria-hidden="true" />
+          <button
+            type="button"
+            data-step="atlas"
+            data-ui-sound="navigate"
+            onClick={onOpenAtlas}
+            className="hud-chamfer-sm flex cursor-pointer items-center gap-1.5 border border-sky-400/35 bg-sky-500/14 px-3 py-1 text-xs font-bold uppercase tracking-[0.06em] text-sky-200 transition hover:border-sky-300 hover:bg-sky-500/24 hover:text-white"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-[#f5c249]" />
+            <span>{ui.stepAtlas}</span>
+            <span className="font-mono-num rounded-xs bg-black/40 px-1 py-0.5 text-[10px] text-[#fde047]">
+              {(save.unlockedAliens?.length ?? 1)}/{ALIEN_CREATURES.length}
+            </span>
+          </button>
         </nav>
 
         {/* Hangar-Only Settings Button & Popover */}
@@ -453,65 +478,16 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                 </span>
               </div>
 
-              <div
-                className="hud-chamfer-sm flex items-center gap-1.5 border border-sky-400/25 bg-[#0b1220]/95 p-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.55)]"
-                role="tablist"
-                aria-label="Chapters"
-              >
-                {([1, 2, 3] as const).map((ch, idx) => {
-                  const chMaps = MAPS.filter((m) => m.chapter === ch);
-                  const chDone = chMaps.filter((m) => Boolean(save.completedMissions?.[m.id])).length;
-                  const isActiveCh = activeChapter === ch;
-                  const nextUnlocked =
-                    idx < 2 &&
-                    MAPS.some(
-                      (m) => m.chapter === (ch + 1) && isMapUnlocked(save, m.id)
-                    );
-                  return (
-                    <React.Fragment key={ch}>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={isActiveCh}
-                        data-chapter-tab={ch}
-                        data-ui-sound="navigate"
-                        onClick={() => setActiveChapter(ch)}
-                        className={`hud-chamfer-sm font-racing flex cursor-pointer items-center gap-2 border px-4 py-1.5 text-xs font-bold uppercase tracking-[0.08em] transition duration-150 ${
-                          isActiveCh
-                            ? 'scale-[1.03] border-[#fde047] bg-gradient-to-r from-[#f05a28] via-[#fb923c] to-[#f05a28] text-white shadow-[0_0_20px_rgba(240,90,40,0.65)]'
-                            : 'border-sky-400/55 bg-gradient-to-b from-[#24385c] to-[#17233a] text-white shadow-[0_2px_12px_rgba(56,189,248,0.22),inset_0_1px_0_rgba(255,255,255,0.18)] hover:-translate-y-0.5 hover:border-sky-300 hover:from-[#2d4672] hover:to-[#1d2e4c] hover:shadow-[0_0_18px_rgba(56,189,248,0.42)] active:translate-y-0'
-                        }`}
-                      >
-                        <span>{ui.chapterLabel(ch)}</span>
-                        <span
-                          className={`font-mono-num rounded-xs border px-1.5 py-0.5 text-[10px] font-bold leading-none ${
-                            isActiveCh
-                              ? 'border-black/25 bg-black/30 text-[#fef08a]'
-                              : chDone === chMaps.length
-                              ? 'border-emerald-400/50 bg-emerald-500/25 text-emerald-200'
-                              : 'border-sky-300/45 bg-sky-500/22 text-sky-100'
-                          }`}
-                        >
-                          {chDone}/{chMaps.length}
-                        </span>
-                      </button>
-                      {idx < 2 ? (
-                        <span
-                          aria-hidden="true"
-                          data-chapter-arrow={`${ch}-${ch + 1}`}
-                          className={`flex items-center px-0.5 transition ${
-                            nextUnlocked
-                              ? 'text-[#fbbf24] drop-shadow-[0_0_8px_rgba(251,191,36,0.75)]'
-                              : 'text-sky-300/75'
-                          }`}
-                        >
-                          <ChevronRight className="h-4 w-4 stroke-[2.75]" />
-                        </span>
-                      ) : null}
-                    </React.Fragment>
-                  );
-                })}
+              <div className="hud-chamfer-sm font-mono-num flex items-center gap-2 border border-sky-400/35 bg-[#0b1220]/95 px-3 py-1.5 text-xs font-bold uppercase tracking-[0.06em] text-sky-100">
+                <span>10 {lang === 'en' ? 'TRACKS' : 'ТРАСС'}</span>
               </div>
+            </div>
+
+            <div className="mb-2.5 flex items-center justify-between text-[11px] text-[#a3afc2]">
+              <span>{getLocalizedChapter(activeChapter, lang).subtitle}</span>
+              <span className="hidden font-mono-num text-[10px] uppercase tracking-[0.08em] text-sky-300/90 sm:inline">
+                {ui.cargoPhaseFind} → {ui.cargoPhaseGrab} → {ui.cargoPhaseHunt} → {ui.cargoPhaseDeliver}
+              </span>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
@@ -519,9 +495,24 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                 const active = map.id === selectedMap.id;
                 const unlocked = isMapUnlocked(save, map.id);
                 const missionDone = Boolean(save.completedMissions?.[map.id]);
+                const medal = save.mapMedals?.[map.id] ?? 'none';
                 const artSrc = getMapCardArt(map);
-                const locMap = getLocalizedMap(map, lang);
-                const locMission = getLocalizedMission(map, lang);
+                const cargoMission = getCargoMissionByMapId(map.id);
+                const locCargoMission = getLocalizedCargoMission(cargoMission, lang);
+                const cargoTypeDef = getCargoTypeDef(cargoMission.cargoType);
+                const locCargoType = getLocalizedCargoType(cargoTypeDef, lang);
+                const creatureDiscovered = Boolean(
+                  save.unlockedAliens?.includes(cargoMission.creatureId)
+                );
+                const medalBadge =
+                  medal === 'gold'
+                    ? { label: ui.medalGold, cls: 'border-[#fde047] bg-[#f5c249]/25 text-[#fef08a]' }
+                    : medal === 'silver'
+                    ? { label: ui.medalSilver, cls: 'border-slate-300/60 bg-slate-400/20 text-slate-100' }
+                    : medal === 'bronze'
+                    ? { label: ui.medalBronze, cls: 'border-amber-500/60 bg-amber-600/20 text-amber-200' }
+                    : null;
+
                 return (
                   <button
                     key={map.id}
@@ -542,56 +533,83 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                     }`}
                   >
                     <div
-                      className={`absolute inset-x-0 top-0 z-10 h-[2px] ${
-                        !unlocked
-                          ? 'bg-white/10'
+                      className="absolute inset-x-0 top-0 z-10 h-[2.5px]"
+                      style={{
+                        backgroundColor: !unlocked
+                          ? 'rgba(255,255,255,0.1)'
                           : active
-                          ? 'bg-[#f05a28]'
-                          : missionDone
-                          ? 'bg-emerald-400'
-                          : 'bg-sky-400/35'
-                      }`}
+                          ? '#f05a28'
+                          : cargoTypeDef.accentCss,
+                      }}
                     />
                     <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#15131a]">
                       <img
                         src={artSrc}
-                        alt={locMap.name}
+                        alt={locCargoMission.title}
                         className={`h-full w-full object-cover transition duration-300 ${
                           unlocked
                             ? 'group-hover:scale-105 contrast-[1.05] saturate-[1.08]'
                             : 'grayscale-[0.55] brightness-[0.62]'
                         }`}
                       />
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#1c1a23] via-transparent to-black/25" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#181a24] via-transparent to-black/30" />
 
                       <span
-                        className={`font-mono-num absolute top-1.5 left-1.5 rounded-xs border px-1.5 py-0.5 text-[10px] font-bold ${getDifficultyColorClass(
+                        className={`font-mono-num absolute top-1.5 left-1.5 max-w-[calc(100%-68px)] truncate rounded-xs border px-1.5 py-0.5 text-[10px] font-bold ${getDifficultyColorClass(
                           map.difficultyTier
                         )}`}
                       >
-                        {ui.levelShort}{map.index} · {locMap.difficultyLabel}
+                        #{String(map.index).padStart(2, '0')} · {locCargoMission.planet}
                       </span>
 
+                      {medalBadge ? (
+                        <span
+                          className={`font-mono-num absolute top-1.5 right-1.5 inline-flex items-center gap-1 rounded-xs border px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${medalBadge.cls}`}
+                        >
+                          {medalBadge.label}
+                        </span>
+                      ) : (
+                        <span
+                          className={`font-mono-num absolute top-1.5 right-1.5 inline-flex items-center gap-1 rounded-xs px-1.5 py-0.5 text-[10px] font-bold ${
+                            !unlocked
+                              ? 'bg-black/80 text-amber-300'
+                              : missionDone
+                              ? 'bg-emerald-950/90 text-emerald-300'
+                              : 'bg-[#18161e]/90 text-sky-300'
+                          }`}
+                        >
+                          {!unlocked ? (
+                            <Lock className="h-3 w-3" />
+                          ) : missionDone ? (
+                            <>
+                              <Check className="h-3 w-3" />
+                              <span>{ui.missionDone}</span>
+                            </>
+                          ) : (
+                            ui.freeBadge
+                          )}
+                        </span>
+                      )}
+
                       <span
-                        className={`font-mono-num absolute top-1.5 right-1.5 inline-flex items-center gap-1 rounded-xs px-1.5 py-0.5 text-[10px] font-bold ${
-                          !unlocked
-                            ? 'bg-black/80 text-amber-300'
-                            : missionDone
-                            ? 'bg-emerald-950/90 text-emerald-300'
-                            : 'bg-[#18161e]/90 text-sky-300'
-                        }`}
+                        className="absolute bottom-1.5 left-1.5 rounded-xs border px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.05em]"
+                        style={{
+                          borderColor: `${cargoTypeDef.accentCss}88`,
+                          backgroundColor: 'rgba(10,14,24,0.88)',
+                          color: cargoTypeDef.accentCss,
+                        }}
                       >
-                        {!unlocked ? (
-                          <Lock className="h-3 w-3" />
-                        ) : missionDone ? (
-                          <>
-                            <Check className="h-3 w-3" />
-                            <span>{ui.missionDone}</span>
-                          </>
-                        ) : (
-                          ui.freeBadge
-                        )}
+                        {locCargoType.shortTag}
                       </span>
+
+                      {creatureDiscovered && (
+                        <span
+                          title={ui.atlasScannedBadge}
+                          className="absolute right-1.5 bottom-1.5 flex h-5 w-5 items-center justify-center rounded-xs border border-emerald-400/50 bg-emerald-950/90 text-emerald-300"
+                        >
+                          <Radio className="h-3 w-3" />
+                        </span>
+                      )}
 
                       {!unlocked && (
                         <div className="absolute inset-0 flex items-center justify-center bg-black/30">
@@ -605,22 +623,19 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                     <div className="flex flex-col gap-0.5 px-2.5 py-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-racing truncate text-xs font-bold uppercase text-[#f6f3ee]">
-                          {locMap.name}
+                          {locCargoMission.title}
                         </span>
                         <span className="font-mono-num shrink-0 text-[10px] font-semibold text-[#fde047]">
-                          {ui.missionRewardShort(map.mission.bonusFlys)}
+                          +{cargoMission.baseCredits} {ui.creditsShort}
                         </span>
                       </div>
-                      <div className="truncate text-[10px] font-semibold text-sky-200/90">
-                        {locMission.desc}
+                      <div className="truncate text-[10px] font-medium text-sky-200/88">
+                        {locCargoMission.briefing}
                       </div>
                       <div className="flex items-center justify-between text-[10px] text-[#a9a4b3]">
-                        <span className="truncate">{locMap.regionTag}</span>
+                        <span className="truncate">{locCargoType.name}</span>
                         <span className="font-mono-num inline-flex shrink-0 items-center gap-0.5 font-semibold text-[#fde047]">
-                          <span>
-                            {ui.firstPlaceShort}
-                            {map.podiumFlys[0]}
-                          </span>
+                          <span>{map.podiumFlys[0]}</span>
                           <FlysCoin size="xs" />
                         </span>
                       </div>
@@ -842,18 +857,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                     const locPlane = getLocalizedPlane(plane, lang);
                     const reqMissions = plane.unlockMissionsRequired ?? 0;
 
-                    const glowWrapClass = [
-                      active ? 'plane-active-blue' : '',
-                      plane.index === 10
-                        ? 'plane-glow-falcon'
-                        : plane.index === 9
-                        ? 'plane-glow-striker'
-                        : plane.index === 8
-                        ? 'plane-glow-mirage'
-                        : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ');
+                    const glowWrapClass = active ? 'plane-active-blue' : '';
                     return (
                       <div key={plane.id} className={`min-w-0 flex ${glowWrapClass}`}>
                         <button
@@ -866,15 +870,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                           aria-pressed={active}
                           onClick={() => onSelectPlane(plane.id)}
                           className={`hud-chamfer group relative flex w-full min-w-0 cursor-pointer flex-col overflow-hidden border text-left transition duration-200 ${rarity.cardClass}`}
-                          data-gold-glow={
-                            plane.index === 8
-                              ? '1'
-                              : plane.index === 9
-                              ? '2'
-                              : plane.index === 10
-                              ? '3'
-                              : '0'
-                          }
+                          data-gold-glow="0"
                         >
                           <div className={`absolute inset-x-0 top-0 z-10 ${active ? 'h-[3px]' : 'h-[2px]'} ${rarity.topBarClass}`} />
 
