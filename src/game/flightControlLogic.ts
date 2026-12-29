@@ -67,6 +67,44 @@ function damp(current: number, target: number, lambda: number, dt: number): numb
 }
 
 /**
+ * Exact critically-damped 2nd-order spring (damping ratio = 1.0):
+ * - C1-continuous velocity (zero twitching, zero sudden nose/bank jerks, silky sense of 3D space)
+ * - Mathematically zero overshoot/swimming past the mouse cursor
+ */
+function smoothDamp(
+  current: number,
+  target: number,
+  currentVel: number,
+  smoothTime: number,
+  maxSpeed: number,
+  dt: number
+): { value: number; velocity: number } {
+  const safeTime = Math.max(0.0001, smoothTime);
+  const omega = 2 / safeTime;
+  const x = omega * dt;
+  const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+
+  let change = current - target;
+  const maxChange = maxSpeed * safeTime;
+  change = clamp(change, -maxChange, maxChange);
+  const clampedTarget = current - change;
+
+  const temp = (currentVel + omega * change) * dt;
+  let newVel = (currentVel - omega * temp) * exp;
+  let newVal = clampedTarget + (change + temp) * exp;
+
+  // Prevent numerical overshoot at arrival while preserving smooth deceleration
+  const origToCurrent = target - current;
+  const outMinusOrig = newVal - target;
+  if (origToCurrent * outMinusOrig > 0) {
+    newVal = target;
+    newVel = 0;
+  }
+
+  return { value: newVal, velocity: newVel };
+}
+
+/**
  * Computes flight control degradation strictly from Hull HP percentage:
  * - Losing armor (even down to 0 armor) NEVER impairs handling.
  * - While HP >= 20% of maxHp, handling stays 100% crisp.
@@ -287,12 +325,12 @@ export interface CorridorManeuverInput {
 }
 
 /**
- * Locked, zero-drift wide-corridor flight kinematics:
- * - Mouse steering uses critically-damped direct position tracking (ZERO 2nd-order overshoot or
- *   swimming/floatiness) clamped cleanly to each ship's aerodynamic turn speed, so the spacecraft
- *   obeys every mouse movement immediately and locks rock-steady the moment the mouse stops.
- * - Keyboard/touch accelerates snappily and applies crisp stop-braking on release so the ship
- *   holds its chosen altitude/lane immediately without coasting or pulling back to center.
+ * Silky, anchored, zero-overshoot wide-corridor flight kinematics:
+ * - Mouse steering uses a critically-damped 2nd-order spring (damping ratio = 1.0):
+ *   velocity evolves continuously so the spacecraft glides smoothly with full 3D space feel
+ *   (zero jerking or twitching), yet settles directly on target with ZERO overshoot or swimming.
+ * - Keyboard/touch accelerates smoothly and decelerates cleanly on release without drifting
+ *   or pulling back to the centerline.
  */
 export function stepCorridorManeuverState(input: CorridorManeuverInput): {
   next: CorridorManeuverState;
@@ -304,8 +342,8 @@ export function stepCorridorManeuverState(input: CorridorManeuverInput): {
   const { state, profile, damageMod, dt } = input;
   const safeDt = Math.max(1e-4, dt);
   const agilityScale = clamp((profile.yawRate / 1.35) * damageMod.handlingMult, 0.58, 1.38);
-  const maxLatSpeed = 68 * agilityScale;
-  const maxVertSpeed = 54 * agilityScale;
+  const maxLatSpeed = 72 * agilityScale;
+  const maxVertSpeed = 58 * agilityScale;
 
   let offsetX = state.offsetX;
   let offsetY = state.offsetY;
@@ -313,11 +351,11 @@ export function stepCorridorManeuverState(input: CorridorManeuverInput): {
   let finalVelY = state.velY;
 
   if (input.mouseActive) {
-    // Gentle non-linear shaping gives fine precision near center and full wide reach toward edges
+    // Gentle non-linear shaping gives fine precision near center and spacious reach toward edges
     const mx = clamp(input.mouseNormX, -1, 1);
     const my = clamp(input.mouseNormY, -1, 1);
-    const shapedX = Math.sign(mx) * Math.pow(Math.abs(mx), 1.12);
-    const shapedY = Math.sign(my) * Math.pow(Math.abs(my), 1.12);
+    const shapedX = Math.sign(mx) * Math.pow(Math.abs(mx), 1.14);
+    const shapedY = Math.sign(my) * Math.pow(Math.abs(my), 1.14);
 
     const targetX = shapedX * CORRIDOR_LIMITS.maxOffsetX;
     const targetY =
@@ -325,31 +363,27 @@ export function stepCorridorManeuverState(input: CorridorManeuverInput): {
         ? shapedY * CORRIDOR_LIMITS.maxOffsetUp
         : shapedY * CORRIDOR_LIMITS.maxOffsetDown;
 
-    // 1st-order direct exponential position lock: mathematically guaranteed ZERO overshoot/swimming!
-    const trackLambda = clamp(profile.turnDamp * 1.55 * damageMod.dampMult, 8.5, 22.0);
-    const maxStepX = maxLatSpeed * 1.65 * safeDt;
-    const maxStepY = maxVertSpeed * 1.65 * safeDt;
+    // Critically-damped 2nd-order spring: silky spacious arcs + dead-solid arrival with ZERO overshoot
+    const dampFactor = Math.sqrt(clamp(damageMod.dampMult, 0.45, 1));
+    const smoothTime = clamp(0.175 / (agilityScale * dampFactor), 0.13, 0.28);
 
-    const rawNextX = damp(state.offsetX, targetX, trackLambda, safeDt);
-    const rawNextY = damp(state.offsetY, targetY, trackLambda, safeDt);
+    const resX = smoothDamp(state.offsetX, targetX, state.velX, smoothTime, maxLatSpeed, safeDt);
+    const resY = smoothDamp(state.offsetY, targetY, state.velY, smoothTime, maxVertSpeed, safeDt);
 
-    const dx = clamp(rawNextX - state.offsetX, -maxStepX, maxStepX);
-    const dy = clamp(rawNextY - state.offsetY, -maxStepY, maxStepY);
-
-    offsetX = state.offsetX + dx;
-    offsetY = state.offsetY + dy;
-    finalVelX = dx / safeDt;
-    finalVelY = dy / safeDt;
+    offsetX = resX.value;
+    offsetY = resY.value;
+    finalVelX = resX.velocity;
+    finalVelY = resY.velocity;
   } else {
     const keyRight = clamp(input.keyRight, -1, 1);
     const keyUp = clamp(input.keyUp, -1, 1);
     const targetVelX = keyRight * maxLatSpeed;
     const targetVelY = keyUp * maxVertSpeed;
 
-    // Crisp acceleration + extra stop-damping when keys are released so ship locks in place immediately
-    const accelDamp = clamp(profile.turnDamp * 1.25 * damageMod.dampMult, 8.5, 18.0);
-    const dampX = Math.abs(keyRight) < 1e-3 ? accelDamp * 1.65 : accelDamp;
-    const dampY = Math.abs(keyUp) < 1e-3 ? accelDamp * 1.65 : accelDamp;
+    // Smooth spatial acceleration + clean settling on release (no snapping, no endless coasting)
+    const accelDamp = clamp(profile.turnDamp * 0.92 * damageMod.dampMult, 6.2, 13.5);
+    const dampX = Math.abs(keyRight) < 1e-3 ? accelDamp * 1.28 : accelDamp;
+    const dampY = Math.abs(keyUp) < 1e-3 ? accelDamp * 1.28 : accelDamp;
 
     finalVelX = damp(state.velX, targetVelX, dampX, safeDt);
     finalVelY = damp(state.velY, targetVelY, dampY, safeDt);

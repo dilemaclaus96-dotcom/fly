@@ -640,8 +640,10 @@ export class AirRaceEngine {
 
   // Mouse Flight Controls
   private mouseSteerActive = false;
-  private mouseNormX = 0; // -1..1 right
-  private mouseNormY = 0; // -1..1 up
+  private mouseNormX = 0; // -1..1 right (smoothed)
+  private mouseNormY = 0; // -1..1 up (smoothed)
+  private mouseTargetX = 0; // raw input target X
+  private mouseTargetY = 0; // raw input target Y
   private tractorBeam = new ElectricTractorBeam();
   private rivalTractorBeam = new ElectricTractorBeam();
   private cargoInterception: CargoInterceptionState = createInitialCargoInterceptionState();
@@ -1617,6 +1619,8 @@ export class AirRaceEngine {
     this.mouseSteerActive = false;
     this.mouseNormX = 0;
     this.mouseNormY = 0;
+    this.mouseTargetX = 0;
+    this.mouseTargetY = 0;
     this.lastPointerClientX = null;
     this.lastPointerClientY = null;
     this.syncCockpitMeshVisibility();
@@ -1986,6 +1990,8 @@ export class AirRaceEngine {
     this.mouseSteerActive = false;
     this.mouseNormX = 0;
     this.mouseNormY = 0;
+    this.mouseTargetX = 0;
+    this.mouseTargetY = 0;
     this.lastPointerClientX = null;
     this.lastPointerClientY = null;
     this.touchSteer = { x: 0, y: 0, boost: false };
@@ -2045,9 +2051,11 @@ export class AirRaceEngine {
       -1,
       1
     );
-    const invPow = 1 / 1.12;
+    const invPow = 1 / 1.14;
     this.mouseNormX = Math.sign(rx) * Math.pow(Math.abs(rx), invPow);
     this.mouseNormY = Math.sign(ry) * Math.pow(Math.abs(ry), invPow);
+    this.mouseTargetX = this.mouseNormX;
+    this.mouseTargetY = this.mouseNormY;
   }
 
   private onPointerMove = (e: PointerEvent): void => {
@@ -2058,15 +2066,15 @@ export class AirRaceEngine {
     if (rect.width <= 0 || rect.height <= 0) return;
 
     if (this.isFlightPointerLocked()) {
-      // Locked relative steering: OS cursor stays anchored inside the game canvas
+      // Calm, spacious locked relative steering — zero cursor escape and zero high-DPI twitch
       const dx = Number.isFinite(e.movementX) ? e.movementX : 0;
       const dy = Number.isFinite(e.movementY) ? e.movementY : 0;
       if (Math.abs(dx) > 360 || Math.abs(dy) > 360) return;
       if (dx === 0 && dy === 0) return;
-      const sensX = 2.2 / Math.max(360, rect.width * 0.68);
-      const sensY = 2.2 / Math.max(260, rect.height * 0.68);
-      this.mouseNormX = THREE.MathUtils.clamp(this.mouseNormX + dx * sensX, -1, 1);
-      this.mouseNormY = THREE.MathUtils.clamp(this.mouseNormY - dy * sensY, -1, 1);
+      const sensX = 1.55 / Math.max(420, rect.width * 0.85);
+      const sensY = 1.55 / Math.max(320, rect.height * 0.85);
+      this.mouseTargetX = THREE.MathUtils.clamp(this.mouseTargetX + dx * sensX, -1, 1);
+      this.mouseTargetY = THREE.MathUtils.clamp(this.mouseTargetY - dy * sensY, -1, 1);
       this.mouseSteerActive = true;
       return;
     }
@@ -2075,12 +2083,11 @@ export class AirRaceEngine {
     this.lastPointerClientX = e.clientX;
     this.lastPointerClientY = e.clientY;
 
-    // Clamped viewport tracking with comfortable 1.12x margin so full corridor range is
-    // reachable cleanly inside the game frame without the cursor escaping to the edge
+    // Clamped viewport tracking with gentle 1.04x margin so full corridor range is reachable smoothly
     const rawNx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     const rawNy = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
-    this.mouseNormX = THREE.MathUtils.clamp(rawNx * 1.12, -1, 1);
-    this.mouseNormY = THREE.MathUtils.clamp(rawNy * 1.12, -1, 1);
+    this.mouseTargetX = THREE.MathUtils.clamp(rawNx * 1.04, -1, 1);
+    this.mouseTargetY = THREE.MathUtils.clamp(rawNy * 1.04, -1, 1);
     this.mouseSteerActive = true;
   };
 
@@ -3410,6 +3417,10 @@ export class AirRaceEngine {
     if (hasKeyboardOrTouch) {
       this.mouseSteerActive = false;
       this.syncMouseNormFromCorridor();
+    } else if (this.mouseSteerActive) {
+      // Light micro-smoothing removes raw mouse/trackpad polling staircase while keeping instant feel
+      this.mouseNormX = THREE.MathUtils.damp(this.mouseNormX, this.mouseTargetX, 18, rawDt);
+      this.mouseNormY = THREE.MathUtils.damp(this.mouseNormY, this.mouseTargetY, 18, rawDt);
     }
 
     // Unexpected mid-flight space turbulence moments (gentle lateral/vertical gust, never throws ship off course)

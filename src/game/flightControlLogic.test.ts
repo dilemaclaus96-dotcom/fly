@@ -205,14 +205,16 @@ test('wide-corridor keyboard steering holds position on release without snapping
   assert.ok(Math.abs(state.velY) < 0.25, 'Vertical velocity must damp smoothly to level flight');
 });
 
-test('mouse steering tracks target with zero overshoot and crisp response (no swimming/float)', () => {
+test('mouse steering glides smoothly with continuous velocity, zero jerk, and zero overshoot', () => {
   const prof = getShipHandlingProfile('strizh_1', 1, 72);
   const fullControl = computeHullControlModifier(100, 100, 0);
   let state = { offsetX: 0, offsetY: 0, velX: 0, velY: 0 };
-  const targetX = Math.pow(0.55, 1.12) * CORRIDOR_LIMITS.maxOffsetX;
+  const targetX = Math.pow(0.55, 1.14) * CORRIDOR_LIMITS.maxOffsetX;
 
   let maxSeenX = 0;
-  for (let i = 0; i < 60; i++) {
+  let maxVelStep = 0;
+  for (let i = 0; i < 90; i++) {
+    const prevVelX = state.velX;
     state = stepCorridorManeuverState({
       state,
       mouseActive: true,
@@ -224,14 +226,21 @@ test('mouse steering tracks target with zero overshoot and crisp response (no sw
       damageMod: fullControl,
       dt: 1 / 60,
     }).next;
+    maxVelStep = Math.max(maxVelStep, Math.abs(state.velX - prevVelX));
     maxSeenX = Math.max(maxSeenX, state.offsetX);
-    if (i === 14) {
+    if (i === 23) {
+      // Smooth spatial glide reaches >60% of target within ~0.4s without jerking
       assert.ok(
-        state.offsetX > targetX * 0.65,
-        `Expected snappy 0.25s mouse response (> ${(targetX * 0.65).toFixed(1)}m), got ${state.offsetX.toFixed(1)}m`
+        state.offsetX > targetX * 0.6,
+        `Expected responsive smooth glide (> ${(targetX * 0.6).toFixed(1)}m), got ${state.offsetX.toFixed(1)}m`
       );
     }
   }
+  // C1-continuous velocity: frame-to-frame velocity delta stays silky (no 40+ m/s single-frame snap!)
+  assert.ok(
+    maxVelStep < 25,
+    `Velocity must ramp smoothly without single-frame jerks (maxVelStep=${maxVelStep.toFixed(1)} m/s)`
+  );
   assert.ok(
     maxSeenX <= targetX + 1e-6,
     `Mouse steering must NEVER overshoot target (${targetX.toFixed(2)}m), saw ${maxSeenX.toFixed(2)}m`
