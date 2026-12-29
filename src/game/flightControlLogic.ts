@@ -62,6 +62,13 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
+function normalizeAngle(rad: number): number {
+  let a = rad;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
 function damp(current: number, target: number, lambda: number, dt: number): number {
   return current + (target - current) * (1 - Math.exp(-lambda * dt));
 }
@@ -418,6 +425,200 @@ export function stepCorridorManeuverState(input: CorridorManeuverInput): {
     },
     bankNorm: clamp(finalVelX / Math.max(1, maxLatSpeed), -1, 1),
     pitchNorm: clamp(finalVelY / Math.max(1, maxVertSpeed), -1, 1),
+  };
+}
+
+export interface GuidedFreeFlightInput {
+  state: FreeFlightState;
+  /** Gentle long-range course horizon yaw (far ahead or finish portal — never sharp local bends). */
+  guideYaw: number;
+  /** Gentle long-range course horizon pitch. */
+  guidePitch: number;
+  /** Signed lateral distance from spline (used ONLY for soft far-out safety breeze >190m). */
+  lateralFromTrack: number;
+  /** Signed vertical distance from spline (used ONLY for soft far-out safety breeze). */
+  verticalFromTrack: number;
+  /** True when steering via mouse cursor/pointer-lock. */
+  mouseActive: boolean;
+  /** Normalized mouse X (-1 left .. +1 right). */
+  mouseNormX: number;
+  /** Normalized mouse Y (-1 down .. +1 up). */
+  mouseNormY: number;
+  /** Keyboard/touch horizontal steer (-1 left .. +1 right). */
+  keyRight: number;
+  /** Keyboard/touch vertical steer (-1 down .. +1 up). */
+  keyUp: number;
+  /** Forward speed in world units/sec. */
+  forwardSpeedUnits: number;
+  profile: ShipHandlingProfile;
+  damageMod: HullControlModifier;
+  dt: number;
+}
+
+export const FREE_FLIGHT_ENVELOPE = {
+  /** Huge wide freedom before even the softest safety breeze starts (>190m off-track). */
+  softLateralStart: 190,
+  softLateralSpan: 130,
+  softUpStart: 135,
+  softDownStart: 85,
+  softVertSpan: 80,
+  /** Maximum player heading deviation relative to the gentle far-horizon/finish direction. */
+  maxMouseYawRad: 0.84, // ~48 deg left/right freedom of will
+  maxMousePitchRad: 0.52, // ~30 deg up/down
+  maxKeyYawRad: 0.96, // ~55 deg left/right freedom of will
+  maxKeyPitchRad: 0.56,
+} as const;
+
+/**
+ * True 3D free-will flight with ultra-soft, non-aggressive far-horizon guidance:
+ * - The spacecraft physically flies along its OWN 3D heading (yaw/pitch) through open space —
+ *   NEVER bolted to local S-bend spline detours! You can cut straight across bends toward the
+ *   finish portal or carve your own wide path around obstacles.
+ * - Uses critically-damped smoothDamp on heading angles (C1-continuous angular velocity) so
+ *   turns feel spacious, silky, and authoritative with ZERO jerking and ZERO swimming/overshoot.
+ * - Soft boundary breeze engages ONLY far beyond normal play (>190m lateral) so you never
+ *   wander permanently off the level while enjoying total freedom inside the cosmos.
+ */
+export function stepGuidedFreeFlightState(input: GuidedFreeFlightInput): {
+  next: FreeFlightState;
+  forward: Vec3Like;
+  bankNorm: number;
+  pitchNorm: number;
+} {
+  const { state, profile, damageMod, dt } = input;
+  const safeDt = Math.max(1e-4, dt);
+  const agilityScale = clamp((profile.yawRate / 1.35) * damageMod.handlingMult, 0.58, 1.38);
+  const dampFactor = Math.sqrt(clamp(damageMod.dampMult, 0.45, 1));
+
+  // Soft far-outer safety nudge ONLY if pilot flies very far (>190m) outside the entire course
+  let softYawBias = 0;
+  const absLat = Math.abs(input.lateralFromTrack);
+  if (absLat > FREE_FLIGHT_ENVELOPE.softLateralStart) {
+    const excess = clamp(
+      (absLat - FREE_FLIGHT_ENVELOPE.softLateralStart) / FREE_FLIGHT_ENVELOPE.softLateralSpan,
+      0,
+      1
+    );
+    // If far right (+lateral), gently nudge yaw left (+yaw); if far left, nudge right (-yaw)
+    softYawBias = Math.sign(input.lateralFromTrack) * excess * 0.42;
+  }
+
+  let softPitchBias = 0;
+  if (input.verticalFromTrack > FREE_FLIGHT_ENVELOPE.softUpStart) {
+    const excess = clamp(
+      (input.verticalFromTrack - FREE_FLIGHT_ENVELOPE.softUpStart) / FREE_FLIGHT_ENVELOPE.softVertSpan,
+      0,
+      1
+    );
+    softPitchBias = -excess * 0.34;
+  } else if (input.verticalFromTrack < -FREE_FLIGHT_ENVELOPE.softDownStart) {
+    const excess = clamp(
+      (-input.verticalFromTrack - FREE_FLIGHT_ENVELOPE.softDownStart) / FREE_FLIGHT_ENVELOPE.softVertSpan,
+      0,
+      1
+    );
+    softPitchBias = excess * 0.34;
+  }
+
+  let nextYaw = state.yaw;
+  let nextPitch = state.pitch;
+  let nextYawVel = state.yawVel;
+  let nextPitchVel = state.pitchVel;
+
+  const maxYawRate = profile.yawRate * 1.18 * damageMod.handlingMult;
+  const maxPitchRate = profile.pitchRate * 1.12 * damageMod.handlingMult;
+
+  if (input.mouseActive) {
+    const mx = clamp(input.mouseNormX, -1, 1);
+    const my = clamp(input.mouseNormY, -1, 1);
+    const shapedX = Math.sign(mx) * Math.pow(Math.abs(mx), 1.15);
+    const shapedY = Math.sign(my) * Math.pow(Math.abs(my), 1.15);
+
+    // Desired free 3D heading relative to the gentle far-horizon (right decreases yaw in -Z forward)
+    const desiredYawOffset = -shapedX * FREE_FLIGHT_ENVELOPE.maxMouseYawRad + softYawBias;
+    const targetYaw = state.yaw + normalizeAngle(input.guideYaw + desiredYawOffset - state.yaw);
+    const targetPitch = clamp(
+      input.guidePitch + shapedY * FREE_FLIGHT_ENVELOPE.maxMousePitchRad + softPitchBias,
+      -profile.maxPitchRad * 0.8,
+      profile.maxPitchRad * 0.8
+    );
+
+    // Critically-damped smoothTime gives spacious 3D glide, zero jerk, and zero overshoot
+    const smoothTime = clamp(0.22 / (agilityScale * dampFactor), 0.16, 0.34);
+    const resYaw = smoothDamp(state.yaw, targetYaw, state.yawVel, smoothTime, maxYawRate, safeDt);
+    const resPitch = smoothDamp(
+      state.pitch,
+      targetPitch,
+      state.pitchVel,
+      smoothTime * 1.05,
+      maxPitchRate,
+      safeDt
+    );
+
+    nextYaw = normalizeAngle(resYaw.value);
+    nextPitch = clamp(resPitch.value, -profile.maxPitchRad * 0.82, profile.maxPitchRad * 0.82);
+    nextYawVel = resYaw.velocity;
+    nextPitchVel = resPitch.velocity;
+  } else {
+    const keyRight = clamp(input.keyRight, -1, 1);
+    const keyUp = clamp(input.keyUp, -1, 1);
+    const effDamp = clamp(profile.turnDamp * 0.88 * damageMod.dampMult, 5.8, 13.0);
+
+    // Relative heading from gentle far-horizon
+    const relYaw = normalizeAngle(state.yaw - input.guideYaw);
+    const relPitch = state.pitch - input.guidePitch;
+
+    // Gentle non-aggressive auto-level ONLY when keys are released (barely noticeable breeze, never fights!)
+    const softReturnYawVel = Math.abs(keyRight) < 1e-3 ? (-relYaw + softYawBias) * 0.22 : softYawBias * 0.65;
+    const softReturnPitchVel = Math.abs(keyUp) < 1e-3 ? (-relPitch + softPitchBias) * 0.28 : softPitchBias * 0.65;
+
+    const targetYawVel =
+      Math.abs(keyRight) >= 1e-3 ? -keyRight * maxYawRate + softYawBias * 0.5 : softReturnYawVel;
+    const targetPitchVel =
+      Math.abs(keyUp) >= 1e-3 ? keyUp * maxPitchRate + softPitchBias * 0.5 : softReturnPitchVel;
+
+    nextYawVel = damp(state.yawVel, targetYawVel, effDamp, safeDt);
+    nextPitchVel = damp(state.pitchVel, targetPitchVel, effDamp, safeDt);
+
+    let candidateRelYaw = normalizeAngle(relYaw + nextYawVel * safeDt);
+    if (candidateRelYaw > FREE_FLIGHT_ENVELOPE.maxKeyYawRad) {
+      candidateRelYaw = FREE_FLIGHT_ENVELOPE.maxKeyYawRad;
+      if (nextYawVel > 0) nextYawVel = 0;
+    } else if (candidateRelYaw < -FREE_FLIGHT_ENVELOPE.maxKeyYawRad) {
+      candidateRelYaw = -FREE_FLIGHT_ENVELOPE.maxKeyYawRad;
+      if (nextYawVel < 0) nextYawVel = 0;
+    }
+
+    nextYaw = normalizeAngle(input.guideYaw + candidateRelYaw);
+    nextPitch = clamp(
+      state.pitch + nextPitchVel * safeDt,
+      -FREE_FLIGHT_ENVELOPE.maxKeyPitchRad,
+      FREE_FLIGHT_ENVELOPE.maxKeyPitchRad
+    );
+  }
+
+  const forward = computeForwardFromYawPitch(nextYaw, nextPitch);
+  const stepDist = Math.max(0, input.forwardSpeedUnits) * safeDt;
+
+  // Natural spacious banking driven by turn velocity + subtle heading lean
+  const turnBank = clamp(-nextYawVel / Math.max(0.5, maxYawRate * 0.72), -1, 1);
+  const mouseLean = input.mouseActive ? clamp(input.mouseNormX * 0.35, -0.35, 0.35) : 0;
+  const bankNorm = clamp(turnBank * 0.82 + mouseLean, -1, 1);
+  const pitchNorm = clamp(nextPitch / Math.max(0.35, FREE_FLIGHT_ENVELOPE.maxMousePitchRad), -1, 1);
+
+  return {
+    next: {
+      x: state.x + forward.x * stepDist,
+      y: state.y + forward.y * stepDist,
+      z: state.z + forward.z * stepDist,
+      yaw: nextYaw,
+      pitch: nextPitch,
+      yawVel: nextYawVel,
+      pitchVel: nextPitchVel,
+    },
+    forward,
+    bankNorm,
+    pitchNorm,
   };
 }
 

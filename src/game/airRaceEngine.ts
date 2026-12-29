@@ -114,12 +114,14 @@ import {
 import {
   applyCloudDragSpeed,
   CLOUD_DRAG_DURATION_SEC,
+  computeForwardFromYawPitch,
   computeHullControlModifier,
   computeRelativeTargetDirection,
-  CORRIDOR_LIMITS,
+  FREE_FLIGHT_ENVELOPE,
   getShipHandlingProfile,
   hasReachedFreeFlightFinish,
-  stepCorridorManeuverState,
+  stepGuidedFreeFlightState,
+  yawPitchFromForward,
 } from './flightControlLogic';
 
 export type AirEngineMode = 'hangar' | 'countdown' | 'playing' | 'paused' | 'podium' | 'finished';
@@ -2042,16 +2044,36 @@ export class AirRaceEngine {
     this.updateFlightCursorStyle();
   };
 
+  private computeSoftCourseGuide(): { yaw: number; pitch: number } {
+    const tClamped = THREE.MathUtils.clamp(this.playerT, 0.0005, 0.992);
+    // Look FAR ahead (~16% of the track) so local S-bend detours NEVER forcibly yank the ship sideways!
+    const lookAheadT = Math.min(0.992, tClamped + 0.16);
+    this.world.spline.getPointAt(lookAheadT, _v1);
+
+    // In the final stretch (t >= 0.72), blend straight toward the Finish Portal itself so the pilot
+    // can fly directly to the finish without any forced detour curve!
+    if (tClamped >= 0.72) {
+      const finishBlend = THREE.MathUtils.clamp((tClamped - 0.72) / 0.12, 0, 1);
+      _v1.lerp(this.finishWorldPos, finishBlend);
+    }
+
+    _v2.subVectors(_v1, this.playerFreePos);
+    if (_v2.lengthSq() < 900) {
+      this.world.spline.getTangentAt(0.992, _v2);
+    }
+    return yawPitchFromForward(_v2);
+  }
+
   private syncMouseNormFromCorridor(): void {
-    const rx = THREE.MathUtils.clamp(this.offsetX / CORRIDOR_LIMITS.maxOffsetX, -1, 1);
-    const ry = THREE.MathUtils.clamp(
-      this.offsetY >= 0
-        ? this.offsetY / CORRIDOR_LIMITS.maxOffsetUp
-        : this.offsetY / CORRIDOR_LIMITS.maxOffsetDown,
-      -1,
-      1
-    );
-    const invPow = 1 / 1.14;
+    const guide = this.computeSoftCourseGuide();
+    let relYaw = this.playerYaw - guide.yaw;
+    while (relYaw > Math.PI) relYaw -= Math.PI * 2;
+    while (relYaw < -Math.PI) relYaw += Math.PI * 2;
+    const relPitch = this.playerPitch - guide.pitch;
+
+    const rx = THREE.MathUtils.clamp(-relYaw / FREE_FLIGHT_ENVELOPE.maxMouseYawRad, -1, 1);
+    const ry = THREE.MathUtils.clamp(relPitch / FREE_FLIGHT_ENVELOPE.maxMousePitchRad, -1, 1);
+    const invPow = 1 / 1.15;
     this.mouseNormX = Math.sign(rx) * Math.pow(Math.abs(rx), invPow);
     this.mouseNormY = Math.sign(ry) * Math.pow(Math.abs(ry), invPow);
     this.mouseTargetX = this.mouseNormX;
@@ -2487,8 +2509,6 @@ export class AirRaceEngine {
       }
     }
 
-    this.playerYaw = 0;
-    this.playerPitch = 0;
     this.playerYawVel = 0;
     this.playerPitchVel = 0;
     this.hullShudderAmp = 0;
@@ -2499,6 +2519,11 @@ export class AirRaceEngine {
     this.velX = 0;
     this.velY = 0;
     this.syncPlayerFromCorridor(150);
+    const startAngles = yawPitchFromForward(this.playerForward);
+    this.playerYaw = startAngles.yaw;
+    this.playerPitch = startAngles.pitch;
+    const startFwd = computeForwardFromYawPitch(this.playerYaw, this.playerPitch);
+    this.playerForward.set(startFwd.x, startFwd.y, startFwd.z).normalize();
     this.camSmoothForward.copy(this.playerForward);
   }
 
@@ -2567,16 +2592,8 @@ export class AirRaceEngine {
     _v2.subVectors(this.playerFreePos, _v1);
     this.prevPlayerT = this.playerT;
     this.playerT = bestT;
-    this.offsetX = THREE.MathUtils.clamp(
-      _v2.dot(_right),
-      -CORRIDOR_LIMITS.maxOffsetX,
-      CORRIDOR_LIMITS.maxOffsetX
-    );
-    this.offsetY = THREE.MathUtils.clamp(
-      _v2.dot(_up),
-      -CORRIDOR_LIMITS.maxOffsetDown,
-      CORRIDOR_LIMITS.maxOffsetUp
-    );
+    this.offsetX = _v2.dot(_right);
+    this.offsetY = _v2.dot(_up);
   }
 
   private applyFreeFlightTransform(): void {
@@ -3427,14 +3444,14 @@ export class AirRaceEngine {
     for (const ev of getTrackSurpriseEvents(this.mapDef.difficultyTier, this.lang)) {
       if (!this.firedSurpriseIds.has(ev.id) && this.playerT >= ev.triggerT) {
         this.firedSurpriseIds.add(ev.id);
-        this.velX += THREE.MathUtils.clamp(ev.impulseX * 0.45, -18, 18);
-        this.velY += THREE.MathUtils.clamp(ev.impulseY * 0.35, -14, 14);
-        this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.32);
+        this.playerYawVel += THREE.MathUtils.clamp(-ev.impulseX * 0.008, -0.18, 0.18);
+        this.playerPitchVel += THREE.MathUtils.clamp(ev.impulseY * 0.006, -0.14, 0.14);
+        this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.28);
         this.showBanner(ev.banner, ev.tone, 1.8);
       }
     }
 
-    // Balanced Wide-Corridor Flight: forward progress along the space course + generous 2x+ room to dodge over/under/around meteorites!
+    // True Free-Will 3D Flight with ultra-soft far-horizon guidance (zero forced S-bend detours!)
     const stormAero =
       this.mapDef.index === 9
         ? computeStormRainAerodynamics(performance.now() * 0.001, this.playerT, 1.0)
@@ -3448,35 +3465,47 @@ export class AirRaceEngine {
     }
 
     const worldSpeedUnits = this.speedKmh * 0.32 * (stormAero ? stormAero.speedDragMult : 1);
-    this.prevPlayerT = this.playerT;
-    this.playerT = Math.min(
-      0.996,
-      this.playerT + (worldSpeedUnits * dt) / Math.max(100, this.world.splineLength)
-    );
+    const guide = this.computeSoftCourseGuide();
 
-    const { next: nextCorridor, bankNorm, pitchNorm } = stepCorridorManeuverState({
+    const { next: nextFlight, forward: nextFwd, bankNorm, pitchNorm } = stepGuidedFreeFlightState({
       state: {
-        offsetX: this.offsetX,
-        offsetY: this.offsetY,
-        velX: this.velX,
-        velY: this.velY,
+        x: this.playerFreePos.x,
+        y: this.playerFreePos.y,
+        z: this.playerFreePos.z,
+        yaw: this.playerYaw,
+        pitch: this.playerPitch,
+        yawVel: this.playerYawVel,
+        pitchVel: this.playerPitchVel,
       },
+      guideYaw: guide.yaw,
+      guidePitch: guide.pitch,
+      lateralFromTrack: this.offsetX,
+      verticalFromTrack: this.offsetY,
       mouseActive: this.mouseSteerActive && !hasKeyboardOrTouch,
       mouseNormX: this.mouseNormX,
       mouseNormY: this.mouseNormY,
       keyRight: THREE.MathUtils.clamp(steerRight + this.touchSteer.x, -1, 1),
       keyUp: THREE.MathUtils.clamp(steerUp + this.touchSteer.y, -1, 1),
+      forwardSpeedUnits: worldSpeedUnits,
       profile: handlingProfile,
       damageMod: hullMod,
       dt,
     });
 
-    this.offsetX = nextCorridor.offsetX;
-    this.offsetY = nextCorridor.offsetY;
-    this.velX = nextCorridor.velX + (stormAero ? stormAero.gustVelX * dt : 0);
-    this.velY = nextCorridor.velY + (stormAero ? stormAero.gustVelY * dt : 0);
+    this.playerFreePos.set(nextFlight.x, nextFlight.y, nextFlight.z);
+    if (stormAero) {
+      this.playerFreePos.x += stormAero.gustVelX * dt * 0.12;
+      this.playerFreePos.y += stormAero.gustVelY * dt * 0.12;
+    }
+    this.playerYaw = nextFlight.yaw;
+    this.playerPitch = nextFlight.pitch;
+    this.playerYawVel = nextFlight.yawVel;
+    this.playerPitchVel = nextFlight.pitchVel;
+    this.playerForward.set(nextFwd.x, nextFwd.y, nextFwd.z).normalize();
 
-    // Crisp banking & nose-lead attitude that immediately levels out when gliding steady
+    this.projectFreePosToSpline();
+
+    // Silky spacious banking & nose attitude matching true 3D flight
     const stormDamp = stormAero ? stormAero.controlDampMult : 1;
     this.bankRoll = THREE.MathUtils.damp(
       this.bankRoll,
@@ -3486,12 +3515,10 @@ export class AirRaceEngine {
     );
     this.pitchAngle = THREE.MathUtils.damp(
       this.pitchAngle,
-      pitchNorm * 0.34,
+      pitchNorm * 0.18,
       handlingProfile.rollDamp * 0.85 * hullMod.dampMult * stormDamp,
       dt
     );
-
-    this.syncPlayerFromCorridor(worldSpeedUnits);
 
     // 3. Finish Portal Arrival Check
     if (
@@ -4261,20 +4288,15 @@ export class AirRaceEngine {
         }
         this.obstacleHitsCount++;
         this.obstacleHitCooldown = 1.05;
-        // Apply gentle 3D knockback inside the wide corridor without spinning ship off course
-        this.offsetX = THREE.MathUtils.clamp(
-          this.offsetX + res.pushX * 0.45,
-          -CORRIDOR_LIMITS.maxOffsetX,
-          CORRIDOR_LIMITS.maxOffsetX
-        );
-        this.offsetY = THREE.MathUtils.clamp(
-          this.offsetY + res.pushY * 0.35,
-          -CORRIDOR_LIMITS.maxOffsetDown,
-          CORRIDOR_LIMITS.maxOffsetUp
-        );
-        this.velX += THREE.MathUtils.clamp(res.pushX * 1.4, -22, 22);
-        this.velY += THREE.MathUtils.clamp(res.pushY * 1.1, -18, 18);
-        this.syncPlayerFromCorridor(this.speedKmh * 0.32);
+        // Apply gentle 3D knockback directly in world space without snapping back onto a spline rail
+        _right.crossVectors(this.playerForward, WORLD_UP);
+        if (_right.lengthSq() < 1e-4) _right.set(1, 0, 0);
+        _right.normalize();
+        _up.crossVectors(_right, this.playerForward).normalize();
+        this.playerFreePos
+          .addScaledVector(_right, THREE.MathUtils.clamp(res.pushX * 0.35, -10, 10))
+          .addScaledVector(_up, THREE.MathUtils.clamp(res.pushY * 0.25, -8, 8));
+        this.projectFreePosToSpline();
         // Keep forward flight momentum on hit — subtle speed dip & crisp wobble instead of stalling!
         this.flowBonusKmh *= 0.65;
         this.speedKmh = Math.max(this.stats.topSpeedKmh * 0.88, this.speedKmh * 0.94);
@@ -5344,11 +5366,9 @@ export class AirRaceEngine {
     this.playerRig.root.updateMatrixWorld(true);
     const pPos = this.playerRig.root.position;
 
-    // Rock-steady forward course horizon with subtle lead toward ship's glide vector!
-    const tClamped = THREE.MathUtils.clamp(this.playerT, 0.0005, 0.996);
-    this.world.spline.getTangentAt(tClamped, _v4).normalize();
-    _v4.lerp(this.playerForward, 0.2).normalize();
-    const fwdLerp = 1 - Math.exp(-7.5 * dt);
+    // Follow the pilot's TRUE 3D flight direction through space (never forced into sharp spline detours!)
+    _v4.copy(this.playerForward).normalize();
+    const fwdLerp = 1 - Math.exp(-6.8 * dt);
     this.camSmoothForward.lerp(_v4, fwdLerp).normalize();
     _tangent.copy(this.camSmoothForward);
     _right.crossVectors(_tangent, WORLD_UP);

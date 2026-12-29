@@ -15,6 +15,7 @@ import {
   computeRelativeTargetDirection,
   CORRIDOR_LIMITS,
   stepCorridorManeuverState,
+  stepGuidedFreeFlightState,
 } from './flightControlLogic';
 
 test('losing armor never degrades handling; degradation triggers strictly below 20% hull HP', () => {
@@ -244,6 +245,65 @@ test('mouse steering glides smoothly with continuous velocity, zero jerk, and ze
   assert.ok(
     maxSeenX <= targetX + 1e-6,
     `Mouse steering must NEVER overshoot target (${targetX.toFixed(2)}m), saw ${maxSeenX.toFixed(2)}m`
+  );
+});
+
+test('guided free flight lets player choose their own 3D path freely without aggressive detour pull or jerk', () => {
+  const prof = getShipHandlingProfile('strizh_1', 1, 72);
+  const fullControl = computeHullControlModifier(100, 100, 0);
+  let state = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, yawVel: 0, pitchVel: 0 };
+
+  // Pilot chooses a diagonal left path (mouseNormX = -0.65) for 2s -> flies cleanly far left (>95m) in 3D space!
+  let maxYawVelStep = 0;
+  for (let i = 0; i < 120; i++) {
+    const prevYawVel = state.yawVel;
+    const res = stepGuidedFreeFlightState({
+      state,
+      guideYaw: 0,
+      guidePitch: 0,
+      lateralFromTrack: state.x,
+      verticalFromTrack: state.y,
+      mouseActive: true,
+      mouseNormX: -0.65,
+      mouseNormY: 0.25,
+      keyRight: 0,
+      keyUp: 0,
+      forwardSpeedUnits: 180,
+      profile: prof,
+      damageMod: fullControl,
+      dt: 1 / 60,
+    });
+    state = res.next;
+    maxYawVelStep = Math.max(maxYawVelStep, Math.abs(state.yawVel - prevYawVel));
+  }
+  assert.ok(state.x < -95, `Expected full freedom to fly far left (>95m), got x=${state.x.toFixed(1)}`);
+  assert.ok(state.y > 20, `Expected smooth free climb, got y=${state.y.toFixed(1)}`);
+  assert.ok(state.z < -250, `Expected forward progress in 3D space, got z=${state.z.toFixed(1)}`);
+  assert.ok(maxYawVelStep < 0.42, `Expected silky C1 angular acceleration, got maxYawVelStep=${maxYawVelStep.toFixed(3)}`);
+
+  // Keyboard release holds pilot's chosen diagonal heading gently instead of violently snapping back!
+  let kState = { x: 0, y: 0, z: 0, yaw: 0.55, pitch: 0, yawVel: 0, pitchVel: 0 };
+  for (let i = 0; i < 60; i++) {
+    kState = stepGuidedFreeFlightState({
+      state: kState,
+      guideYaw: 0,
+      guidePitch: 0,
+      lateralFromTrack: -40,
+      verticalFromTrack: 0,
+      mouseActive: false,
+      mouseNormX: 0,
+      mouseNormY: 0,
+      keyRight: 0,
+      keyUp: 0,
+      forwardSpeedUnits: 180,
+      profile: prof,
+      damageMod: fullControl,
+      dt: 1 / 60,
+    }).next;
+  }
+  assert.ok(
+    kState.yaw > 0.38,
+    `Releasing keys must respect pilot's chosen path instead of aggressively snapping back (yaw=${kState.yaw.toFixed(2)})`
   );
 });
 
