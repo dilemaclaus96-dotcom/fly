@@ -205,6 +205,39 @@ test('wide-corridor keyboard steering holds position on release without snapping
   assert.ok(Math.abs(state.velY) < 0.25, 'Vertical velocity must damp smoothly to level flight');
 });
 
+test('mouse steering tracks target with zero overshoot and crisp response (no swimming/float)', () => {
+  const prof = getShipHandlingProfile('strizh_1', 1, 72);
+  const fullControl = computeHullControlModifier(100, 100, 0);
+  let state = { offsetX: 0, offsetY: 0, velX: 0, velY: 0 };
+  const targetX = Math.pow(0.55, 1.12) * CORRIDOR_LIMITS.maxOffsetX;
+
+  let maxSeenX = 0;
+  for (let i = 0; i < 60; i++) {
+    state = stepCorridorManeuverState({
+      state,
+      mouseActive: true,
+      mouseNormX: 0.55,
+      mouseNormY: 0,
+      keyRight: 0,
+      keyUp: 0,
+      profile: prof,
+      damageMod: fullControl,
+      dt: 1 / 60,
+    }).next;
+    maxSeenX = Math.max(maxSeenX, state.offsetX);
+    if (i === 14) {
+      assert.ok(
+        state.offsetX > targetX * 0.65,
+        `Expected snappy 0.25s mouse response (> ${(targetX * 0.65).toFixed(1)}m), got ${state.offsetX.toFixed(1)}m`
+      );
+    }
+  }
+  assert.ok(
+    maxSeenX <= targetX + 1e-6,
+    `Mouse steering must NEVER overshoot target (${targetX.toFixed(2)}m), saw ${maxSeenX.toFixed(2)}m`
+  );
+});
+
 test('steer input shaping applies clean deadzone and monotonic smooth curve', () => {
   assert.equal(shapeSteerInput(0.03), 0);
   assert.equal(shapeSteerInput(-0.04), 0);

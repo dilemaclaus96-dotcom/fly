@@ -287,12 +287,12 @@ export interface CorridorManeuverInput {
 }
 
 /**
- * Smooth, rock-steady wide-corridor flight kinematics:
- * - Mouse cursor maps proportionally to a comfortable position inside the wide 3D space,
- *   so slight mouse movement glides gently up/down/left/right and IMMEDIATELY levels out
- *   (never runaway diving or skyrocketing out of the course!).
- * - Keyboard/touch moves smoothly within the generous envelope and holds position on release
- *   without forcing the ship back to the centerline.
+ * Locked, zero-drift wide-corridor flight kinematics:
+ * - Mouse steering uses critically-damped direct position tracking (ZERO 2nd-order overshoot or
+ *   swimming/floatiness) clamped cleanly to each ship's aerodynamic turn speed, so the spacecraft
+ *   obeys every mouse movement immediately and locks rock-steady the moment the mouse stops.
+ * - Keyboard/touch accelerates snappily and applies crisp stop-braking on release so the ship
+ *   holds its chosen altitude/lane immediately without coasting or pulling back to center.
  */
 export function stepCorridorManeuverState(input: CorridorManeuverInput): {
   next: CorridorManeuverState;
@@ -302,13 +302,15 @@ export function stepCorridorManeuverState(input: CorridorManeuverInput): {
   pitchNorm: number;
 } {
   const { state, profile, damageMod, dt } = input;
+  const safeDt = Math.max(1e-4, dt);
   const agilityScale = clamp((profile.yawRate / 1.35) * damageMod.handlingMult, 0.58, 1.38);
   const maxLatSpeed = 68 * agilityScale;
   const maxVertSpeed = 54 * agilityScale;
-  const respDamp = clamp(profile.turnDamp * 0.72 * damageMod.dampMult, 4.5, 11.5);
 
-  let targetVelX = 0;
-  let targetVelY = 0;
+  let offsetX = state.offsetX;
+  let offsetY = state.offsetY;
+  let finalVelX = state.velX;
+  let finalVelY = state.velY;
 
   if (input.mouseActive) {
     // Gentle non-linear shaping gives fine precision near center and full wide reach toward edges
@@ -323,27 +325,40 @@ export function stepCorridorManeuverState(input: CorridorManeuverInput): {
         ? shapedY * CORRIDOR_LIMITS.maxOffsetUp
         : shapedY * CORRIDOR_LIMITS.maxOffsetDown;
 
-    const errX = targetX - state.offsetX;
-    const errY = targetY - state.offsetY;
+    // 1st-order direct exponential position lock: mathematically guaranteed ZERO overshoot/swimming!
+    const trackLambda = clamp(profile.turnDamp * 1.55 * damageMod.dampMult, 8.5, 22.0);
+    const maxStepX = maxLatSpeed * 1.65 * safeDt;
+    const maxStepY = maxVertSpeed * 1.65 * safeDt;
 
-    // Smooth proportional tracking: crisp response to dodge meteorites, zero overshoot or runaway drift!
-    const posGain = 3.6 * agilityScale;
-    targetVelX = clamp(errX * posGain, -maxLatSpeed, maxLatSpeed);
-    targetVelY = clamp(errY * posGain, -maxVertSpeed, maxVertSpeed);
+    const rawNextX = damp(state.offsetX, targetX, trackLambda, safeDt);
+    const rawNextY = damp(state.offsetY, targetY, trackLambda, safeDt);
+
+    const dx = clamp(rawNextX - state.offsetX, -maxStepX, maxStepX);
+    const dy = clamp(rawNextY - state.offsetY, -maxStepY, maxStepY);
+
+    offsetX = state.offsetX + dx;
+    offsetY = state.offsetY + dy;
+    finalVelX = dx / safeDt;
+    finalVelY = dy / safeDt;
   } else {
-    targetVelX = clamp(input.keyRight, -1, 1) * maxLatSpeed;
-    targetVelY = clamp(input.keyUp, -1, 1) * maxVertSpeed;
+    const keyRight = clamp(input.keyRight, -1, 1);
+    const keyUp = clamp(input.keyUp, -1, 1);
+    const targetVelX = keyRight * maxLatSpeed;
+    const targetVelY = keyUp * maxVertSpeed;
+
+    // Crisp acceleration + extra stop-damping when keys are released so ship locks in place immediately
+    const accelDamp = clamp(profile.turnDamp * 1.25 * damageMod.dampMult, 8.5, 18.0);
+    const dampX = Math.abs(keyRight) < 1e-3 ? accelDamp * 1.65 : accelDamp;
+    const dampY = Math.abs(keyUp) < 1e-3 ? accelDamp * 1.65 : accelDamp;
+
+    finalVelX = damp(state.velX, targetVelX, dampX, safeDt);
+    finalVelY = damp(state.velY, targetVelY, dampY, safeDt);
+
+    offsetX = state.offsetX + finalVelX * safeDt;
+    offsetY = state.offsetY + finalVelY * safeDt;
   }
 
-  const velX = damp(state.velX, targetVelX, respDamp, dt);
-  const velY = damp(state.velY, targetVelY, respDamp, dt);
-
-  let offsetX = state.offsetX + velX * dt;
-  let offsetY = state.offsetY + velY * dt;
-
   // Soft, clean outer bounds (wide enough to sweep around any meteorite cleanly)
-  let finalVelX = velX;
-  let finalVelY = velY;
   if (offsetX > CORRIDOR_LIMITS.maxOffsetX) {
     offsetX = CORRIDOR_LIMITS.maxOffsetX;
     if (finalVelX > 0) finalVelX = 0;

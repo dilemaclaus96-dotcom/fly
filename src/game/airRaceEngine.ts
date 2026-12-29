@@ -830,6 +830,7 @@ export class AirRaceEngine {
     window.addEventListener('pointerup', this.onCanvasPointerUp);
     this.renderer.domElement.addEventListener('contextmenu', this.onContextMenu);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
+    document.addEventListener('pointerlockchange', this.onPointerLockChange);
 
     this.lastMs = performance.now();
     this.emitHud();
@@ -1635,12 +1636,15 @@ export class AirRaceEngine {
 
     this.audio.setAircraftProfile(this.planeDef.id, this.planeDef.silhouette, this.planeDef.index);
     this.audio.startEngine();
+    this.requestFlightPointerLock();
+    this.updateFlightCursorStyle();
     this.emitHud();
   }
 
   public setMode(mode: AirEngineMode): void {
     this.mode = mode;
     if (mode === 'hangar') {
+      this.releaseFlightPointerLock();
       this.clearCombatFx();
       this.podiumCeremony.hide();
       this.worldGroup.visible = true;
@@ -1662,6 +1666,7 @@ export class AirRaceEngine {
       this.boostLatched = false;
       this.boosting = false;
     } else if (mode === 'paused' || mode === 'finished' || mode === 'podium') {
+      this.releaseFlightPointerLock();
       this.audio.stopEngine();
       this.keys.clear();
       this.boostLatched = false;
@@ -1675,6 +1680,7 @@ export class AirRaceEngine {
       this.hangarPlatformGroup.visible = false;
       this.audio.startEngine();
     }
+    this.updateFlightCursorStyle();
     this.syncCockpitMeshVisibility();
     this.emitHud();
   }
@@ -1983,31 +1989,108 @@ export class AirRaceEngine {
     this.lastPointerClientX = null;
     this.lastPointerClientY = null;
     this.touchSteer = { x: 0, y: 0, boost: false };
+    this.releaseFlightPointerLock();
   };
+
+  private isFlightPointerLocked(): boolean {
+    return typeof document !== 'undefined' && document.pointerLockElement === this.renderer.domElement;
+  }
+
+  private requestFlightPointerLock(): void {
+    if (this.mode !== 'playing' && this.mode !== 'countdown') return;
+    if (this.isFlightPointerLocked()) return;
+    const el = this.renderer.domElement;
+    if (typeof el.requestPointerLock !== 'function') return;
+    try {
+      const maybePromise = el.requestPointerLock() as unknown as Promise<void> | undefined;
+      if (maybePromise && typeof maybePromise.catch === 'function') {
+        maybePromise.catch(() => {
+          // Iframe/browser policy may decline Pointer Lock; clamped viewport tracking stays active.
+        });
+      }
+    } catch {
+      // Ignore if pointer lock is unavailable in embedded preview frames.
+    }
+  }
+
+  private releaseFlightPointerLock(): void {
+    if (this.isFlightPointerLocked() && typeof document.exitPointerLock === 'function') {
+      try {
+        document.exitPointerLock();
+      } catch {
+        // Ignore
+      }
+    }
+    this.renderer.domElement.style.cursor = '';
+  }
+
+  private updateFlightCursorStyle(): void {
+    if (this.mode === 'playing' || this.mode === 'countdown') {
+      this.renderer.domElement.style.cursor = this.isFlightPointerLocked() ? 'none' : 'crosshair';
+    } else {
+      this.renderer.domElement.style.cursor = '';
+    }
+  }
+
+  private onPointerLockChange = (): void => {
+    this.updateFlightCursorStyle();
+  };
+
+  private syncMouseNormFromCorridor(): void {
+    const rx = THREE.MathUtils.clamp(this.offsetX / CORRIDOR_LIMITS.maxOffsetX, -1, 1);
+    const ry = THREE.MathUtils.clamp(
+      this.offsetY >= 0
+        ? this.offsetY / CORRIDOR_LIMITS.maxOffsetUp
+        : this.offsetY / CORRIDOR_LIMITS.maxOffsetDown,
+      -1,
+      1
+    );
+    const invPow = 1 / 1.12;
+    this.mouseNormX = Math.sign(rx) * Math.pow(Math.abs(rx), invPow);
+    this.mouseNormY = Math.sign(ry) * Math.pow(Math.abs(ry), invPow);
+  }
 
   private onPointerMove = (e: PointerEvent): void => {
     if (e.pointerType === 'touch') return;
     if (this.mode !== 'playing' && this.mode !== 'countdown') return;
-    if (e.target instanceof HTMLElement && e.target.closest('button')) return;
-    const prevX = this.lastPointerClientX;
-    const prevY = this.lastPointerClientY;
-    this.lastPointerClientX = e.clientX;
-    this.lastPointerClientY = e.clientY;
-    if (prevX === null || prevY === null) return;
-    if (Math.hypot(e.clientX - prevX, e.clientY - prevY) < 1) return;
 
     const rect = this.container.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
-    this.mouseNormX = THREE.MathUtils.clamp(nx, -1, 1);
-    this.mouseNormY = THREE.MathUtils.clamp(ny, -1, 1);
+
+    if (this.isFlightPointerLocked()) {
+      // Locked relative steering: OS cursor stays anchored inside the game canvas
+      const dx = Number.isFinite(e.movementX) ? e.movementX : 0;
+      const dy = Number.isFinite(e.movementY) ? e.movementY : 0;
+      if (Math.abs(dx) > 360 || Math.abs(dy) > 360) return;
+      if (dx === 0 && dy === 0) return;
+      const sensX = 2.2 / Math.max(360, rect.width * 0.68);
+      const sensY = 2.2 / Math.max(260, rect.height * 0.68);
+      this.mouseNormX = THREE.MathUtils.clamp(this.mouseNormX + dx * sensX, -1, 1);
+      this.mouseNormY = THREE.MathUtils.clamp(this.mouseNormY - dy * sensY, -1, 1);
+      this.mouseSteerActive = true;
+      return;
+    }
+
+    if (e.target instanceof HTMLElement && e.target.closest('button')) return;
+    this.lastPointerClientX = e.clientX;
+    this.lastPointerClientY = e.clientY;
+
+    // Clamped viewport tracking with comfortable 1.12x margin so full corridor range is
+    // reachable cleanly inside the game frame without the cursor escaping to the edge
+    const rawNx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    const rawNy = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+    this.mouseNormX = THREE.MathUtils.clamp(rawNx * 1.12, -1, 1);
+    this.mouseNormY = THREE.MathUtils.clamp(rawNy * 1.12, -1, 1);
     this.mouseSteerActive = true;
   };
 
   private onCanvasPointerDown = (e: PointerEvent): void => {
-    if (this.mode !== 'playing') return;
     if (e.pointerType === 'touch') return;
+    if (this.mode !== 'playing' && this.mode !== 'countdown') return;
+    if (!this.isFlightPointerLocked()) {
+      this.requestFlightPointerLock();
+    }
+    if (this.mode !== 'playing') return;
     if (e.button === 0) {
       this.fireMissileAction();
     } else if (e.button === 2) {
@@ -3326,6 +3409,7 @@ export class AirRaceEngine {
 
     if (hasKeyboardOrTouch) {
       this.mouseSteerActive = false;
+      this.syncMouseNormFromCorridor();
     }
 
     // Unexpected mid-flight space turbulence moments (gentle lateral/vertical gust, never throws ship off course)
@@ -5374,6 +5458,7 @@ export class AirRaceEngine {
   }
 
   private finishRace(survived: boolean, reachedFinish: boolean): void {
+    this.releaseFlightPointerLock();
     this.audio.stopEngine();
     const placement = survived && reachedFinish ? this.computePlacement() : 6;
     const isPodium = shouldShowPodiumCeremony(survived, reachedFinish, placement);
@@ -5708,6 +5793,8 @@ export class AirRaceEngine {
     window.removeEventListener('pointerup', this.onCanvasPointerUp);
     this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenu);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
+    document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+    this.releaseFlightPointerLock();
 
     this.audio.stopEngine();
     this.disposeTrail(this.leftTrail);
