@@ -17,6 +17,7 @@ const UPLOADED_GLB_PLANE_IDS = new Set<string>([
   'phantom_x',
   'mirage_v',
   'thunder_s',
+  'sokol_x_gold',
 ]);
 
 export interface AircraftRig {
