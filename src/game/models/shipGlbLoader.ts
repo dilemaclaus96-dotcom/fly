@@ -174,8 +174,8 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     targetLength: 9.2,
     lengthAxis: 'z',
     rotationY: 0,
-    spanHalf: 4.88,
-    wingY: -0.80,
+    spanHalf: 5.10,
+    wingY: -0.82,
     // #7: Aerodynamic Obsidian & Electric-Cyan Twin-Fin Gunship — twin cyan flames out of smooth nacelles
     nozzlePositions: [
       [-0.73, -0.13, 4.44],
@@ -185,12 +185,12 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     exhaustStyle: 'clean_flame',
     missileScale: 0.68,
     mountStyle: 'wingtip_over_under',
-    // #7: Stacked cleanly OVER and UNDER the outer elongated sharpened wingtip spears!
+    // #7: Stacked cleanly OVER and UNDER the solid outer wing just inboard of the sleek tapered aerodynamic wingtip!
     hardpoints: [
-      [-4.70, -1.10, 1.02],
-      [4.70, -1.10, 1.02],
-      [-4.70, -0.50, 1.02],
-      [4.70, -0.50, 1.02],
+      [-4.18, -1.12, 1.18],
+      [4.18, -1.12, 1.18],
+      [-4.18, -0.52, 1.18],
+      [4.18, -0.52, 1.18],
     ],
     strutAnchorOffset: [0, 0.20, 0],
     emissiveBoost: 0.12,
