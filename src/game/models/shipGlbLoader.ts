@@ -180,24 +180,24 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     lengthAxis: 'z',
     rotationY: 0,
     spanHalf: 5.10,
-    wingY: -0.82,
+    wingY: -0.96,
     // #7: Aerodynamic Obsidian & Electric-Cyan Twin-Fin Gunship — twin cyan flames out of smooth nacelles
     nozzlePositions: [
-      [-0.73, -0.13, 4.44],
-      [0.73, -0.13, 4.44],
+      [-0.73, -0.30, 4.44],
+      [0.73, -0.30, 4.44],
     ],
     nozzleRadius: 0.33,
     exhaustStyle: 'clean_flame',
     missileScale: 0.68,
-    mountStyle: 'wingtip_over_under',
-    // #7: Stacked cleanly OVER and UNDER the solid outer wing just inboard of the sleek tapered aerodynamic wingtip!
+    mountStyle: 'twin_struts',
+    // #7: All 4 missiles cleanly slung UNDERNEATH the elongated swept wings (zero missiles on top, underwing bumps removed!)
     hardpoints: [
-      [-4.18, -1.12, 1.18],
-      [4.18, -1.12, 1.18],
-      [-4.18, -0.52, 1.18],
-      [4.18, -0.52, 1.18],
+      [-1.88, -1.24, 0.92],
+      [1.88, -1.24, 0.92],
+      [-3.22, -1.28, 1.15],
+      [3.22, -1.28, 1.15],
     ],
-    strutAnchorOffset: [0, 0.20, 0],
+    strutAnchorOffset: [0, 0.26, 0],
     emissiveBoost: 0.12,
   },
   mirage_v: {
@@ -257,26 +257,28 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     targetLength: 9.8,
     lengthAxis: 'z',
     rotationY: 0,
-    spanHalf: 4.6,
-    wingY: -0.18,
-    // #10: White-Grey-Red-Gold Flagship — TRIPLE segmented turbines with glowing electric-cyan cores
+    spanHalf: 3.86,
+    wingY: -0.39,
+    // #10: Ultimate Hypersonic Arrowhead Plasma Waverider — twin recessed solar-gold plasma thrusters inside rounded rear dome
     nozzlePositions: [
-      [0, -0.04, 4.81],
-      [-1.29, -0.1, 4.49],
-      [1.29, -0.1, 4.49],
+      [-0.65, -0.26, 4.70],
+      [0.65, -0.26, 4.70],
     ],
-    nozzleRadius: 0.42,
+    nozzleRadius: 0.28,
     exhaustStyle: 'clean_flame',
-    missileScale: 0.84,
+    wakeTrail: true,
+    missileScale: 0.72,
     mountStyle: 'twin_struts',
+    // #10: 4 sleek missiles slung cleanly underneath the flat stealth waverider belly
     hardpoints: [
-      [-2.15, -0.56, 1.45],
-      [2.15, -0.56, 1.45],
-      [-3.15, -0.56, 2.15],
-      [3.15, -0.56, 2.15],
+      [-1.32, -0.78, 0.95],
+      [1.32, -0.78, 0.95],
+      [-2.25, -0.70, 1.55],
+      [2.25, -0.70, 1.55],
     ],
-    strutAnchorOffset: [0, 0.30, 0],
-    emissiveBoost: 0.1,
+    strutAnchorOffset: [0, 0.22, 0],
+    emissiveBoost: 0.12,
+    isGlossyHull: true,
   },
 };
 
