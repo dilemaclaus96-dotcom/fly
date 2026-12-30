@@ -107,8 +107,8 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     rotationY: 0,
     spanHalf: 4.15,
     wingY: 0.0,
-    // #4: Next-Gen Aerodynamic Red-White X-Wing — single bold central reactor flame dead-center at [0, 0, 4.56]
-    nozzlePositions: [[0, 0.0, 4.56]],
+    // #4: Next-Gen Aerodynamic Red-White X-Wing — single bold central reactor flame dead-center at [0, 0, 4.60]
+    nozzlePositions: [[0, 0.0, 4.60]],
     nozzleRadius: 0.41,
     exhaustStyle: 'clean_flame',
     missileScale: 0.74,
@@ -472,27 +472,37 @@ function normalizeShipTemplate(rawScene: THREE.Group, def: PlaneDef, spec: Stars
         }
         // Preserve authored Blender PBR materials: authentic metallic alloys & glossy dark hulls
         // with balanced reflections (crisp aerospace feel, never flat matte figurines or blinding glare).
-        const isMirrorGlass = m.roughness < 0.08 || /glass|window|mirror/i.test(m.name || '');
+        const isGlassLens = m.transparent || /glasslens/i.test(m.name || '');
+        const isMirrorGlass = !isGlassLens && (m.roughness < 0.08 || /glass|window|mirror/i.test(m.name || ''));
         const isTrueMetal =
+          !isGlassLens &&
           !isMirrorGlass &&
           (m.metalness >= 0.55 || /silver|titanium|steel|chrome|metal|gunmetal|iron/i.test(m.name || ''));
         const hasOwnEmissive = m.emissive.r + m.emissive.g + m.emissive.b > 0.05;
         const phys = new THREE.MeshPhysicalMaterial({
           color: m.color.clone(),
-          metalness: isMirrorGlass
+          metalness: isGlassLens
+            ? Math.min(0.25, m.metalness)
+            : isMirrorGlass
             ? m.metalness
             : isTrueMetal
             ? Math.min(0.96, Math.max(0.62, m.metalness))
             : Math.min(m.metalness, 0.34),
-          roughness: isMirrorGlass
+          roughness: isGlassLens
+            ? 0.02
+            : isMirrorGlass
             ? m.roughness
             : isTrueMetal
             ? Math.max(0.14, Math.min(0.36, m.roughness))
             : Math.max(m.roughness, 0.26),
-          clearcoat: isMirrorGlass ? 1.0 : spec.isGlossyHull ? 0.65 : isTrueMetal ? 0.34 : 0.2,
-          clearcoatRoughness: isMirrorGlass ? 0.04 : spec.isGlossyHull ? 0.09 : isTrueMetal ? 0.12 : 0.24,
-          reflectivity: isMirrorGlass ? 0.94 : isTrueMetal ? 0.92 : spec.isGlossyHull ? 0.84 : 0.5,
-          envMapIntensity: isMirrorGlass ? 1.25 : isTrueMetal ? 1.25 : spec.isGlossyHull ? 0.88 : 0.6,
+          clearcoat: isGlassLens || isMirrorGlass ? 1.0 : spec.isGlossyHull ? 0.65 : isTrueMetal ? 0.34 : 0.2,
+          clearcoatRoughness: isGlassLens ? 0.015 : isMirrorGlass ? 0.04 : spec.isGlossyHull ? 0.09 : isTrueMetal ? 0.12 : 0.24,
+          reflectivity: isGlassLens || isMirrorGlass ? 0.96 : isTrueMetal ? 0.92 : spec.isGlossyHull ? 0.84 : 0.5,
+          envMapIntensity: isGlassLens ? 1.45 : isMirrorGlass ? 1.25 : isTrueMetal ? 1.25 : spec.isGlossyHull ? 0.88 : 0.6,
+          transparent: isGlassLens,
+          opacity: isGlassLens ? (m.opacity < 0.99 ? m.opacity : 0.54) : 1.0,
+          ior: isGlassLens ? 1.52 : 1.5,
+          depthWrite: !isGlassLens,
           emissive: hasOwnEmissive ? m.emissive.clone() : new THREE.Color(0x000000),
           emissiveIntensity: hasOwnEmissive ? m.emissiveIntensity : 0,
           flatShading: false,
