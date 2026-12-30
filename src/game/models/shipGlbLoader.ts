@@ -107,8 +107,8 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     rotationY: 0,
     spanHalf: 4.15,
     wingY: 0.0,
-    // #4: Crisp Red-White X-Wing — single bold central reactor flame dead-center at [0, 0, 4.53]
-    nozzlePositions: [[0, 0.0, 4.53]],
+    // #4: Next-Gen Aerodynamic Red-White X-Wing — single bold central reactor flame dead-center at [0, 0, 4.56]
+    nozzlePositions: [[0, 0.0, 4.56]],
     nozzleRadius: 0.41,
     exhaustStyle: 'clean_flame',
     missileScale: 0.74,
@@ -130,8 +130,8 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     rotationY: 0,
     spanHalf: 4.75,
     wingY: -0.45,
-    // #5: Stealth Gunmetal Twin-Boom — monolithic rectangular 2D thrust-vectoring slit at [0, -0.08, 1.73]
-    nozzlePositions: [[0, -0.08, 1.73]],
+    // #5: Stealth Gunmetal Twin-Boom — monolithic rectangular 2D thrust-vectoring slit at [0, -0.07, 1.62]
+    nozzlePositions: [[0, -0.07, 1.62]],
     nozzleRadius: 0.28,
     exhaustStyle: 'narrow_slit',
     wakeTrail: true,
