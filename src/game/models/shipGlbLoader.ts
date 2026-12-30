@@ -174,7 +174,7 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     targetLength: 9.2,
     lengthAxis: 'z',
     rotationY: 0,
-    spanHalf: 3.65,
+    spanHalf: 4.88,
     wingY: -0.80,
     // #7: Aerodynamic Obsidian & Electric-Cyan Twin-Fin Gunship — twin cyan flames out of smooth nacelles
     nozzlePositions: [
@@ -185,12 +185,12 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     exhaustStyle: 'clean_flame',
     missileScale: 0.68,
     mountStyle: 'wingtip_over_under',
-    // #7: Stacked cleanly OVER and UNDER the outer wingtip weapon blocks (aligned after vertical shark fins!)
+    // #7: Stacked cleanly OVER and UNDER the outer elongated sharpened wingtip spears!
     hardpoints: [
-      [-3.49, -1.10, 0.98],
-      [3.49, -1.10, 0.98],
-      [-3.49, -0.50, 0.98],
-      [3.49, -0.50, 0.98],
+      [-4.70, -1.10, 1.02],
+      [4.70, -1.10, 1.02],
+      [-4.70, -0.50, 1.02],
+      [4.70, -0.50, 1.02],
     ],
     strutAnchorOffset: [0, 0.20, 0],
     emissiveBoost: 0.12,
@@ -227,12 +227,12 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     targetLength: 9.6,
     lengthAxis: 'z',
     rotationY: 0,
-    spanHalf: 4.35,
+    spanHalf: 4.62,
     wingY: -0.60,
     // #9: Hypersonic SR-72 Darkstar — twin flush stealth flames tucked neatly inside rear trapezoidal shrouds
     nozzlePositions: [
-      [-1.18, -0.67, 4.76],
-      [1.18, -0.67, 4.76],
+      [-1.17, -0.66, 4.76],
+      [1.17, -0.66, 4.76],
     ],
     nozzleRadius: 0.24,
     exhaustStyle: 'clean_flame',
