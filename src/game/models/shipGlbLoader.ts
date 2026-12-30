@@ -68,10 +68,14 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     ],
     nozzleRadius: 0.35,
     exhaustStyle: 'clean_flame',
-    missileScale: 0.92,
+    missileScale: 0.86,
     mountStyle: 'twin_struts',
-    hardpoints: [[0, -0.88, -0.2]],
-    strutAnchorOffset: [0, 0.24, 0],
+    // #2: 2 symmetric missiles slung directly midway between the central fuselage and both J58 turbines
+    hardpoints: [
+      [-1.18, -0.88, 0.65],
+      [1.18, -0.88, 0.65],
+    ],
+    strutAnchorOffset: [0, 0.22, 0],
     emissiveBoost: 0.1,
   },
   typhoon_s: {
@@ -158,15 +162,16 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     nozzlePositions: [[0, -0.49, 4.64]],
     nozzleRadius: 0.31,
     exhaustStyle: 'clean_flame',
-    missileScale: 0.72,
+    missileScale: 0.80,
     mountStyle: 'twin_struts',
+    // #6: 4 missiles slung forward under the swept wings so all 4 are clearly visible in hangar & flight
     hardpoints: [
-      [-2.15, -0.90, 0.88],
-      [2.15, -0.90, 0.88],
-      [-3.45, -0.98, 1.56],
-      [3.45, -0.98, 1.56],
+      [-2.08, -0.96, -0.28],
+      [2.08, -0.96, -0.28],
+      [-3.28, -0.98, 0.52],
+      [3.28, -0.98, 0.52],
     ],
-    strutAnchorOffset: [0, 0.24, 0],
+    strutAnchorOffset: [0, 0.24, 0.24],
     emissiveBoost: 0.1,
   },
   phantom_x: {
