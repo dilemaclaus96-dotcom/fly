@@ -83,8 +83,8 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     wingY: -0.08,
     // #3: Crimson-White-Cyan Racer — twin vivid cyan flames dead-center inside flush rear bores
     nozzlePositions: [
-      [-0.83, -0.26, 4.17],
-      [0.83, -0.26, 4.17],
+      [-0.83, -0.33, 4.17],
+      [0.83, -0.33, 4.17],
     ],
     nozzleRadius: 0.3,
     exhaustStyle: 'clean_flame',
@@ -152,8 +152,8 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     targetLength: 9.6,
     lengthAxis: 'z',
     rotationY: 0,
-    spanHalf: 4.55,
-    wingY: -0.62,
+    spanHalf: 5.65,
+    wingY: -0.66,
     // #6: Futuristic Metallic Sapphire-Steel Interceptor — rounded aerodynamic central rear thruster
     nozzlePositions: [[0, -0.49, 4.64]],
     nozzleRadius: 0.31,
@@ -161,10 +161,10 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     missileScale: 0.72,
     mountStyle: 'twin_struts',
     hardpoints: [
-      [-1.95, -0.88, 0.85],
-      [1.95, -0.88, 0.85],
-      [-2.95, -0.94, 1.48],
-      [2.95, -0.94, 1.48],
+      [-2.15, -0.90, 0.88],
+      [2.15, -0.90, 0.88],
+      [-3.45, -0.98, 1.56],
+      [3.45, -0.98, 1.56],
     ],
     strutAnchorOffset: [0, 0.24, 0],
     emissiveBoost: 0.1,
