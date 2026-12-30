@@ -19,6 +19,8 @@ interface StarshipGlbSpec {
   nozzlePositions: [number, number, number][];
   nozzleRadius: number;
   exhaustStyle: StarshipExhaustStyle;
+  /** Optional wide soft-cornered rectangular thruster flame [fullWidth, fullHeight] (e.g. #7 unified thruster) */
+  wideRectExhaust?: [number, number];
   wakeTrail?: boolean;
   missileScale: number;
   mountStyle: 'twin_struts' | 'side_struts' | 'wingtip_side_rail' | 'top_rail' | 'wingtip_over_under';
@@ -179,23 +181,22 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     targetLength: 9.2,
     lengthAxis: 'z',
     rotationY: 0,
-    spanHalf: 5.10,
-    wingY: -0.96,
-    // #7: Aerodynamic Obsidian & Electric-Cyan Twin-Fin Gunship — twin cyan flames out of smooth nacelles
-    nozzlePositions: [
-      [-0.73, -0.30, 4.44],
-      [0.73, -0.30, 4.44],
-    ],
-    nozzleRadius: 0.33,
+    spanHalf: 5.14,
+    wingY: -0.98,
+    // #7: Unified Monolithic Soft-Cornered Rectangular Thruster + Single Curved Centerline Shark-Fin!
+    nozzlePositions: [[0, -0.44, 4.48]],
+    nozzleRadius: 0.48,
     exhaustStyle: 'clean_flame',
+    wideRectExhaust: [1.74, 0.58],
+    wakeTrail: true,
     missileScale: 0.68,
     mountStyle: 'twin_struts',
-    // #7: All 4 missiles cleanly slung UNDERNEATH the elongated swept wings (zero missiles on top, underwing bumps removed!)
+    // #7: All 4 missiles cleanly slung UNDERNEATH the elongated swept wings
     hardpoints: [
-      [-1.88, -1.24, 0.92],
-      [1.88, -1.24, 0.92],
-      [-3.22, -1.28, 1.15],
-      [3.22, -1.28, 1.15],
+      [-1.88, -1.26, 0.92],
+      [1.88, -1.26, 0.92],
+      [-3.22, -1.30, 1.15],
+      [3.22, -1.30, 1.15],
     ],
     strutAnchorOffset: [0, 0.26, 0],
     emissiveBoost: 0.12,
@@ -592,18 +593,141 @@ export function buildStarshipGlbRig(
       });
   }
 
+/**
+ * Builds ONE massive wide soft-cornered rectangular (superellipse) plasma jet flame
+ * matching Ship #7 Specter's unified monolithic rear thruster nozzle 1-to-1.
+ */
+function createWideRoundedRectExhaust(
+  x: number,
+  y: number,
+  z: number,
+  fullW: number,
+  fullH: number,
+  flameColorHex: number
+): { group: THREE.Group; flame: THREE.Mesh } {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+
+  const innerColor = new THREE.Color(flameColorHex);
+  const hotCoreColor = innerColor.clone().lerp(new THREE.Color(0xffffff), 0.54);
+  const plumeLen = 4.4;
+
+  // Helper: 32-segment superellipse tapered plume along local +Y (rotated onto +Z to match engine throttle pulse!)
+  const makeSuperellipsePlume = (w0: number, h0: number, w1: number, h1: number, len: number) => {
+    const segs = 32;
+    const geo = new THREE.CylinderGeometry(1, 1, len, segs, 6, true);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const expP = 2.0 / 3.4;
+    for (let i = 0; i < pos.count; i++) {
+      const px = pos.getX(i);
+      const py = pos.getY(i);
+      const pz = pos.getZ(i);
+      const ang = Math.atan2(pz, px);
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const sx = Math.sign(ca) * Math.pow(Math.abs(ca), expP);
+      const sz = Math.sign(sa) * Math.pow(Math.abs(sa), expP);
+      const t = THREE.MathUtils.clamp((py + len * 0.5) / len, 0, 1);
+      // Smooth aerodynamic bell-curve taper along the jet length
+      const taper = Math.pow(1 - t, 0.72);
+      const curW = (w1 + (w0 - w1) * taper) * 0.5;
+      const curH = (h1 + (h0 - h1) * taper) * 0.5;
+      pos.setX(i, sx * curW);
+      pos.setZ(i, sz * curH);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  };
+
+  // Recessed glowing soft-rounded rectangular throat plate inside nozzle bore
+  const throatShape = new THREE.Shape();
+  const tw = fullW * 0.48;
+  const th = fullH * 0.46;
+  const expP = 2.0 / 3.4;
+  for (let i = 0; i <= 32; i++) {
+    const a = (i / 32) * Math.PI * 2;
+    const vx = Math.sign(Math.cos(a)) * Math.pow(Math.abs(Math.cos(a)), expP) * tw;
+    const vy = Math.sign(Math.sin(a)) * Math.pow(Math.abs(Math.sin(a)), expP) * th;
+    if (i === 0) throatShape.moveTo(vx, vy);
+    else throatShape.lineTo(vx, vy);
+  }
+  const throat = new THREE.Mesh(
+    new THREE.ShapeGeometry(throatShape),
+    new THREE.MeshBasicMaterial({
+      color: hotCoreColor,
+      transparent: true,
+      opacity: 0.90,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  throat.position.z = -0.02;
+  g.add(throat);
+
+  // Outer glowing wide rectangular plasma sheath
+  const flame = new THREE.Mesh(
+    makeSuperellipsePlume(fullW * 0.96, fullH * 0.94, fullW * 0.14, fullH * 0.16, plumeLen),
+    new THREE.MeshBasicMaterial({
+      color: flameColorHex,
+      transparent: true,
+      opacity: 0.58,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  flame.rotation.x = Math.PI / 2;
+  flame.position.z = plumeLen * 0.5 - 0.03;
+
+  // Saturated mid rectangular plasma core
+  const midCore = new THREE.Mesh(
+    makeSuperellipsePlume(fullW * 0.78, fullH * 0.74, fullW * 0.10, fullH * 0.12, plumeLen * 0.74),
+    new THREE.MeshBasicMaterial({
+      color: innerColor,
+      transparent: true,
+      opacity: 0.74,
+      blending: THREE.NormalBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  midCore.position.y = -plumeLen * 0.13;
+  flame.add(midCore);
+
+  // Blazing white-hot inner plasma bar
+  const hotCore = new THREE.Mesh(
+    makeSuperellipsePlume(fullW * 0.54, fullH * 0.48, fullW * 0.06, fullH * 0.08, plumeLen * 0.44),
+    new THREE.MeshBasicMaterial({
+      color: hotCoreColor,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.NormalBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  hotCore.position.y = -plumeLen * 0.28;
+  flame.add(hotCore);
+
+  g.add(flame);
+  return { group: g, flame };
+}
+
   // Cohesive realistic plasma flames aligned directly to each ship's real engine openings
   const afterburners: THREE.Mesh[] = [];
   for (const [nx, ny, nz] of spec.nozzlePositions) {
-    const noz = createRecessedStarshipExhaust(
-      nx,
-      ny,
-      nz,
-      spec.nozzleRadius,
-      def.flameColor,
-      spec.exhaustStyle,
-      Boolean(spec.wakeTrail)
-    );
+    const noz = spec.wideRectExhaust
+      ? createWideRoundedRectExhaust(nx, ny, nz, spec.wideRectExhaust[0], spec.wideRectExhaust[1], def.flameColor)
+      : createRecessedStarshipExhaust(
+          nx,
+          ny,
+          nz,
+          spec.nozzleRadius,
+          def.flameColor,
+          spec.exhaustStyle,
+          Boolean(spec.wakeTrail)
+        );
     root.add(noz.group);
     afterburners.push(noz.flame);
   }

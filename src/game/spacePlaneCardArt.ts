@@ -12,7 +12,7 @@ export const SPACE_PLANE_CARD_ART: Record<PlaneId, { src: string; tintClass: str
   yastreb_m: { src: '/assets/ships/thumbs/ship_04.png?v=2', tintClass: '' },
   valkyrie_gt: { src: '/assets/ships/thumbs/ship_05.png?v=2', tintClass: '' },
   buran_9: { src: '/assets/ships/thumbs/ship_06.png?v=2', tintClass: '' },
-  phantom_x: { src: '/assets/ships/thumbs/ship_07.png?v=2', tintClass: '' },
+  phantom_x: { src: '/assets/ships/thumbs/ship_07.png?v=3', tintClass: '' },
   mirage_v: { src: '/assets/ships/thumbs/ship_08.png?v=2', tintClass: '' },
   thunder_s: { src: '/assets/ships/thumbs/ship_09.png?v=2', tintClass: '' },
   sokol_x_gold: { src: '/assets/ships/thumbs/ship_10.png?v=2', tintClass: '' },
