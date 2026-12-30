@@ -83,8 +83,8 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     wingY: -0.08,
     // #3: Crimson-White-Cyan Racer — twin vivid cyan flames dead-center inside flush rear bores
     nozzlePositions: [
-      [-0.83, -0.33, 4.17],
-      [0.83, -0.33, 4.17],
+      [-0.83, -0.23, 4.17],
+      [0.83, -0.23, 4.17],
     ],
     nozzleRadius: 0.3,
     exhaustStyle: 'clean_flame',
@@ -175,22 +175,22 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     lengthAxis: 'z',
     rotationY: 0,
     spanHalf: 3.65,
-    wingY: -0.36,
-    // #7: Matte-Black & Electric-Cyan Gunship — twin vivid cyan flames out of upper ribbed barrels
+    wingY: -0.80,
+    // #7: Aerodynamic Obsidian & Electric-Cyan Twin-Fin Gunship — twin cyan flames out of smooth nacelles
     nozzlePositions: [
-      [-0.73, 0.31, 4.44],
-      [0.73, 0.31, 4.44],
+      [-0.73, -0.13, 4.44],
+      [0.73, -0.13, 4.44],
     ],
     nozzleRadius: 0.33,
     exhaustStyle: 'clean_flame',
     missileScale: 0.68,
     mountStyle: 'wingtip_over_under',
-    // #7: Stacked cleanly OVER and UNDER the outer wingtip weapon blocks (zero collision with inner wing pods!)
+    // #7: Stacked cleanly OVER and UNDER the outer wingtip weapon blocks (aligned after vertical shark fins!)
     hardpoints: [
-      [-3.49, -0.66, 0.98],
-      [3.49, -0.66, 0.98],
-      [-3.49, -0.06, 0.98],
-      [3.49, -0.06, 0.98],
+      [-3.49, -1.10, 0.98],
+      [3.49, -1.10, 0.98],
+      [-3.49, -0.50, 0.98],
+      [3.49, -0.50, 0.98],
     ],
     strutAnchorOffset: [0, 0.20, 0],
     emissiveBoost: 0.12,
