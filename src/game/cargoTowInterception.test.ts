@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyCargoCatchUpLock,
+  CARGO_CARRIER_DESIRED_AHEAD_T,
+  CARGO_CARRIER_MIN_AHEAD_T,
   CARGO_LOCK_TRAIL_GAP_T,
   CARGO_RAIDER_VARIATIONS,
   type CargoInterceptionState,
@@ -10,7 +12,11 @@ import {
   computeCargoHunterSpeedBonusKmh,
   computePlayerInterceptPaceFactor,
   computeRivalCargoLiftState,
+  computeRivalPlatformFlyoverOffset,
+  computeRivalStealBreakawayState,
+  computeSmoothCargoCatchUpSpeedKmh,
   createInitialCargoInterceptionState,
+  enforceCargoCarrierAheadOfPlayer,
   evaluateCargoInterceptPrompt,
   FINAL_SPRINT_CARGO_LOCK_T,
   FINAL_SPRINT_RIVAL_TRAIL_GAP_T,
@@ -18,8 +24,11 @@ import {
   PLAYER_GRAB_GRACE_SEC,
   PLAYER_RIVAL_INTERCEPT_RADIUS,
   RIVAL_CARGO_TOW_SCALE,
+  RIVAL_PLATFORM_FLYOVER_CLEARANCE_Y,
   RIVAL_PLATFORM_PHYSICAL_TOUCH_RADIUS,
+  RIVAL_POST_GRAB_CLIMBOUT_SEC,
   RIVAL_PREHOOK_BEAM_RADIUS,
+  resolveCargoFormationSideSign,
   selectCargoRaiderVariation,
   shouldShowCargoPointerArrow,
   stepCargoTowInterception,
@@ -384,4 +393,261 @@ test('rival cargo pickup lifts crate physically off pad at near-full scale befor
   assert.equal(settled.reelBlend, 1);
   assert.equal(settled.liftArcHeight, 0);
 });
+
+test('formation side hysteresis prevents rival carrier from flipping left-right near track center', () => {
+  // Small oscillations around offsetX = 0 must preserve previous side sign without jitter
+  assert.equal(resolveCargoFormationSideSign(4, 1), 1);
+  assert.equal(resolveCargoFormationSideSign(-4, 1), 1);
+  assert.equal(resolveCargoFormationSideSign(18, -1), -1);
+  assert.equal(resolveCargoFormationSideSign(-18, 1), 1);
+  // Crossing decisively past threshold flips cleanly to the opposite side
+  assert.equal(resolveCargoFormationSideSign(26, 1), -1);
+  assert.equal(resolveCargoFormationSideSign(-26, -1), 1);
+
+  // Smooth dt catch-up lock converges gradually instead of teleporting in one tick
+  const smooth = applyCargoCatchUpLock({
+    carrier: 'rival',
+    playerT: 0.50,
+    rivalT: 0.506,
+    playerSpeedKmh: 580,
+    rivalSpeedKmh: 640,
+    stealCooldownSec: 0,
+    dt: 0.016,
+  });
+  assert.equal(smooth.formationLocked, true);
+  const targetT = 0.50 + CARGO_LOCK_TRAIL_GAP_T;
+  assert.ok(smooth.lockedRivalT < 0.506 && smooth.lockedRivalT > targetT);
+});
+
+test('velocity-matching cargo catch-up slows rival smoothly and holds steady pace with zero oscillation', () => {
+  // Outside engagement distance -> not locked, preserves target speed
+  const far = computeSmoothCargoCatchUpSpeedKmh({
+    carrier: 'rival',
+    playerT: 0.50,
+    rivalT: 0.54,
+    playerSpeedKmh: 600,
+    baseRivalSpeedKmh: 540,
+    stealCooldownSec: 0,
+  });
+  assert.equal(far.formationLocked, false);
+  assert.equal(far.targetSpeedKmh, 540);
+
+  // Within catch-up pocket ahead of desired gap -> smoothly slows below player speed without stopping
+  const ahead = computeSmoothCargoCatchUpSpeedKmh({
+    carrier: 'rival',
+    playerT: 0.50,
+    rivalT: 0.509,
+    playerSpeedKmh: 600,
+    baseRivalSpeedKmh: 650,
+    stealCooldownSec: 0,
+  });
+  assert.equal(ahead.formationLocked, true);
+  assert.ok(
+    ahead.targetSpeedKmh < 600 && ahead.targetSpeedKmh >= 600 * 0.78,
+    `Expected smooth deceleration in [468, 600), got ${ahead.targetSpeedKmh}`
+  );
+
+  // Inside steady deadband -> holds exact player speed (zero back-and-forth jitter)
+  const steady = computeSmoothCargoCatchUpSpeedKmh({
+    carrier: 'rival',
+    playerT: 0.50,
+    rivalT: 0.50 + CARGO_CARRIER_DESIRED_AHEAD_T,
+    playerSpeedKmh: 600,
+    baseRivalSpeedKmh: 650,
+    stealCooldownSec: 0,
+  });
+  assert.equal(steady.formationLocked, true);
+  assert.equal(steady.targetSpeedKmh, 600);
+
+  // If player creeps too close -> paces smoothly ahead so cargo stays visible right in front of player
+  const close = computeSmoothCargoCatchUpSpeedKmh({
+    carrier: 'rival',
+    playerT: 0.50,
+    rivalT: 0.5005,
+    playerSpeedKmh: 600,
+    baseRivalSpeedKmh: 540,
+    stealCooldownSec: 0,
+  });
+  assert.equal(close.formationLocked, true);
+  assert.ok(
+    close.targetSpeedKmh > 600 && close.targetSpeedKmh <= 600 * 1.24,
+    `Expected forward pace in (600, 744], got ${close.targetSpeedKmh}`
+  );
+});
+
+test('cargo-carrying rival NEVER falls behind player and Shift prompt only shows when cargo is visibly ahead', () => {
+  // Even if player blasts forward at 920 km/h boost, rival is pinned visibly ahead of player's nose
+  const pinned = enforceCargoCarrierAheadOfPlayer({
+    carrier: 'rival',
+    playerT: 0.55,
+    rivalT: 0.542,
+    playerSpeedKmh: 920,
+    rivalSpeedKmh: 640,
+  });
+  assert.equal(pinned.pinnedAhead, true);
+  assert.ok(
+    pinned.enforcedRivalT >= 0.55 + CARGO_CARRIER_MIN_AHEAD_T - 1e-6,
+    `Expected rival pinned >= ${0.55 + CARGO_CARRIER_MIN_AHEAD_T}, got ${pinned.enforcedRivalT}`
+  );
+  assert.ok(pinned.enforcedRivalSpeedKmh > 920);
+
+  // When rival is already comfortably ahead, leave splineT untouched
+  const alreadyAhead = enforceCargoCarrierAheadOfPlayer({
+    carrier: 'rival',
+    playerT: 0.55,
+    rivalT: 0.58,
+    playerSpeedKmh: 620,
+    rivalSpeedKmh: 540,
+  });
+  assert.equal(alreadyAhead.pinnedAhead, false);
+  assert.equal(alreadyAhead.enforcedRivalT, 0.58);
+
+  // Shift prompt MUST stay hidden if rival is behind the player (not visibly in front)
+  const hiddenBehind = evaluateCargoInterceptPrompt({
+    carrier: 'rival',
+    collected: false,
+    stealCooldownSec: 0,
+    distToCarrierRival: 45,
+    formationLocked: true,
+    rivalAheadOfPlayer: false,
+  });
+  assert.equal(hiddenBehind.canIntercept, false);
+
+  // Shift prompt MUST also stay hidden if towed cargo is off-screen (even when close!)
+  const hiddenOffScreen = evaluateCargoInterceptPrompt({
+    carrier: 'rival',
+    collected: false,
+    stealCooldownSec: 0,
+    distToCarrierRival: 45,
+    formationLocked: true,
+    rivalAheadOfPlayer: true,
+    cargoVisibleOnScreen: false,
+  });
+  assert.equal(hiddenOffScreen.canIntercept, false);
+});
+
+test('when rival steals cargo from player, thief immediately breaks away visibly ahead in forward sightline', () => {
+  const breakaway = computeRivalStealBreakawayState({
+    playerT: 0.42,
+    playerOffsetX: 6,
+    playerOffsetY: -2,
+    playerSpeedKmh: 580,
+    rivalT: 0.415,
+    sideSign: 1,
+  });
+  assert.ok(breakaway.targetT >= 0.42 + 0.0044 - 1e-6);
+  assert.ok(Math.abs(breakaway.targetOffsetX - 6) <= 12);
+  assert.ok(Math.abs(breakaway.targetOffsetY - -2) <= 4);
+  assert.ok(breakaway.breakawaySpeedKmh >= 580 * 1.24 - 1e-6);
+
+  // During steal cooldown, thief surges ahead when still close to player so player feels the chase
+  const surge = computeSmoothCargoCatchUpSpeedKmh({
+    carrier: 'rival',
+    playerT: 0.42,
+    rivalT: 0.425,
+    playerSpeedKmh: 580,
+    baseRivalSpeedKmh: 560,
+    stealCooldownSec: 1.2,
+  });
+  assert.equal(surge.formationLocked, false);
+  assert.ok(surge.targetSpeedKmh >= 580 * 1.2 - 1e-6);
+
+  // Pressing Shift while cargo is off-screen MUST NOT magically intercept it
+  const rivalCarrying: CargoInterceptionState = {
+    ...createInitialCargoInterceptionState(),
+    carrier: 'rival',
+    carrierRivalId: 3,
+    stealCooldownSec: 0,
+  };
+  const blocked = stepCargoTowInterception(rivalCarrying, {
+    dt: 0.016,
+    playerT: 0.45,
+    platformT: 0.34,
+    playerDistToPlatform: 400,
+    platformCaptureRadius: 96,
+    playerInterceptPressed: true,
+    playerBoosting: false,
+    rivalHitPlayerClose: false,
+    closestThreatRivalId: null,
+    playerHitCarrierRival: false,
+    distToCarrierRival: 50,
+    carrierRivalDowned: false,
+    formationLocked: true,
+    rivalAheadOfPlayer: true,
+    cargoVisibleOnScreen: false,
+    rivals: [{ id: 3, alive: true, splineT: 0.454, distToPlayer: 50, distToPlatform: 400 }],
+  });
+  assert.equal(blocked.state.carrier, 'rival');
+  assert.equal(blocked.events.playerRecapturedFromRival, false);
+});
+
+test('rival platform fly-over aligns directly over cargo crate and climbs out smoothly with zero sideways snap', () => {
+  assert.ok(RIVAL_PLATFORM_PHYSICAL_TOUCH_RADIUS <= 22, `Expected tight physical flyover touch radius <= 22, got ${RIVAL_PLATFORM_PHYSICAL_TOUCH_RADIUS}`);
+  assert.ok(RIVAL_CARGO_TOW_SCALE >= 0.32, `Expected proportional towed cargo scale >= 0.32, got ${RIVAL_CARGO_TOW_SCALE}`);
+
+  const padX = -28;
+  const padY = 4;
+  // At t === platformT, rival is centered directly over the cargo crate at exact clearance height
+  const overPad = computeRivalPlatformFlyoverOffset({
+    rivalT: 0.41,
+    platformT: 0.41,
+    entryLeadT: 0.085,
+    padOffsetX: padX,
+    padCrateOffsetY: padY,
+    baseOffsetX: 22,
+    baseOffsetY: -6,
+    approachSideOffset: 36,
+    approachHeightOffset: 24,
+    approachStyle: 'high_dive',
+  });
+  assert.equal(overPad.active, true);
+  assert.ok(Math.abs(overPad.offsetX - padX) < 0.05, `Expected direct lateral alignment over pad, got ${overPad.offsetX}`);
+  assert.ok(
+    Math.abs(overPad.offsetY - (padY + RIVAL_PLATFORM_FLYOVER_CLEARANCE_Y)) < 0.05,
+    `Expected overhead clearance ${padY + RIVAL_PLATFORM_FLYOVER_CLEARANCE_Y}, got ${overPad.offsetY}`
+  );
+
+  // Immediately after grab (postGrabElapsedSec = 0), rival starts at EXACT grab position (zero teleport/snap!)
+  const grabStart = computeRivalPlatformFlyoverOffset({
+    rivalT: 0.411,
+    platformT: 0.41,
+    entryLeadT: 0.085,
+    padOffsetX: padX,
+    padCrateOffsetY: padY,
+    baseOffsetX: 22,
+    baseOffsetY: -6,
+    approachSideOffset: 36,
+    approachHeightOffset: 24,
+    approachStyle: 'high_dive',
+    postGrabElapsedSec: 0,
+    grabOffsetX: overPad.offsetX,
+    grabOffsetY: overPad.offsetY,
+  });
+  assert.equal(grabStart.active, true);
+  assert.ok(Math.abs(grabStart.offsetX - overPad.offsetX) < 1e-6);
+  assert.ok(Math.abs(grabStart.offsetY - overPad.offsetY) < 1e-6);
+
+  // Mid climb-out: climbs smoothly upward while staying near the platform axis over the far deck edge
+  const midClimb = computeRivalPlatformFlyoverOffset({
+    rivalT: 0.415,
+    platformT: 0.41,
+    entryLeadT: 0.085,
+    padOffsetX: padX,
+    padCrateOffsetY: padY,
+    baseOffsetX: 22,
+    baseOffsetY: -6,
+    approachSideOffset: 36,
+    approachHeightOffset: 24,
+    approachStyle: 'high_dive',
+    postGrabElapsedSec: RIVAL_POST_GRAB_CLIMBOUT_SEC * 0.35,
+    grabOffsetX: overPad.offsetX,
+    grabOffsetY: overPad.offsetY,
+  });
+  assert.equal(midClimb.active, true);
+  assert.ok(midClimb.offsetY > overPad.offsetY + 3.5, `Expected upward climb-out, got ${midClimb.offsetY}`);
+  assert.ok(Math.abs(midClimb.offsetX - overPad.offsetX) < 0.5, `Expected straight pass across far deck edge before banking`);
+});
+
+
+
 

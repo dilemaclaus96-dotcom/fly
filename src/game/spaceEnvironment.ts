@@ -15,10 +15,7 @@ import {
   createGraphiteMetalMeteoriteTextures,
   createObsidianMeteoriteTextures,
   createOceanReefMeteoriteTextures,
-  createVolumetricCloudSharedResources,
-  createVolumetricCloudCluster,
   type GasMeteoriteSharedResources,
-  type VolumetricCloudSharedResources,
 } from './mapMeteoriteVisuals';
 import {
   WAR_SHATTERED_PLANET_FRAGMENT,
@@ -40,12 +37,17 @@ import {
 } from './map678Visuals';
 import {
   SNOW_PLANET_FRAGMENT,
+  SNOW_BLIZZARD_CLOUDS_FRAGMENT,
   SNOW_ATMO_OUTER_FRAGMENT,
+  createMap9SnowstormSkyMaterial,
   createStormOvercastSkyTexture,
   createMap10LavaSharedResources,
   createPureMoltenLavaMass,
   createCooledMagmaStone,
+  createIceMeteoriteSharedResources,
+  createIceMeteoriteAssembly,
   type Map10LavaSharedResources,
+  type IceMeteoriteSharedResources,
 } from './map910Visuals';
 import {
   createJellyfishSharedResources,
@@ -1289,8 +1291,8 @@ const cachedPlanetPhotoMaps = new Map<string, THREE.Texture>();
 
 function getPlanetPhotoWrapUrl(profile: SpaceWorldProfile, mapIndex: number): string {
   if (mapIndex === 5) return '/assets/images/map5_ocean_planet_hd_1798507401221.jpg';
-  if (mapIndex === 6) return '/assets/images/map6_war_planet.jpg';
-  if (mapIndex === 7) return '/assets/images/map7_plasma_globe_hd_1798507403180.jpg';
+  if (mapIndex === 6) return '/assets/images/tex_basalt_magma_seamless_1797450410202.jpg';
+  if (mapIndex === 7) return '/assets/images/map7_electric_storm_world_1798602964949.jpg';
   if (mapIndex === 8) return '/assets/images/map8_trash_planet_hd_1798508266040.jpg';
   if (mapIndex === 9) return '/assets/images/map9_snow_planet_hd_1798509763907.jpg';
   if (profile.body === 'star') return '/assets/planets/planet_sun.jpg';
@@ -1424,7 +1426,7 @@ function addCelestialBody(
       isMap9SnowPlanet;
     if (isHeroPhotoPlanet && photoMap) {
       photoMap.anisotropy = 16;
-      if (isMap6WarCracked || isMap8TrashWorld || isMap9SnowPlanet) {
+      if (isMap6WarCracked || isMap7PlasmaGlobe || isMap8TrashWorld || isMap9SnowPlanet) {
         photoMap.wrapS = THREE.RepeatWrapping;
         photoMap.wrapT = THREE.RepeatWrapping;
       }
@@ -1566,7 +1568,9 @@ function addCelestialBody(
           metalness: profile.body === 'crystal' ? 0.18 : 0.04,
         });
     const body = new THREE.Mesh(
-      photoMap || isMap5Ocean || isMap7PlasmaGlobe || isMap9SnowPlanet
+      isMap7PlasmaGlobe
+        ? new THREE.SphereGeometry(radius, 96, 64)
+        : photoMap || isMap5Ocean || isMap9SnowPlanet
         ? new THREE.SphereGeometry(
             radius,
             isHeroPhotoPlanet ? 128 : 96,
@@ -1717,9 +1721,9 @@ function addCelestialBody(
     } else if (isMap6WarCracked) {
       // War-Shattered Planet: NO outer halo/contour ring!
     } else if (isMap7PlasmaGlobe) {
-      // Giant Glass Plasma Lamp Globe: electric violet-cyan outer plasma aura (ZERO clouds, ZERO Saturn rings!)
+      // Realistic dark basalt storm planet — ZERO external lightning discharges sticking out of the planet!
       const plasmaHalo = new THREE.Mesh(
-        new THREE.SphereGeometry(radius * 1.14, 96, 64),
+        new THREE.SphereGeometry(radius * 1.11, 96, 64),
         new THREE.ShaderMaterial({
           vertexShader: PLANET_LIMB_VERTEX,
           fragmentShader: PLASMA_GLOBE_OUTER_FRAGMENT,
@@ -1753,9 +1757,28 @@ function addCelestialBody(
       trashAtmoHalo.name = `planet-atmo-halo-${map.index}`;
       group.add(trashAtmoHalo);
     } else if (isMap9SnowPlanet) {
+      // Swirling cyclonic blizzard cloud shell animating visibly around the frozen globe
+      const snowBlizzardShell = new THREE.Mesh(
+        new THREE.SphereGeometry(radius * 1.022, 112, 80),
+        new THREE.ShaderMaterial({
+          vertexShader: EARTH_DAYNIGHT_VERTEX,
+          fragmentShader: SNOW_BLIZZARD_CLOUDS_FRAGMENT,
+          uniforms: {
+            uSunDir: { value: sunDirWorld },
+            uTime: earthTimeUniform,
+          },
+          transparent: true,
+          depthWrite: false,
+          fog: false,
+        })
+      );
+      snowBlizzardShell.name = `planet-blizzard-clouds-${map.index}`;
+      snowBlizzardShell.userData.spinRate = 0.013;
+      group.add(snowBlizzardShell);
+
       // Frosty icy-cyan atmospheric limb glow visible right through the winter snowstorm
       const snowAtmoHalo = new THREE.Mesh(
-        new THREE.SphereGeometry(radius * 1.15, 96, 64),
+        new THREE.SphereGeometry(radius * 1.16, 96, 64),
         new THREE.ShaderMaterial({
           vertexShader: PLANET_LIMB_VERTEX,
           fragmentShader: SNOW_ATMO_OUTER_FRAGMENT,
@@ -1788,60 +1811,16 @@ function addCelestialBody(
       cloudLayer.userData.spinRate = 0.011;
       group.add(cloudLayer);
     } else {
-      // Restore the original radiant multi-layered glowing Sun corona (inner golden + outer amber atmosphere + flare sprite)
-      const coronaInner = new THREE.Mesh(
-        new THREE.SphereGeometry(radius * 1.24, 64, 48),
-        new THREE.ShaderMaterial({
-          vertexShader: PLANET_LIMB_VERTEX,
-          fragmentShader: /* glsl */ `
-            varying vec3 vWorldNormal;
-            varying vec3 vViewDir;
-            void main() {
-              float edge = clamp(dot(-normalize(vWorldNormal), normalize(vViewDir)), 0.0, 1.0);
-              float glow = pow(edge, 1.6);
-              gl_FragColor = vec4(vec3(1.0, 0.74, 0.24), glow * 0.56);
-            }
-          `,
-          transparent: true,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          side: THREE.BackSide,
-          toneMapped: false,
-        })
-      );
-      group.add(coronaInner);
-
-      const coronaOuter = new THREE.Mesh(
-        new THREE.SphereGeometry(radius * 1.56, 64, 48),
-        new THREE.ShaderMaterial({
-          vertexShader: PLANET_LIMB_VERTEX,
-          fragmentShader: /* glsl */ `
-            varying vec3 vWorldNormal;
-            varying vec3 vViewDir;
-            void main() {
-              float edge = clamp(dot(-normalize(vWorldNormal), normalize(vViewDir)), 0.0, 1.0);
-              float glow = pow(edge, 2.8);
-              gl_FragColor = vec4(vec3(1.0, 0.46, 0.10), glow * 0.46);
-            }
-          `,
-          transparent: true,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          side: THREE.BackSide,
-          toneMapped: false,
-        })
-      );
-      group.add(coronaOuter);
-
+      // Map 10 Sun: Clean glowing star sphere with soft radial flare sprite (NO double contour halo shells!)
       const glowCanvas = document.createElement('canvas');
       glowCanvas.width = 256;
       glowCanvas.height = 256;
       const gCtx = glowCanvas.getContext('2d');
       if (gCtx) {
-        const rg = gCtx.createRadialGradient(128, 128, 30, 128, 128, 128);
-        rg.addColorStop(0.0, 'rgba(255, 244, 192, 0.85)');
-        rg.addColorStop(0.24, 'rgba(255, 178, 72, 0.52)');
-        rg.addColorStop(0.56, 'rgba(255, 96, 18, 0.20)');
+        const rg = gCtx.createRadialGradient(128, 128, 0, 128, 128, 128);
+        rg.addColorStop(0.0, 'rgba(255, 240, 186, 0.72)');
+        rg.addColorStop(0.28, 'rgba(255, 174, 68, 0.34)');
+        rg.addColorStop(0.62, 'rgba(255, 92, 16, 0.08)');
         rg.addColorStop(1.0, 'rgba(255, 48, 0, 0.0)');
         gCtx.fillStyle = rg;
         gCtx.fillRect(0, 0, 256, 256);
@@ -1853,13 +1832,13 @@ function addCelestialBody(
           map: glowTex,
           color: 0xffd284,
           transparent: true,
-          opacity: 0.92,
+          opacity: 0.65,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           toneMapped: false,
         })
       );
-      coronaSprite.scale.setScalar(radius * 4.25);
+      coronaSprite.scale.setScalar(radius * 3.15);
       group.add(coronaSprite);
     }
 
@@ -2816,8 +2795,6 @@ export function createLavaOnlyEmissiveMap(
 }
 
 function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup: THREE.Group, textures: SpaceEnvironmentTextures): void {
-  // Map 9 has NO meteorites or rocks — only heavy rain & low visibility!
-  if (map.index === 9) return;
   const profile = getSpaceWorldProfile(map.index);
   const random = seededRandom(map.index * 173 + 61);
 
@@ -2964,13 +2941,10 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
     map4LunarGeos = [0, 1, 2, 3].map((k) => createLunarCraterAsteroidGeometry(41 + k * 13));
   }
 
-  // Strictly Map 5 ONLY: Realistic backlit cumulus clouds + diverse pulsating Jellyfish (ZERO meteorites!)
-  let map5CloudShared: VolumetricCloudSharedResources | null = null;
+  // Strictly Map 5 ONLY: Diverse hyper-detailed pulsating Jellyfish (ZERO clouds, ZERO meteorites!)
   let map5JellyShared: JellyfishSharedResources | null = null;
   let map5OceanReefMat: THREE.MeshStandardMaterial | null = null;
-  const map5CloudHazards: Array<{ obj: THREE.Object3D; radius: number }> = [];
   if (map.index === 5) {
-    map5CloudShared = createVolumetricCloudSharedResources((tex) => registerSpaceTexture(worldGroup, tex));
     map5JellyShared = createJellyfishSharedResources((tex) => registerSpaceTexture(worldGroup, tex));
     const oceanReefTex = createOceanReefMeteoriteTextures((tex) => registerSpaceTexture(worldGroup, tex));
     map5OceanReefMat = new THREE.MeshStandardMaterial({
@@ -2994,6 +2968,9 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
     map6MineShared = createSpaceMineSharedResources((tex) => registerSpaceTexture(worldGroup, tex));
   }
 
+  // Strictly Map 5 ONLY: Track every floating jellyfish so touching any of them electrocutes the ship!
+  const map5JellyHazards: Array<{ obj: THREE.Object3D; radius: number }> = [];
+
   // Strictly Map 7 ONLY: Electric Charge Orbs with mutual electrostatic repulsion & shock shudder!
   let map7ElectricShared: ElectricChargeOrbSharedResources | null = null;
   const map7ElectricOrbs: Array<{ obj: THREE.Object3D; node: ElectricOrbRepulsionNode }> = [];
@@ -3005,6 +2982,12 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
   let map8JunkShared: SpaceJunkSharedResources | null = null;
   if (map.index === 8) {
     map8JunkShared = createSpaceJunkSharedResources((tex) => registerSpaceTexture(worldGroup, tex));
+  }
+
+  // Strictly Map 9 ONLY: Realistic translucent faceted glacial Ice Meteorites!
+  let map9IceShared: IceMeteoriteSharedResources | null = null;
+  if (map.index === 9) {
+    map9IceShared = createIceMeteoriteSharedResources((tex) => registerSpaceTexture(worldGroup, tex));
   }
 
   // Strictly Map 10 ONLY: Pure levitating dripping molten lava masses + cooled solidified magma stones!
@@ -3052,10 +3035,14 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
     return placedAsteroids.every((a) => a.pos.distanceTo(pos) > a.rad + rad + extraGap);
   };
 
-  // 1. 18 Hero Near-Corridor Moving & Tumbling Asteroids (or Volumetric Clouds on Map 5) with DRAMATIC VARIED SIZES
-  for (let i = 0; i < 18; i++) {
-    const t = 0.04 + (i / 18) * 0.92 + (random() - 0.5) * 0.015;
-    const clampedT = THREE.MathUtils.clamp(t, 0.02, 0.98);
+  // 1. Hero Near-Corridor Moving & Tumbling Asteroids (Map 8 gets 42 broken aerospace satellite modules + separate 160-piece 1:1 human-scale household stream!)
+  const nearCount = map.index === 8 ? 42 : 18;
+  for (let i = 0; i < nearCount; i++) {
+    const t =
+      map.index === 8
+        ? 0.014 + (i / nearCount) * 0.955 + (random() - 0.5) * 0.008
+        : 0.04 + (i / nearCount) * 0.92 + (random() - 0.5) * 0.015;
+    const clampedT = THREE.MathUtils.clamp(t, 0.012, 0.98);
     const point = spline.getPointAt(clampedT);
     const tangent = spline.getTangentAt(clampedT).normalize();
     const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
@@ -3070,25 +3057,24 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
         : tier === 2
         ? 26.0 + random() * 14.0
         : 44.0 + random() * 22.0;
-    const isMap5Cloud = map.index === 5 && Boolean(map5CloudShared) && i % 5 !== 1 && i % 5 !== 3;
     let basePos: THREE.Vector3 | null = null;
-    for (let attempt = 0; attempt < 8; attempt++) {
-      // On Map 5, let several volumetric storm clouds drift closer to the outer flight envelope so pilots can skim/cut through them!
-      const lateralDist = isMap5Cloud
-        ? 46 + radius * 1.15 + random() * 210
-        : 92 + radius * 1.45 + random() * 260;
-      const verticalOff = (random() - 0.48) * (isMap5Cloud ? 150 : 195);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const lateralDist =
+        map.index === 8
+          ? 34 + Math.min(28, radius * 0.85) + random() * 155
+          : 92 + radius * 1.45 + random() * 260;
+      const verticalOff = map.index === 8 ? (random() - 0.48) * 118 : (random() - 0.48) * 195;
       const cand = point
         .clone()
         .addScaledVector(right, side * lateralDist)
-        .add(new THREE.Vector3(0, verticalOff, (random() - 0.5) * 85));
-      if (hasClearance(cand, radius, 85)) {
+        .add(new THREE.Vector3(0, verticalOff, (random() - 0.5) * 75));
+      if (hasClearance(cand, map.index === 8 ? Math.min(22, radius * 0.65) : radius, map.index === 8 ? 34 : 85)) {
         basePos = cand;
         break;
       }
     }
     if (!basePos) continue;
-    placedAsteroids.push({ pos: basePos, rad: radius });
+    placedAsteroids.push({ pos: basePos, rad: map.index === 8 ? Math.min(24, radius * 0.65) : radius });
 
     const sx = radius * (0.82 + random() * 0.42);
     const sy = radius * (0.72 + random() * 0.38);
@@ -3100,14 +3086,11 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
       const periodSec = 5.4 + (i % 4) * 0.95;
       const phaseOffset = (i * 1.45) % periodSec;
       rock = createGasMeteoriteAssembly(map3GasShared, i, radius, sx, sy, sz, phaseOffset, periodSec);
-    } else if (isMap5Cloud && map5CloudShared) {
-      const cloudRad = Math.max(22, radius * 1.18);
-      rock = createVolumetricCloudCluster(map5CloudShared, 500 + i, cloudRad);
-      map5CloudHazards.push({ obj: rock, radius: cloudRad * 1.08 });
     } else if (map.index === 5 && map5JellyShared) {
-      // Map 5: ZERO meteorites — majestic undulating jellyfish of 5 distinct species!
-      const jellyRad = Math.min(34, Math.max(12, radius * 0.92));
+      // Map 5: ZERO clouds, ZERO meteorites — majestic undulating electric jellyfish of 5 distinct species!
+      const jellyRad = Math.min(34, Math.max(12, radius * 0.94));
       rock = createJellyfishAssembly(map5JellyShared, 500 + i * 3, jellyRad);
+      map5JellyHazards.push({ obj: rock, radius: jellyRad });
     } else if (map.index === 6 && map6MineShared) {
       const mineRad = Math.min(26, Math.max(8, radius * 0.72));
       rock =
@@ -3115,7 +3098,15 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
           ? createBlinkingFiveDotMine(map6MineShared, 600 + i, mineRad)
           : createSpikedNavalMine(map6MineShared, 600 + i, mineRad);
     } else if (map.index === 7 && map7ElectricShared) {
-      const orbRad = Math.min(24, Math.max(8, radius * 0.7));
+      // Map 7: Wide 4-tier realistic size variety from nimble 4.2m shards up to huge 60m charged boulders!
+      const orbRad =
+        tier === 0
+          ? 4.2 + random() * 3.8
+          : tier === 1
+          ? 11.5 + random() * 8.5
+          : tier === 2
+          ? 24.0 + random() * 13.0
+          : 44.0 + random() * 20.0;
       rock = createElectricChargeOrb(map7ElectricShared, 700 + i, orbRad);
       map7ElectricOrbs.push({
         obj: rock,
@@ -3134,8 +3125,27 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
         },
       });
     } else if (map.index === 8 && map8JunkShared) {
-      const junkRad = Math.min(34, Math.max(9, radius * 0.85));
-      rock = createSpaceJunkAssembly(map8JunkShared, 800 + i, junkRad);
+      const junkRad =
+        tier === 0
+          ? 4.6 + random() * 3.4
+          : tier === 1
+          ? 9.2 + random() * 5.8
+          : tier === 2
+          ? 15.5 + random() * 8.0
+          : 23.0 + random() * 11.0;
+      // Large orbital wreckage strictly uses realistic aerospace broken satellite/rocket components!
+      rock = createSpaceJunkAssembly(map8JunkShared, 810 + i, junkRad, 'satellite');
+    } else if (map.index === 9 && map9IceShared) {
+      // Map 9: Dramatic varied sharp ice crystal sizes from 5.5m shards up to GIANT 90m frozen monolith spires!
+      const iceRad =
+        tier === 0
+          ? 5.5 + random() * 4.5
+          : tier === 1
+          ? 16.0 + random() * 10.0
+          : tier === 2
+          ? 34.0 + random() * 16.0
+          : 62.0 + random() * 30.0;
+      rock = createIceMeteoriteAssembly(map9IceShared, 900 + i * 5, iceRad);
     } else if (map.index === 10 && map10LavaShared) {
       const lavaRad = Math.min(28, Math.max(9, radius * 0.72));
       rock =
@@ -3153,17 +3163,14 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
       rock = mesh;
     }
     rock.position.copy(basePos);
-    const isMap5Jelly = map.index === 5 && !isMap5Cloud && Boolean(map5JellyShared);
+    const isMap5Jelly = map.index === 5 && Boolean(map5JellyShared);
     const isMap10PureLava = map.index === 10 && i % 2 === 0;
-    if (!isMap5Cloud && !isMap5Jelly && map.index !== 6 && !isMap10PureLava) {
+    if (!isMap5Jelly && map.index !== 6 && !isMap10PureLava) {
       rock.rotation.set(random() * Math.PI * 2, random() * Math.PI * 2, random() * Math.PI * 2);
     } else if (map.index === 6) {
-      // Orient Map 6 5-dot blinking mines so the 5 indicator dots face clearly toward approaching pilots
       rock.lookAt(point.clone().sub(tangent.clone().multiplyScalar(120)));
     }
-    rock.name = isMap5Cloud
-      ? `volumetric-cloud-${map.index}-${i}`
-      : isMap5Jelly
+    rock.name = isMap5Jelly
       ? `jellyfish-${map.index}-${i}`
       : map.index === 6
       ? `space-mine-${i}`
@@ -3171,52 +3178,61 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
       ? `electric-orb-${i}`
       : map.index === 8
       ? `space-junk-${i}`
+      : map.index === 9
+      ? `ice-meteorite-${i}`
       : map.index === 10
       ? isMap10PureLava
         ? `molten-lava-blob-${i}`
         : `cooled-magma-stone-${i}`
       : `moving-asteroid-${map.index}-${i}`;
     rock.userData.orbitAsteroid = {
-      presetIndex: (i + map.index) % ASTEROID_MOTION_PRESET_COUNT,
+      presetIndex:
+        map.index === 7
+          ? (i * 5 + 1) % ASTEROID_MOTION_PRESET_COUNT
+          : (i + map.index) % ASTEROID_MOTION_PRESET_COUNT,
       baseX: basePos.x,
       baseY: basePos.y,
       baseZ: basePos.z,
-      ampX: isMap5Cloud ? 14 + random() * 16 : isMap5Jelly ? 12 + random() * 14 : map.index === 7 ? 16 + random() * 20 : 9 + random() * 16,
-      ampY: isMap5Cloud ? 4 + random() * 7 : isMap5Jelly ? 10 + random() * 14 : map.index === 7 ? 12 + random() * 16 : 7 + random() * 14,
-      ampZ: isMap5Cloud ? 8 + random() * 12 : 6 + random() * 12,
-      speed: isMap5Cloud ? 0.10 + random() * 0.14 : isMap5Jelly ? 0.16 + random() * 0.18 : (tier === 0 ? 0.42 : 0.22) + random() * 0.34,
-      phase: random() * Math.PI * 2,
-      rotX: isMap5Cloud || isMap5Jelly || isMap10PureLava ? 0 : map.index === 6 ? (random() - 0.5) * 0.12 : (random() - 0.5) * 0.58,
-      rotY: isMap5Cloud || isMap10PureLava ? 0 : isMap5Jelly ? (random() - 0.5) * 0.12 : map.index === 6 ? (random() - 0.5) * 0.18 : (random() - 0.5) * 0.64,
-      rotZ: isMap5Cloud || isMap5Jelly || isMap10PureLava ? 0 : map.index === 6 ? (random() - 0.5) * 0.10 : (random() - 0.5) * 0.48,
+      ampX: isMap5Jelly ? 12 + random() * 14 : map.index === 7 ? 20 + random() * 26 : 9 + random() * 16,
+      ampY: isMap5Jelly ? 10 + random() * 14 : map.index === 7 ? 16 + random() * 20 : 7 + random() * 14,
+      ampZ: map.index === 7 ? 12 + random() * 16 : 6 + random() * 12,
+      speed: isMap5Jelly
+        ? 0.16 + random() * 0.18
+        : map.index === 7
+        ? (tier === 0 ? 0.64 : tier === 1 ? 0.52 : 0.38) + random() * 0.32
+        : (tier === 0 ? 0.42 : 0.22) + random() * 0.34,
+      phase: map.index === 7 ? (i * 2.39996 + random() * 0.9) % (Math.PI * 2) : random() * Math.PI * 2,
+      rotX: isMap5Jelly || isMap10PureLava ? 0 : map.index === 6 ? (random() - 0.5) * 0.18 : map.index === 7 ? (random() - 0.5) * 0.95 : (random() - 0.5) * 0.58,
+      rotY: isMap10PureLava ? 0 : isMap5Jelly ? (random() - 0.5) * 0.12 : map.index === 6 ? (random() - 0.5) * 0.22 : map.index === 7 ? (random() - 0.5) * 1.05 : (random() - 0.5) * 0.64,
+      rotZ: isMap5Jelly || isMap10PureLava ? 0 : map.index === 6 ? (random() - 0.5) * 0.16 : map.index === 7 ? (random() - 0.5) * 0.85 : (random() - 0.5) * 0.48,
     };
     worldGroup.add(rock);
 
     // Map 7: Spawn a nearby companion Electric Charge Orb for every 3rd near-corridor orb so pilots
     // regularly witness crackling electrostatic repulsion arcs as pairs drift close and bounce apart!
     if (map.index === 7 && map7ElectricShared && i % 3 === 0) {
-      const twinRad = Math.min(18, Math.max(7.5, radius * 0.52));
+      const twinRad = i % 6 === 0 ? 6.5 + random() * 4.5 : 14.0 + random() * 9.0;
       const twinPos = basePos
         .clone()
-        .addScaledVector(right, side * (twinRad * 2.4 + 14))
-        .add(new THREE.Vector3(0, (random() - 0.5) * 18, 12));
+        .addScaledVector(right, side * (twinRad * 2.5 + 16))
+        .add(new THREE.Vector3(0, (random() - 0.5) * 20, 14));
       if (hasClearance(twinPos, twinRad, 18)) {
         const twin = createElectricChargeOrb(map7ElectricShared, 750 + i, twinRad);
         twin.position.copy(twinPos);
         twin.name = `electric-orb-twin-${i}`;
         twin.userData.orbitAsteroid = {
-          presetIndex: (i + 5) % ASTEROID_MOTION_PRESET_COUNT,
+          presetIndex: (i * 7 + 3) % ASTEROID_MOTION_PRESET_COUNT,
           baseX: twinPos.x,
           baseY: twinPos.y,
           baseZ: twinPos.z,
-          ampX: 22,
-          ampY: 12,
-          ampZ: 12,
-          speed: 0.48 + random() * 0.25,
-          phase: random() * Math.PI * 2,
-          rotX: 0.35,
-          rotY: -0.42,
-          rotZ: 0.25,
+          ampX: 24 + random() * 14,
+          ampY: 16 + random() * 12,
+          ampZ: 14 + random() * 10,
+          speed: 0.52 + random() * 0.34,
+          phase: ((i + 3) * 2.39996 + random() * 1.1) % (Math.PI * 2),
+          rotX: (random() - 0.5) * 0.9,
+          rotY: (random() - 0.5) * 1.0,
+          rotZ: (random() - 0.5) * 0.8,
         };
         map7ElectricOrbs.push({
           obj: twin,
@@ -3239,15 +3255,15 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
     }
   }
 
-  // 2. 18 Distant Drifting Asteroid Belt Rocks (or Map 5 Clouds / Map 6 Mines / Map 7 Electric Orbs / Map 8 Space Junk!)
-  for (let i = 0; i < 18; i++) {
+  // 2. Distant Drifting Asteroid Belt Rocks (Map 8 gets 30 orbital junk pieces!)
+  const farCount = map.index === 8 ? 30 : 18;
+  for (let i = 0; i < farCount; i++) {
     const t = random() * 0.94 + 0.03;
     const point = spline.getPointAt(t);
     const tangent = spline.getTangentAt(t).normalize();
     const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
     const side = random() > 0.5 ? 1 : -1;
     const radius = i % 3 === 0 ? 58 + random() * 38 : 15 + random() * 28;
-    const isMap5Cloud = map.index === 5 && Boolean(map5CloudShared) && i % 5 !== 1 && i % 5 !== 3;
     let basePos: THREE.Vector3 | null = null;
     for (let attempt = 0; attempt < 8; attempt++) {
       const cand = point
@@ -3271,11 +3287,10 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
       const periodSec = 6.2 + (i % 4) * 1.05;
       const phaseOffset = (i * 1.85 + 2.1) % periodSec;
       rock = createGasMeteoriteAssembly(map3GasShared, 20 + i, radius, sx, sy, sz, phaseOffset, periodSec);
-    } else if (isMap5Cloud && map5CloudShared) {
-      rock = createVolumetricCloudCluster(map5CloudShared, 600 + i, Math.max(38, radius * 1.35));
     } else if (map.index === 5 && map5JellyShared) {
-      const jellyRad = Math.min(48, Math.max(16, radius * 0.88));
+      const jellyRad = Math.min(48, Math.max(16, radius * 0.90));
       rock = createJellyfishAssembly(map5JellyShared, 600 + i * 5, jellyRad);
+      map5JellyHazards.push({ obj: rock, radius: jellyRad });
     } else if (map.index === 6 && map6MineShared) {
       const mineRad = Math.min(34, Math.max(12, radius * 0.65));
       rock =
@@ -3283,11 +3298,18 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
           ? createBlinkingFiveDotMine(map6MineShared, 650 + i, mineRad)
           : createSpikedNavalMine(map6MineShared, 650 + i, mineRad);
     } else if (map.index === 7 && map7ElectricShared) {
-      const orbRad = Math.min(32, Math.max(12, radius * 0.65));
+      const orbRad =
+        i % 3 === 0 ? 44 + random() * 28 : i % 3 === 1 ? 18 + random() * 14 : 6.0 + random() * 6.5;
       rock = createElectricChargeOrb(map7ElectricShared, 780 + i, orbRad);
     } else if (map.index === 8 && map8JunkShared) {
-      const junkRad = Math.min(44, Math.max(14, radius * 0.78));
-      rock = createSpaceJunkAssembly(map8JunkShared, 850 + i, junkRad);
+      const junkRad =
+        i % 3 === 0 ? 34 + random() * 20 : i % 3 === 1 ? 14 + random() * 10 : 6.0 + random() * 5.5;
+      rock = createSpaceJunkAssembly(map8JunkShared, 851 + i * 5, junkRad, 'satellite');
+    } else if (map.index === 9 && map9IceShared) {
+      // Include GIANT towering distant ice crystal monoliths (up to 125m!) alongside small/medium crystals
+      const iceRad =
+        i % 3 === 0 ? 78 + random() * 44 : i % 3 === 1 ? 28 + random() * 18 : 10 + random() * 10;
+      rock = createIceMeteoriteAssembly(map9IceShared, 950 + i * 7, iceRad);
     } else if (map.index === 10 && map10LavaShared) {
       const lavaRad = Math.min(34, Math.max(12, radius * 0.66));
       rock =
@@ -3305,32 +3327,78 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
       rock = mesh;
     }
     rock.position.copy(basePos);
-    const isMap5BeltJelly = map.index === 5 && !isMap5Cloud && Boolean(map5JellyShared);
+    const isMap5BeltJelly = map.index === 5 && Boolean(map5JellyShared);
     const isMap10BeltPureLava = map.index === 10 && (i + 1) % 2 === 0;
-    if (!isMap5Cloud && !isMap5BeltJelly && map.index !== 6 && !isMap10BeltPureLava) {
+    if (!isMap5BeltJelly && map.index !== 6 && !isMap10BeltPureLava) {
       rock.rotation.set(random() * Math.PI * 2, random() * Math.PI * 2, random() * Math.PI * 2);
     } else if (map.index === 6) {
       rock.lookAt(point);
     }
     rock.userData.orbitAsteroid = {
-      presetIndex: (i + 7 + map.index * 3) % ASTEROID_MOTION_PRESET_COUNT,
+      presetIndex:
+        map.index === 7
+          ? (i * 5 + 3) % ASTEROID_MOTION_PRESET_COUNT
+          : (i + 7 + map.index * 3) % ASTEROID_MOTION_PRESET_COUNT,
       baseX: basePos.x,
       baseY: basePos.y,
       baseZ: basePos.z,
-      ampX: 10 + random() * 18,
-      ampY: isMap5Cloud ? 4 + random() * 8 : 8 + random() * 14,
-      ampZ: 6 + random() * 12,
-      speed: isMap5Cloud ? 0.08 + random() * 0.12 : 0.12 + random() * 0.22,
-      phase: random() * Math.PI * 2,
-      rotX: isMap5Cloud || isMap10BeltPureLava ? 0 : map.index === 6 ? (random() - 0.5) * 0.08 : (random() - 0.5) * 0.26,
-      rotY: isMap5Cloud || isMap10BeltPureLava ? 0 : map.index === 6 ? (random() - 0.5) * 0.12 : (random() - 0.5) * 0.30,
-      rotZ: isMap5Cloud || isMap10BeltPureLava ? 0 : map.index === 6 ? (random() - 0.5) * 0.08 : (random() - 0.5) * 0.22,
+      ampX: map.index === 7 ? 24 + random() * 28 : 10 + random() * 18,
+      ampY: map.index === 7 ? 18 + random() * 22 : 8 + random() * 14,
+      ampZ: map.index === 7 ? 14 + random() * 18 : 6 + random() * 12,
+      speed: map.index === 7 ? 0.30 + random() * 0.36 : 0.12 + random() * 0.22,
+      phase: map.index === 7 ? ((i + 11) * 2.39996 + random()) % (Math.PI * 2) : random() * Math.PI * 2,
+      rotX: isMap10BeltPureLava ? 0 : map.index === 6 ? (random() - 0.5) * 0.12 : map.index === 7 ? (random() - 0.5) * 0.55 : (random() - 0.5) * 0.26,
+      rotY: isMap10BeltPureLava ? 0 : map.index === 6 ? (random() - 0.5) * 0.16 : map.index === 7 ? (random() - 0.5) * 0.65 : (random() - 0.5) * 0.30,
+      rotZ: isMap10BeltPureLava ? 0 : map.index === 6 ? (random() - 0.5) * 0.12 : map.index === 7 ? (random() - 0.5) * 0.45 : (random() - 0.5) * 0.22,
     };
     worldGroup.add(rock);
   }
 
-  if (map5CloudHazards.length > 0) {
-    worldGroup.userData.cloudHazardObjects = map5CloudHazards;
+  // Map 8 dedicated 1:1 REAL-WORLD HUMAN-SCALE Household Debris Stream (chips bags, food boxes, pizza boxes, bottles, cans, cellophane, bags)
+  // Drifting right through the near flight corridor at authentic 1:1 scale relative to the spacecraft (NEVER plane-sized!)
+  if (map.index === 8 && map8JunkShared) {
+    const houseCount = 160;
+    for (let i = 0; i < houseCount; i++) {
+      // Cluster first 14 pieces cleanly near the opening stretch so real-size packaging immediately tumbles past the canopy
+      const t =
+        i < 14
+          ? 0.005 + (i / 14) * 0.048 + (random() - 0.5) * 0.0025
+          : 0.052 + ((i - 14) / (houseCount - 14)) * 0.93 + (random() - 0.5) * 0.006;
+      const clampedT = THREE.MathUtils.clamp(t, 0.004, 0.986);
+      const point = spline.getPointAt(clampedT);
+      const tangent = spline.getTangentAt(clampedT).normalize();
+      const right = new THREE.Vector3().crossVectors(tangent, new THREE.Vector3(0, 1, 0)).normalize();
+      const side = i % 2 === 0 ? 1 : -1;
+      const lateralDist = (i < 14 ? 3.4 + random() * 14.5 : 4.2 + random() * 26.0);
+      const verticalOff = (random() - 0.48) * (i < 14 ? 11.5 : 22.0);
+      const itemPos = point
+        .clone()
+        .addScaledVector(right, side * lateralDist)
+        .add(new THREE.Vector3(0, verticalOff, (random() - 0.5) * 14));
+
+      const item = createSpaceJunkAssembly(map8JunkShared, 900 + i, 1.0, 'household');
+      item.position.copy(itemPos);
+      item.rotation.set(random() * Math.PI * 2, random() * Math.PI * 2, random() * Math.PI * 2);
+      item.userData.orbitAsteroid = {
+        presetIndex: (i * 3 + 5) % ASTEROID_MOTION_PRESET_COUNT,
+        baseX: itemPos.x,
+        baseY: itemPos.y,
+        baseZ: itemPos.z,
+        ampX: 1.4 + random() * 2.4,
+        ampY: 1.1 + random() * 2.0,
+        ampZ: 0.9 + random() * 1.6,
+        speed: 0.22 + random() * 0.34,
+        phase: random() * Math.PI * 2,
+        rotX: (random() - 0.5) * 0.95,
+        rotY: (random() - 0.5) * 1.05,
+        rotZ: (random() - 0.5) * 0.85,
+      };
+      worldGroup.add(item);
+    }
+  }
+
+  if (map5JellyHazards.length > 0) {
+    worldGroup.userData.jellyfishHazards = map5JellyHazards;
   }
   if (map7ElectricOrbs.length > 0) {
     worldGroup.userData.electricOrbs = map7ElectricOrbs;
@@ -3651,25 +3719,34 @@ export function buildSpaceEnvironment(
   worldGroup.userData.spaceGeneratedTextures = [];
 
   const skyTexture = createSkyTexture(map, textures.skyOrbital, worldGroup);
+  const skyMaterial: THREE.Material =
+    map.index === 9
+      ? createMap9SnowstormSkyMaterial()
+      : new THREE.MeshBasicMaterial({
+          map: skyTexture,
+          color: 0xffffff,
+          side: THREE.BackSide,
+          fog: false,
+          depthWrite: false,
+          toneMapped: false,
+        });
   const skyMesh = new THREE.Mesh(
     new THREE.SphereGeometry(SPACE_SKY_DOME_RADIUS, 64, 40),
-    new THREE.MeshBasicMaterial({
-      map: skyTexture,
-      color: 0xffffff,
-      side: THREE.BackSide,
-      fog: false,
-      depthWrite: false,
-      toneMapped: false,
-    })
+    skyMaterial
   );
+  if (map.index === 9) {
+    // Keep smooth equirectangular reflection texture available for ship PBR speculars
+    skyMesh.userData.envReflectionTex = skyTexture;
+  }
   skyMesh.position.copy(spline.getPointAt(0.5));
   skyMesh.name = `deep-space-sky-${map.index}`;
   skyMesh.frustumCulled = false;
   worldGroup.add(skyMesh);
 
-  // Map 9 Winter Snowstorm: frosty snow planet visible through drifting snow — ZERO stars, dots, structures, or rocks!
+  // Map 9 Winter Snowstorm: mesmerizing swirling-blizzard snow planet + varied-size glacial ice meteorites — ZERO stars, grid, or structures!
   if (map.index === 9) {
     addCelestialBody(map, spline, worldGroup, textures);
+    addAsteroidBelt(map, spline, worldGroup, textures);
     return { skyMesh, ambientParticles: new THREE.Points() };
   }
 

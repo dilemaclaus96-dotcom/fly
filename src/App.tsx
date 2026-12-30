@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AirFlightHud } from './components/AirFlightHud';
 import { AirTitleScreen, MenuStep } from './components/AirTitleScreen';
+import { GalacticAtlasModal } from './components/GalacticAtlasModal';
 import { HangarDrawer } from './components/HangarDrawer';
 import { RaceResultModal } from './components/RaceResultModal';
 import { AirAudioEngine } from './game/airAudio';
@@ -14,6 +15,8 @@ import {
   buyMissilePack,
   buyPlaneWithFlys,
   computePlaneCombatStats,
+  decryptAlienCard,
+  equipAtlasCosmetic,
   evaluateRaceFinish,
   getCrashRecommendation,
   grantAdBonusFlys,
@@ -112,6 +115,7 @@ export function App() {
   const [hud, setHud] = useState<AirHudSnapshot>(INITIAL_HUD);
   const [hangarStep, setHangarStep] = useState<MenuStep>('planes');
   const [storeOpen, setStoreOpen] = useState(false);
+  const [atlasOpen, setAtlasOpen] = useState(false);
   const [modalKind, setModalKind] = useState<ModalKind>('none');
   const [lastFinish, setLastFinish] = useState<RaceFinishInput | null>(null);
   const [lastPayout, setLastPayout] = useState<RacePayout | null>(null);
@@ -562,6 +566,7 @@ export function App() {
     setRewardDoubled(false);
     engineRef.current?.configurePreview(map, plane, stats, cur.ammo, cur.missileStock);
     setStoreOpen(false);
+    setAtlasOpen(false);
     setModalKind('none');
     engineRef.current?.startRace(cur.ammo, cur.missileStock);
     notifyGameplayStart();
@@ -638,23 +643,65 @@ export function App() {
     [commitSave]
   );
 
+  const handleDecryptAlien = useCallback(
+    (creatureId: string) => {
+      const res = decryptAlienCard(saveRef.current, creatureId, saveRef.current.lang);
+      if (!res.ok) {
+        if (res.reason) showToast(res.reason);
+        return;
+      }
+      commitSave(res.save);
+      audioRef.current?.playPurchaseFanfare();
+      showToast(saveRef.current.lang === 'en' ? 'Card unlocked!' : 'Карта открыта!');
+    },
+    [commitSave, showToast]
+  );
+
+  const handleEquipCosmetic = useCallback(
+    (milestoneId: string, kind: 'livery' | 'trail' | 'emblem') => {
+      const cur = saveRef.current;
+      const alreadyEquipped =
+        (kind === 'livery' && cur.equippedLivery === milestoneId) ||
+        (kind === 'trail' && cur.equippedTrail === milestoneId) ||
+        (kind === 'emblem' && cur.equippedEmblem === milestoneId);
+      const res = equipAtlasCosmetic(cur, alreadyEquipped ? null : milestoneId, kind);
+      if (!res.ok) return;
+      commitSave(res.save);
+      audioRef.current?.playPurchaseFanfare();
+    },
+    [commitSave]
+  );
+
   // Global keyboard shortcuts (Space / Escape / Tab toggles pause cleanly during flight)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (e.code === 'Space' || e.code === 'Escape' || e.code === 'Tab') {
-        if (storeOpen || modalKind === 'paused' || hud.mode === 'playing' || hud.mode === 'countdown') {
+        if (
+          atlasOpen ||
+          storeOpen ||
+          modalKind === 'paused' ||
+          hud.mode === 'playing' ||
+          hud.mode === 'countdown'
+        ) {
           e.preventDefault();
           if (document.activeElement instanceof HTMLElement) {
             document.activeElement.blur();
           }
-          if (storeOpen) setStoreOpen(false);
+          if (atlasOpen) setAtlasOpen(false);
+          else if (storeOpen) setStoreOpen(false);
           else if (modalKind === 'paused') handleResume();
           else if (hud.mode === 'playing' || hud.mode === 'countdown') handlePause();
         }
         return;
       }
-      if (e.code === 'Enter' && hud.mode === 'hangar' && !storeOpen && modalKind === 'none') {
+      if (
+        e.code === 'Enter' &&
+        hud.mode === 'hangar' &&
+        !storeOpen &&
+        !atlasOpen &&
+        modalKind === 'none'
+      ) {
         if (saveRef.current.ownedPlanes.includes(previewPlaneId)) {
           e.preventDefault();
           handleStartRace();
@@ -664,6 +711,7 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    atlasOpen,
     handlePause,
     handleResume,
     handleStartRace,
@@ -727,6 +775,7 @@ export function App() {
           onBuyMissiles={handleBuyMissiles}
           onUpgradeArmor={handleUpgradeArmor}
           onOpenStore={() => setStoreOpen(true)}
+          onOpenAtlas={() => setAtlasOpen(true)}
           onStartRace={handleStartRace}
           onChangeLang={handleChangeLang}
           soundEnabled={!save.muted}
@@ -760,6 +809,17 @@ export function App() {
           adPendingId={adPendingId}
           onClose={() => setStoreOpen(false)}
           onBuyFlysPack={handleBuyFlysPack}
+        />
+      )}
+
+      {/* Cards Collection Modal */}
+      {atlasOpen && (
+        <GalacticAtlasModal
+          save={save}
+          lang={lang}
+          onClose={() => setAtlasOpen(false)}
+          onDecryptAlien={handleDecryptAlien}
+          onEquipCosmetic={handleEquipCosmetic}
         />
       )}
 

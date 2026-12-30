@@ -500,48 +500,20 @@ export interface StormRainAerodynamics {
  * slightly damped turn response, and occasional brief lightning pulses.
  */
 export function computeStormRainAerodynamics(
-  clockSec: number,
-  playerT: number,
-  rainIntensity = 1
+  _clockSec: number,
+  _playerT: number,
+  _rainIntensity = 1
 ): StormRainAerodynamics {
-  const k = Math.max(0, Math.min(1.5, Number.isFinite(rainIntensity) ? rainIntensity : 1));
-  if (k <= 0.001) {
-    return {
-      gustVelX: 0,
-      gustVelY: 0,
-      turbulenceRollRad: 0,
-      turbulencePitchRad: 0,
-      controlDampMult: 1,
-      speedDragMult: 1,
-      lightningFlash: 0,
-    };
-  }
-  const t = Number.isFinite(clockSec) ? clockSec : 0;
-  const p = Number.isFinite(playerT) ? playerT : 0;
-
-  const squall = 0.65 + 0.35 * Math.sin(t * 0.47 + p * 14.0);
-  const crossWave = Math.sin(t * 0.92 + p * 9.5) * 0.62 + Math.sin(t * 2.15 + 0.8) * 0.38;
-  const downdraftWave = -0.28 + Math.cos(t * 1.18 + p * 11.0) * 0.48 + Math.sin(t * 2.65) * 0.24;
-
-  const gustVelX = crossWave * 22.0 * squall * k;
-  const gustVelY = downdraftWave * 15.5 * squall * k;
-
-  const buffR = Math.sin(t * 9.4 + 0.5) * 0.55 + Math.sin(t * 17.8 + 1.9) * 0.45;
-  const buffP = Math.cos(t * 7.8 + 1.2) * 0.6 + Math.sin(t * 15.3) * 0.4;
-
-  const flashPhase = ((t % 5.8) + 5.8) % 5.8;
-  const boltA = Math.exp(-Math.pow((flashPhase - 1.15) * 18.0, 2));
-  const boltB = Math.exp(-Math.pow((flashPhase - 1.32) * 24.0, 2)) * 0.65;
-  const lightningFlash = Math.min(1, Math.max(boltA, boltB) * k);
-
+  // Map 9 snowfall is purely visual — weather conditions MUST NOT alter ship handling,
+  // controllability, speed, roll, pitch, or lateral drift.
   return {
-    gustVelX,
-    gustVelY,
-    turbulenceRollRad: buffR * (0.042 + 0.03 * squall) * k,
-    turbulencePitchRad: buffP * (0.022 + 0.016 * squall) * k,
-    controlDampMult: Math.max(0.62, 1 - 0.22 * k * squall),
-    speedDragMult: Math.max(0.86, 1 - 0.075 * k * squall),
-    lightningFlash,
+    gustVelX: 0,
+    gustVelY: 0,
+    turbulenceRollRad: 0,
+    turbulencePitchRad: 0,
+    controlDampMult: 1,
+    speedDragMult: 1,
+    lightningFlash: 0,
   };
 }
 

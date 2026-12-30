@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  buildPlasmaPlume,
   createCanopyGlassMaterial,
   createSculptedPilot,
   loftAirfoilWing,
@@ -496,49 +497,6 @@ export function addSternDiffuserVanes(
     vane.position.set(frac * (width * 0.86), centerY - vaneHeight * 0.45, zCenter + 0.04);
     parent.add(vane);
   }
-}
-
-function buildPlasmaPlume(
-  radius: number,
-  length: number,
-  flameHex: number,
-  scaleX = 1,
-  scaleY = 1
-): THREE.Mesh {
-  const outerGeo = new THREE.ConeGeometry(radius * 0.78, length, 20, 1, true);
-  outerGeo.rotateX(Math.PI / 2);
-  outerGeo.translate(0, 0, length * 0.5);
-  const flame = new THREE.Mesh(
-    outerGeo,
-    new THREE.MeshBasicMaterial({
-      color: flameHex,
-      transparent: true,
-      opacity: 0.64,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      toneMapped: false,
-    })
-  );
-  flame.scale.set(scaleX, scaleY, 1);
-
-  const innerGeo = new THREE.ConeGeometry(radius * 0.42, length * 0.72, 16, 1, true);
-  innerGeo.rotateX(Math.PI / 2);
-  innerGeo.translate(0, 0, length * 0.36);
-  const innerFlame = new THREE.Mesh(
-    innerGeo,
-    new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.9,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      toneMapped: false,
-    })
-  );
-  flame.add(innerFlame);
-  return flame;
 }
 
 /**

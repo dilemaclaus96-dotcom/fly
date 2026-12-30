@@ -1,18 +1,12 @@
 import React, { useState } from 'react';
 import {
-  Check,
   ChevronLeft,
   ChevronRight,
   Globe,
   Lock,
-  Music,
-  Play,
   Plus,
-  Radio,
   Rocket,
   Settings,
-  Shield,
-  Sparkles,
   Volume2,
   VolumeX,
   X,
@@ -41,13 +35,6 @@ import {
 } from '../game/airI18n';
 import { playInterfaceSound } from '../game/airAudio';
 import { ALIEN_CREATURES } from '../game/alienAtlas';
-import {
-  getCargoMissionByMapId,
-  getCargoTypeDef,
-  getLocalizedCargoMission,
-  getLocalizedCargoType,
-  getLocalizedChapter,
-} from '../game/cargoCatalog';
 import { FlysCoin } from './FlysCoin';
 
 export type MenuStep = 'planes' | 'maps' | 'tuning';
@@ -76,119 +63,225 @@ interface AirTitleScreenProps {
   onToggleMusic: (enabled: boolean) => void;
 }
 
-function getDifficultyColorClass(index: number): string {
-  if (index <= 2) return 'text-emerald-300 border-emerald-400/40 bg-[#18161e]/90';
-  if (index <= 4) return 'text-sky-300 border-sky-400/40 bg-[#18161e]/90';
-  if (index <= 6) return 'text-[#f5c249] border-[#f5c249]/45 bg-[#18161e]/90';
-  if (index <= 8) return 'text-[#ff7b47] border-[#f05a28]/50 bg-[#18161e]/90';
-  return 'text-rose-300 border-rose-400/50 bg-[#18161e]/90';
-}
+/** Custom fanned collectible cards emblem for the Cards deck button (replaces star icon). */
+const CardsDeckIcon: React.FC<{ className?: string }> = ({ className = 'h-4 w-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+    {/* Back tilted card */}
+    <rect
+      x="3.6"
+      y="4.4"
+      width="10.4"
+      height="14.4"
+      rx="2"
+      transform="rotate(-11 8.8 11.6)"
+      fill="rgba(12, 16, 15, 0.92)"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    />
+    {/* Front hero card */}
+    <rect
+      x="9.2"
+      y="4.2"
+      width="11.2"
+      height="15.2"
+      rx="2.1"
+      transform="rotate(5 14.8 11.8)"
+      fill="rgba(12, 16, 15, 0.95)"
+      stroke="currentColor"
+      strokeWidth="1.6"
+    />
+    {/* Inner holographic card frame accent */}
+    <path
+      d="M14.9 8.2L17.1 11.4L14.9 14.6L12.7 11.4L14.9 8.2Z"
+      fill="currentColor"
+      fillOpacity="0.95"
+    />
+  </svg>
+);
 
-interface PlaneCardRarityTheme {
+/** Custom aerospace launch emblem for the primary FLY CTA button. */
+const LaunchJetIcon: React.FC<{ className?: string }> = ({ className = 'h-4 w-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+    <path
+      d="M21.4 12L4.2 4.3L7.5 12L4.2 19.7L21.4 12Z"
+      fill="currentColor"
+    />
+    <path
+      d="M7.5 12H15.2"
+      stroke="#e0480d"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+/** Bespoke futuristic layered spacecraft armor shield emblem. */
+const ArmorShieldIcon: React.FC<{ className?: string }> = ({ className = 'h-5 w-5' }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+    <defs>
+      <linearGradient id="armorOuterGrad" x1="12" y1="2" x2="12" y2="22" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#bae6fd" />
+        <stop offset="55%" stopColor="#38bdf8" />
+        <stop offset="100%" stopColor="#0369a1" />
+      </linearGradient>
+      <linearGradient id="armorCoreGrad" x1="12" y1="5" x2="12" y2="19" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#7dd3fc" stopOpacity="0.95" />
+        <stop offset="100%" stopColor="#0284c7" stopOpacity="0.82" />
+      </linearGradient>
+    </defs>
+    {/* Beveled outer hex-shield armor plate */}
+    <path
+      d="M12 2.2L20 5.4V11.8C20 16.4 16.7 20.1 12 21.8C7.3 20.1 4 16.4 4 11.8V5.4L12 2.2Z"
+      fill="#0b1f33"
+      stroke="url(#armorOuterGrad)"
+      strokeWidth="1.65"
+      strokeLinejoin="round"
+    />
+    {/* Layered inner composite rib */}
+    <path
+      d="M12 4.8L17.4 7.0V11.7C17.4 14.9 15.1 17.6 12 18.9C8.9 17.6 6.6 14.9 6.6 11.7V7.0L12 4.8Z"
+      fill="url(#armorCoreGrad)"
+      fillOpacity="0.28"
+      stroke="#7dd3fc"
+      strokeOpacity="0.55"
+      strokeWidth="1"
+      strokeLinejoin="round"
+    />
+    {/* Reinforced kinetic chevron + spine */}
+    <path
+      d="M8.6 9.9L12 11.9L15.4 9.9"
+      stroke="#e0f2fe"
+      strokeWidth="1.65"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M12 7.1V16.8"
+      stroke="#bae6fd"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+    />
+    {/* Top specular ridge */}
+    <path
+      d="M9.4 4.9L12 3.8L14.6 4.9"
+      stroke="#f0f9ff"
+      strokeOpacity="0.85"
+      strokeWidth="1.1"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+/** Sleek angled spacecraft/starship emblem placed after the ship name. */
+const AircraftHeaderIcon: React.FC<{ className?: string }> = ({ className = 'h-4 w-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+    <path
+      d="M12 2.4C15.1 5.4 16.5 9.2 16.5 13.5L19.8 16.6C20.2 17 20.1 17.7 19.6 18L16.3 19.1L15.4 20.4H8.6L7.7 19.1L4.4 18C3.9 17.7 3.8 17 4.2 16.6L7.5 13.5C7.5 9.2 8.9 5.4 12 2.4Z"
+      fill="currentColor"
+      fillOpacity="0.22"
+      stroke="currentColor"
+      strokeWidth="1.65"
+      strokeLinejoin="round"
+      transform="rotate(36 12 12)"
+    />
+    <circle cx="12" cy="9.8" r="1.85" fill="currentColor" transform="rotate(36 12 12)" />
+    <path
+      d="M10.2 20.8L12 22.8L13.8 20.8"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      transform="rotate(36 12 12)"
+    />
+  </svg>
+);
+
+/** Minimal ringed planet emblem placed after the planet/track name. */
+const PlanetHeaderIcon: React.FC<{ className?: string }> = ({ className = 'h-4 w-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+    <circle cx="12" cy="12" r="5.5" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="1.75" />
+    <ellipse
+      cx="12"
+      cy="12"
+      rx="10.2"
+      ry="3.6"
+      transform="rotate(-24 12 12)"
+      stroke="currentColor"
+      strokeWidth="1.65"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+/** Subdued game-dev currency capsule: soft rounded container with fully rounded inset + button so it never overpowers the primary orange CTA. */
+const CurrencyBalanceButton: React.FC<{
+  amountText: string;
+  tooltip: string;
+  onClick: () => void;
+  compact?: boolean;
+}> = ({ amountText, tooltip, onClick, compact = false }) => (
+  <button
+    type="button"
+    data-open-store="true"
+    title={tooltip}
+    aria-label={tooltip}
+    onClick={onClick}
+    className={`flys-currency-pill group inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#c9ad6a]/60 p-1 transition duration-150 hover:border-[#e6c97f]/95 active:scale-[0.98] ${
+      compact ? 'h-8' : 'h-9'
+    }`}
+  >
+    <span className="font-mono-num flex items-center gap-1.5 pl-2 pr-0.5 text-xs font-bold tracking-[0.02em] text-[#e7dcc0]">
+      <FlysCoin size={compact ? 'xs' : 'sm'} />
+      <span>{amountText}</span>
+    </span>
+    <span
+      className={`flex items-center justify-center rounded-lg border border-white bg-white text-[#c7932b] shadow-[0_1px_4px_rgba(0,0,0,0.3)] transition group-hover:bg-zinc-100 group-hover:text-[#b47e16] ${
+        compact ? 'h-6 w-6' : 'h-7 w-7'
+      }`}
+    >
+      <Plus className="h-3.5 w-3.5 stroke-[2.9]" />
+    </span>
+  </button>
+);
+
+interface PlaneCardSoftTheme {
   cardClass: string;
-  topBarClass: string;
   nameClass: string;
   rocketClass: string;
 }
 
-function getPlaneCardRarityTheme(index: number, active: boolean): PlaneCardRarityTheme {
-  const activeRing = active
-    ? ' relative z-20 scale-[1.09] -translate-y-1.5 !border-2 !border-sky-300 shadow-[inset_0_0_10px_rgba(56,189,248,0.28),0_0_16px_rgba(56,189,248,0.22)]'
-    : ' opacity-[0.88] hover:opacity-100 hover:-translate-y-0.5';
+function getPlaneCardSoftTheme(index: number, active: boolean): PlaneCardSoftTheme {
+  if (active) {
+    return {
+      cardClass:
+        'relative z-20 scale-[1.06] -translate-y-2 border-[1.5px] border-white/92 bg-gradient-to-b from-[#252936]/96 via-[#1a1d27]/95 to-[#12131a]/96 shadow-[0_0_24px_rgba(255,255,255,0.22),0_12px_26px_rgba(0,0,0,0.64),inset_0_1px_0_rgba(255,255,255,0.38)]',
+      nameClass: 'text-white',
+      rocketClass: 'text-red-400',
+    };
+  }
 
-  if (index <= 2) {
+  const baseIdle =
+    'opacity-[0.84] hover:opacity-100 hover:-translate-y-1 hover:border-white/40 hover:bg-[#1e212b]/92';
+
+  if (index <= 5) {
     return {
-      cardClass: active
-        ? 'border-sky-300 bg-[#202c3b]' + activeRing
-        : 'border-[#f5ede0]/16 bg-[#1f1d27] hover:border-[#f5ede0]/40' + activeRing,
-      topBarClass: active ? 'bg-sky-300' : 'bg-transparent',
-      nameClass: active ? 'text-white' : 'text-[#f6f3ee]',
-      rocketClass: 'text-white/25',
-    };
-  }
-  if (index === 3) {
-    return {
-      cardClass:
-        'border-sky-400/45 bg-gradient-to-b from-[#1e2734] to-[#1a1922] hover:border-sky-300/80' +
-        activeRing,
-      topBarClass: active ? 'bg-sky-300' : 'bg-sky-400/85',
-      nameClass: active ? 'text-white' : 'text-[#f6f3ee]',
-      rocketClass: 'text-sky-400',
-    };
-  }
-  if (index === 4) {
-    return {
-      cardClass:
-        'border-cyan-400/55 bg-gradient-to-b from-[#1b2b36] to-[#1a1a23] hover:border-cyan-300/90' +
-        activeRing,
-      topBarClass: active ? 'bg-sky-300' : 'bg-cyan-400/90',
-      nameClass: active ? 'text-white' : 'text-cyan-50',
-      rocketClass: 'text-cyan-300',
-    };
-  }
-  if (index === 5) {
-    return {
-      cardClass:
-        'border-blue-400/60 bg-gradient-to-b from-[#202a42] to-[#1a1a24] hover:border-blue-300' +
-        activeRing,
-      topBarClass: active ? 'bg-sky-300' : 'bg-blue-400',
-      nameClass: active ? 'text-white' : 'text-blue-50',
-      rocketClass: 'text-sky-300',
+      cardClass: `border border-white/10 bg-[#14161f]/86 ${baseIdle}`,
+      nameClass: 'text-zinc-100',
+      rocketClass: 'text-red-400/90',
     };
   }
   if (index === 6) {
     return {
-      cardClass:
-        'border-orange-500/70 bg-gradient-to-b from-[#2f201c] to-[#1c1a22] hover:border-orange-400' +
-        activeRing,
-      topBarClass: active ? 'bg-sky-300' : 'bg-gradient-to-r from-rose-500 via-orange-400 to-rose-500',
-      nameClass: active ? 'text-white' : 'text-orange-50',
-      rocketClass: 'text-orange-400',
-    };
-  }
-  if (index === 7) {
-    return {
-      cardClass:
-        'border-sky-300/60 bg-gradient-to-b from-[#252c39] to-[#1a1c24] hover:border-sky-200' +
-        activeRing,
-      topBarClass: active ? 'bg-sky-300' : 'bg-gradient-to-r from-slate-400 via-sky-300 to-slate-400',
-      nameClass: active ? 'text-white' : 'text-sky-50',
-      rocketClass: 'text-sky-300',
-    };
-  }
-  if (index === 8) {
-    return {
-      cardClass:
-        'border-indigo-300/55 bg-gradient-to-b from-[#232736] to-[#1a1c24] hover:border-indigo-200' +
-        activeRing,
-      topBarClass: active
-        ? 'bg-sky-300'
-        : 'bg-gradient-to-r from-slate-400 via-indigo-300 to-slate-400',
-      nameClass: active ? 'text-white' : 'text-indigo-50',
-      rocketClass: 'text-indigo-300',
-    };
-  }
-  if (index === 9) {
-    return {
-      cardClass:
-        'border-violet-300/55 bg-gradient-to-b from-[#242538] to-[#1a1b24] hover:border-violet-200' +
-        activeRing,
-      topBarClass: active
-        ? 'bg-sky-300'
-        : 'bg-gradient-to-r from-slate-400 via-violet-300 to-slate-400',
-      nameClass: active ? 'text-white' : 'text-violet-50',
-      rocketClass: 'text-violet-300',
+      cardClass: `border border-white/14 bg-[#161822]/88 ${baseIdle}`,
+      nameClass: 'text-zinc-100',
+      rocketClass: 'text-red-400',
     };
   }
   return {
-    cardClass:
-      'border-slate-300/60 bg-gradient-to-b from-[#252936] to-[#1a1c24] hover:border-white/80' +
-      activeRing,
-    topBarClass: active
-      ? 'bg-sky-300'
-      : 'bg-gradient-to-r from-slate-400 via-slate-200 to-slate-400',
-    nameClass: active ? 'text-white' : 'text-slate-100',
-    rocketClass: 'text-slate-200',
+    cardClass: `border border-white/12 bg-[#151720]/88 ${baseIdle}`,
+    nameClass: 'text-zinc-100',
+    rocketClass: 'text-red-400/95',
   };
 }
 
@@ -217,7 +310,6 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
 }) => {
   const [internalStep, setInternalStep] = useState<MenuStep>('planes');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [activeChapter, setActiveChapter] = useState<1 | 2 | 3>(selectedMap.chapter);
 
   const step = activeStep ?? internalStep;
   const setStep = (next: MenuStep) => {
@@ -231,6 +323,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
   const locSelectedMap = getLocalizedMap(selectedMap, lang);
   const completedMissionsCount = getCompletedMissionCount(save);
   const chapterMaps = MAPS;
+  const selectedBadgeText = lang === 'en' ? 'ACTIVE' : 'ВЫБРАН';
 
   const isOwned = save.ownedPlanes.includes(selectedPlane.id);
   const armorLevel = save.armorLevels[selectedPlane.id] ?? 0;
@@ -261,15 +354,28 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
         const button = target?.closest('button,[role="button"]');
         if (!button) return;
         const cue = button.getAttribute('data-ui-sound');
-        playInterfaceSound(cue === 'navigate' || cue === 'select' || cue === 'confirm' ? cue : 'click');
+        if (cue === 'none') return;
+        playInterfaceSound(
+          cue === 'navigate' ||
+            cue === 'select' ||
+            cue === 'selectPlane' ||
+            cue === 'selectMap' ||
+            cue === 'confirm'
+            ? cue
+            : 'click'
+        );
       }}
     >
-      {/* MINIMAL FLOATING TOP CHROME — Step Breadcrumb + Hangar Settings */}
+      {/* REFINED OBSIDIAN-GLASS TOP GAME NAVIGATION BAR */}
       <div className="pointer-events-none relative z-30 flex items-start justify-between px-4 pt-3.5 sm:px-6 sm:pt-4">
         <nav
           aria-label={ui.stepsAria}
-          className="hud-chamfer-sm pointer-events-auto flex items-center gap-1 border border-white/15 bg-[#0d111a]/92 p-1 shadow-xl"
+          className="cockpit-bar pointer-events-auto relative flex items-center gap-1 rounded-xl border border-white/14 p-1.5"
         >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 left-5 h-[1px] w-20 bg-gradient-to-r from-transparent via-white/35 to-transparent"
+          />
           {stepsMeta.map((item, idx) => {
             const active = step === item.id;
             const locked = item.id !== 'planes' && !isOwned;
@@ -280,15 +386,15 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                   data-step={item.id}
                   disabled={locked}
                   onClick={() => handleStepJump(item.id)}
-                  className={`hud-chamfer-sm flex cursor-pointer items-center gap-1.5 px-3 py-1 text-xs font-bold uppercase tracking-[0.06em] transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                  className={`font-racing relative flex cursor-pointer items-center gap-2 rounded-lg border px-3.5 py-1.5 text-xs font-bold uppercase tracking-[0.06em] transition duration-150 disabled:cursor-not-allowed disabled:opacity-35 ${
                     active
-                      ? 'bg-[#222836] text-[#f6f3ee] shadow-[inset_0_-2px_0_#f05a28]'
-                      : 'text-[#9aa3b2] hover:text-[#f6f3ee]'
+                      ? 'border-white/75 bg-white/[0.15] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.34),0_2px_14px_rgba(255,255,255,0.16)]'
+                      : 'border-transparent bg-transparent text-zinc-400 hover:border-white/14 hover:bg-white/[0.06] hover:text-white'
                   }`}
                 >
                   <span
                     className={`font-mono-num text-[11px] font-bold ${
-                      active ? 'text-[#f05a28]' : 'text-[#6e7787]'
+                      active ? 'text-white' : 'text-zinc-500'
                     }`}
                   >
                     0{item.num}
@@ -296,73 +402,89 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                   <span>{item.label}</span>
                 </button>
                 {idx < stepsMeta.length - 1 && (
-                  <ChevronRight className="h-3 w-3 text-white/20" aria-hidden="true" />
+                  <ChevronRight className="h-3.5 w-3.5 text-white/20" aria-hidden="true" />
                 )}
               </React.Fragment>
             );
           })}
-          <span className="mx-0.5 h-4 w-px bg-white/14" aria-hidden="true" />
+
+          <span className="mx-1 h-5 w-px rounded-full bg-white/14" aria-hidden="true" />
+
           <button
             type="button"
             data-step="atlas"
             data-ui-sound="navigate"
             onClick={onOpenAtlas}
-            className="hud-chamfer-sm flex cursor-pointer items-center gap-1.5 border border-sky-400/35 bg-sky-500/14 px-3 py-1 text-xs font-bold uppercase tracking-[0.06em] text-sky-200 transition hover:border-sky-300 hover:bg-sky-500/24 hover:text-white"
+            className="font-racing flex cursor-pointer items-center gap-2 rounded-lg border border-[#38a6ff]/60 bg-gradient-to-br from-[#007a9e]/82 via-[#0072d6]/80 to-[#0062ff]/88 px-3.5 py-1.5 text-xs font-bold uppercase tracking-[0.06em] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_2px_14px_rgba(0,118,255,0.3)] transition hover:border-[#6bc0ff]/80 hover:brightness-110"
           >
-            <Sparkles className="h-3.5 w-3.5 text-[#f5c249]" />
+            <CardsDeckIcon className="h-4 w-4 text-white" />
             <span>{ui.stepAtlas}</span>
-            <span className="font-mono-num rounded-xs bg-black/40 px-1 py-0.5 text-[10px] text-[#fde047]">
+            <span className="font-mono-num text-[11px] font-bold text-white">
               {(save.unlockedAliens?.length ?? 1)}/{ALIEN_CREATURES.length}
             </span>
           </button>
         </nav>
 
-        {/* Hangar-Only Settings Button & Popover */}
+        {/* Neutral Obsidian Settings Button & Popover */}
         <div className="pointer-events-auto relative">
           <button
             type="button"
             data-settings-btn="true"
             aria-label={ui.settings}
             onClick={() => setSettingsOpen((prev) => !prev)}
-            className={`btn-chamfer flex h-9 cursor-pointer items-center gap-2 border px-3 text-xs font-bold uppercase tracking-[0.07em] shadow-xl transition ${
+            className={`cockpit-bar font-racing relative flex h-10 cursor-pointer items-center gap-2 rounded-xl border px-4 text-xs font-bold uppercase tracking-[0.07em] transition duration-150 ${
               settingsOpen
-                ? 'border-[#f05a28] bg-[#222836] text-[#f6f3ee]'
-                : 'border-white/15 bg-[#0d111a]/92 text-[#cbd5e1] hover:border-white/35 hover:text-white'
+                ? 'border-orange-400/50 bg-orange-500/[0.14] text-white shadow-[0_4px_18px_rgba(0,0,0,0.48)]'
+                : 'border-white/14 text-zinc-200 hover:border-white/30 hover:text-white'
             }`}
           >
-            {settingsOpen ? <X className="h-4 w-4" /> : <Settings className="h-4 w-4" />}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 right-3 h-[1px] w-10 bg-gradient-to-r from-transparent via-white/35 to-transparent"
+            />
+            {settingsOpen ? (
+              <X className="h-4 w-4 text-orange-400" />
+            ) : (
+              <Settings className="h-4 w-4 text-zinc-300" />
+            )}
             <span className="hidden sm:inline">{ui.settings}</span>
           </button>
 
           {settingsOpen && (
             <div
               data-hangar-settings-panel="true"
-              className="hud-chamfer absolute top-11 right-0 z-40 w-68 border border-white/18 bg-[#121621]/96 p-3.5 shadow-2xl"
+              className="cockpit-shell absolute top-12 right-0 z-40 w-72 rounded-2xl border border-white/16 p-3.5 shadow-[0_18px_46px_rgba(0,0,0,0.75)]"
             >
-              <div className="mb-3 flex items-center justify-between border-b border-[#f5ede0]/10 pb-2 text-[11px] font-bold uppercase tracking-[0.12em] text-[#a9a4b3]">
-                <span>{ui.settings}</span>
-                <span className="font-mono-num text-[10px] text-sky-400">HANGAR</span>
+              <div className="pointer-events-none absolute top-0 right-6 left-6 h-[1px] bg-gradient-to-r from-transparent via-white/35 to-transparent" />
+
+              <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2">
+                <span className="font-racing text-xs font-bold uppercase tracking-[0.1em] text-white">
+                  {ui.settings}
+                </span>
+                <span className="text-[10px] font-semibold tracking-[0.05em] text-zinc-400">
+                  {lang === 'en' ? 'Audio & Language' : 'Звук и язык'}
+                </span>
               </div>
 
               {/* Sound (SFX & Engine) Toggle */}
-              <div className="hud-chamfer-sm mb-2 flex items-center justify-between border border-[#f5ede0]/12 bg-[#202330] px-3 py-2 text-xs font-semibold text-[#f6f3ee]">
+              <div className="mb-2 flex items-center justify-between rounded-xl border border-white/10 bg-[#14161f]/92 px-3 py-2 text-xs font-semibold text-zinc-100">
                 <span className="flex items-center gap-2">
                   {soundEnabled ? (
                     <Volume2 className="h-4 w-4 text-emerald-400" />
                   ) : (
                     <VolumeX className="h-4 w-4 text-rose-400" />
                   )}
-                  <span>{ui.sound}</span>
+                  <span className="font-racing tracking-[0.03em]">{ui.sound}</span>
                 </span>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 rounded-lg bg-[#0b0d13] p-0.5">
                   <button
                     type="button"
                     data-sound-on="true"
                     onClick={() => onToggleSound(true)}
-                    className={`hud-chamfer-sm font-mono-num cursor-pointer px-2 py-0.5 text-[11px] font-bold transition ${
+                    className={`font-mono-num cursor-pointer rounded-md px-2.5 py-0.5 text-[11px] font-bold transition ${
                       soundEnabled
-                        ? 'bg-emerald-500 text-[#07150e]'
-                        : 'bg-[#121621] text-[#9aa3b2] hover:text-white'
+                        ? 'bg-emerald-500 text-[#05180f] shadow-[0_0_10px_rgba(16,185,129,0.4)]'
+                        : 'text-zinc-500 hover:text-white'
                     }`}
                   >
                     {ui.soundOn}
@@ -371,44 +493,10 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                     type="button"
                     data-sound-off="true"
                     onClick={() => onToggleSound(false)}
-                    className={`hud-chamfer-sm font-mono-num cursor-pointer px-2 py-0.5 text-[11px] font-bold transition ${
+                    className={`font-mono-num cursor-pointer rounded-md px-2.5 py-0.5 text-[11px] font-bold transition ${
                       !soundEnabled
-                        ? 'bg-rose-500 text-white'
-                        : 'bg-[#121621] text-[#9aa3b2] hover:text-white'
-                    }`}
-                  >
-                    {ui.soundOff}
-                  </button>
-                </div>
-              </div>
-
-              {/* Music Toggle */}
-              <div className="hud-chamfer-sm mb-2 flex items-center justify-between border border-[#f5ede0]/12 bg-[#202330] px-3 py-2 text-xs font-semibold text-[#f6f3ee]">
-                <span className="flex items-center gap-2">
-                  <Music className={`h-4 w-4 ${musicEnabled ? 'text-[#f5c249]' : 'text-[#6e7787]'}`} />
-                  <span>{ui.music}</span>
-                </span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    data-music-on="true"
-                    onClick={() => onToggleMusic(true)}
-                    className={`hud-chamfer-sm font-mono-num cursor-pointer px-2 py-0.5 text-[11px] font-bold transition ${
-                      musicEnabled
-                        ? 'bg-emerald-500 text-[#07150e]'
-                        : 'bg-[#121621] text-[#9aa3b2] hover:text-white'
-                    }`}
-                  >
-                    {ui.soundOn}
-                  </button>
-                  <button
-                    type="button"
-                    data-music-off="true"
-                    onClick={() => onToggleMusic(false)}
-                    className={`hud-chamfer-sm font-mono-num cursor-pointer px-2 py-0.5 text-[11px] font-bold transition ${
-                      !musicEnabled
-                        ? 'bg-rose-500 text-white'
-                        : 'bg-[#121621] text-[#9aa3b2] hover:text-white'
+                        ? 'bg-rose-500 text-white shadow-[0_0_10px_rgba(244,63,94,0.35)]'
+                        : 'text-zinc-500 hover:text-white'
                     }`}
                   >
                     {ui.soundOff}
@@ -417,20 +505,20 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
               </div>
 
               {/* Language Switcher: RU / EN */}
-              <div className="hud-chamfer-sm flex items-center justify-between border border-[#f5ede0]/12 bg-[#202330] px-3 py-2 text-xs font-semibold text-[#f6f3ee]">
+              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#14161f]/92 px-3 py-2 text-xs font-semibold text-zinc-100">
                 <span className="flex items-center gap-2">
-                  <Globe className="h-4 w-4 text-sky-400" />
-                  <span>{ui.language}</span>
+                  <Globe className="h-4 w-4 text-zinc-300" />
+                  <span className="font-racing tracking-[0.03em]">{ui.language}</span>
                 </span>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 rounded-lg bg-[#0b0d13] p-0.5">
                   <button
                     type="button"
                     data-lang-ru="true"
                     onClick={() => onChangeLang('ru')}
-                    className={`hud-chamfer-sm font-mono-num cursor-pointer px-2 py-0.5 text-[11px] font-bold transition ${
+                    className={`font-mono-num cursor-pointer rounded-md px-2.5 py-0.5 text-[11px] font-bold transition ${
                       lang === 'ru'
-                        ? 'bg-[#f05a28] text-white'
-                        : 'bg-[#121621] text-[#9aa3b2] hover:text-white'
+                        ? 'bg-orange-500 text-white shadow-[0_0_10px_rgba(249,115,22,0.45)]'
+                        : 'text-zinc-500 hover:text-white'
                     }`}
                   >
                     RU
@@ -439,10 +527,10 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                     type="button"
                     data-lang-en="true"
                     onClick={() => onChangeLang('en')}
-                    className={`hud-chamfer-sm font-mono-num cursor-pointer px-2 py-0.5 text-[11px] font-bold transition ${
+                    className={`font-mono-num cursor-pointer rounded-md px-2.5 py-0.5 text-[11px] font-bold transition ${
                       lang === 'en'
-                        ? 'bg-[#f05a28] text-white'
-                        : 'bg-[#121621] text-[#9aa3b2] hover:text-white'
+                        ? 'bg-orange-500 text-white shadow-[0_0_10px_rgba(249,115,22,0.45)]'
+                        : 'text-zinc-500 hover:text-white'
                     }`}
                   >
                     EN
@@ -456,337 +544,250 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
 
       {/* Transient Feedback Toast */}
       {toast && (
-        <div className="hud-chamfer-sm pointer-events-none mx-auto mt-2 border border-[#f5c249]/60 bg-[#141720]/96 px-4 py-1.5 text-xs font-bold text-[#fde68a] shadow-xl">
+        <div className="cockpit-bar pointer-events-none mx-auto mt-2 rounded-xl border border-[#f5c249]/55 px-4 py-1.5 text-xs font-bold text-[#fde68a] shadow-xl">
           {toast}
         </div>
       )}
 
       {/* ===================================================================== */}
-      {/* STEP 2 OVERLAY: 30 MISSION TRACKS (3 OPEN, SEQUENTIAL UNLOCKS)        */}
+      {/* STEP 2 OVERLAY: 10 ORBITAL MISSION TRACKS                             */}
       {/* ===================================================================== */}
       {step === 'maps' ? (
-        <div className="hud-grid-bg pointer-events-auto fixed inset-0 z-20 flex flex-col justify-between bg-[#0e1017]/92 px-4 pt-16 pb-4 sm:px-6">
-          <div className="mx-auto flex w-full max-w-[1380px] flex-1 flex-col justify-center">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
-              <div className="flex items-center gap-2.5">
-                <span className="h-4 w-1 bg-[#f05a28]" />
-                <h2 className="font-racing text-lg font-bold uppercase tracking-[0.09em] text-[#f6f3ee] sm:text-xl">
+        <div className="hud-grid-bg pointer-events-auto fixed inset-0 z-20 flex flex-col justify-center bg-[#0b0c12]/90 px-4 pt-16 pb-6 sm:px-6">
+          <div className="mx-auto flex w-full max-w-[1380px] flex-col">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-white/12 pb-3">
+              <div className="flex items-center gap-3">
+                <h2 className="font-racing text-lg font-bold uppercase tracking-[0.08em] text-white sm:text-xl">
                   {ui.selectTrackTitle}
                 </h2>
-                <span className="hud-chamfer-sm font-mono-num border border-emerald-400/35 bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                <span className="font-mono-num text-xs font-semibold text-emerald-300/90">
                   {ui.missionsProgress(completedMissionsCount, MAPS.length)}
                 </span>
               </div>
 
-              <div className="hud-chamfer-sm font-mono-num flex items-center gap-2 border border-sky-400/35 bg-[#0b1220]/95 px-3 py-1.5 text-xs font-bold uppercase tracking-[0.06em] text-sky-100">
-                <span>10 {lang === 'en' ? 'TRACKS' : 'ТРАСС'}</span>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-mono-num inline-flex items-center gap-1.5 text-xs font-semibold text-[#fde047]">
+                  <span>
+                    {ui.firstPlaceReward}
+                    {selectedMap.podiumFlys[0]}
+                  </span>
+                  <FlysCoin size="xs" />
+                </span>
+                <button
+                  type="button"
+                  data-next-tuning="true"
+                  onClick={() => {
+                    if (!isOwned) onSelectPlane(save.selectedPlaneId);
+                    setStep('tuning');
+                  }}
+                  className="cta-fly-orange font-racing relative flex h-8 cursor-pointer items-center gap-1.5 overflow-hidden rounded-xl border border-[#ffab73]/75 px-4 text-xs font-extrabold uppercase tracking-[0.08em] text-white transition"
+                >
+                  <span>{ui.nextTuning}</span>
+                  <ChevronRight className="h-4 w-4 stroke-[2.6]" />
+                </button>
               </div>
             </div>
 
-            <div className="mb-2.5 flex items-center justify-between text-[11px] text-[#a3afc2]">
-              <span>{getLocalizedChapter(activeChapter, lang).subtitle}</span>
-              <span className="hidden font-mono-num text-[10px] uppercase tracking-[0.08em] text-sky-300/90 sm:inline">
-                {ui.cargoPhaseFind} → {ui.cargoPhaseGrab} → {ui.cargoPhaseHunt} → {ui.cargoPhaseDeliver}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
               {chapterMaps.map((map) => {
                 const active = map.id === selectedMap.id;
                 const unlocked = isMapUnlocked(save, map.id);
                 const missionDone = Boolean(save.completedMissions?.[map.id]);
                 const medal = save.mapMedals?.[map.id] ?? 'none';
                 const artSrc = getMapCardArt(map);
-                const cargoMission = getCargoMissionByMapId(map.id);
-                const locCargoMission = getLocalizedCargoMission(cargoMission, lang);
-                const cargoTypeDef = getCargoTypeDef(cargoMission.cargoType);
-                const locCargoType = getLocalizedCargoType(cargoTypeDef, lang);
-                const creatureDiscovered = Boolean(
-                  save.unlockedAliens?.includes(cargoMission.creatureId)
-                );
+                const locMap = getLocalizedMap(map, lang);
                 const medalBadge =
                   medal === 'gold'
-                    ? { label: ui.medalGold, cls: 'border-[#fde047] bg-[#f5c249]/25 text-[#fef08a]' }
+                    ? { label: ui.medalGold, cls: 'border-[#fde047]/70 bg-[#f5c249]/25 text-[#fef08a]' }
                     : medal === 'silver'
-                    ? { label: ui.medalSilver, cls: 'border-slate-300/60 bg-slate-400/20 text-slate-100' }
+                    ? { label: ui.medalSilver, cls: 'border-zinc-300/60 bg-zinc-400/20 text-zinc-100' }
                     : medal === 'bronze'
                     ? { label: ui.medalBronze, cls: 'border-amber-500/60 bg-amber-600/20 text-amber-200' }
                     : null;
 
                 return (
-                  <button
-                    key={map.id}
-                    type="button"
-                    data-map-card={map.id}
-                    data-ui-sound="select"
-                    data-map-owned={unlocked ? 'true' : 'false'}
-                    data-map-done={missionDone ? 'true' : 'false'}
-                    onClick={() => onSelectMap(map.id)}
-                    className={`hud-chamfer group relative flex cursor-pointer flex-col overflow-hidden border text-left transition ${
-                      !unlocked
-                        ? 'border-white/10 bg-[#12151e]/85 opacity-80 hover:border-amber-400/35'
-                        : active
-                        ? 'border-[#f05a28] bg-[#1e2330] shadow-[0_0_20px_rgba(240,90,40,0.32)]'
-                        : missionDone
-                        ? 'border-emerald-400/40 bg-[#141c20]/95 hover:border-emerald-300/70'
-                        : 'border-white/14 bg-[#151822]/95 hover:border-sky-400/50'
-                    }`}
-                  >
-                    <div
-                      className="absolute inset-x-0 top-0 z-10 h-[2.5px]"
-                      style={{
-                        backgroundColor: !unlocked
-                          ? 'rgba(255,255,255,0.1)'
+                  <div key={map.id} className={active ? 'plane-active-blue' : ''}>
+                    <button
+                      type="button"
+                      data-map-card={map.id}
+                      data-ui-sound="none"
+                      data-map-owned={unlocked ? 'true' : 'false'}
+                      data-map-done={missionDone ? 'true' : 'false'}
+                      onClick={() => onSelectMap(map.id)}
+                      className={`group relative flex w-full cursor-pointer flex-col overflow-hidden rounded-xl text-left transition duration-200 ${
+                        !unlocked
+                          ? 'border border-white/10 bg-[#12141c]/78 opacity-68 hover:border-orange-400/35 hover:opacity-90'
                           : active
-                          ? '#f05a28'
-                          : cargoTypeDef.accentCss,
-                      }}
-                    />
-                    <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#15131a]">
-                      <img
-                        src={artSrc}
-                        alt={locCargoMission.title}
-                        className={`h-full w-full object-cover transition duration-300 ${
-                          unlocked
-                            ? 'group-hover:scale-105 contrast-[1.05] saturate-[1.08]'
-                            : 'grayscale-[0.55] brightness-[0.62]'
-                        }`}
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#181a24] via-transparent to-black/30" />
-
-                      <span
-                        className={`font-mono-num absolute top-1.5 left-1.5 max-w-[calc(100%-68px)] truncate rounded-xs border px-1.5 py-0.5 text-[10px] font-bold ${getDifficultyColorClass(
-                          map.difficultyTier
-                        )}`}
-                      >
-                        #{String(map.index).padStart(2, '0')} · {locCargoMission.planet}
-                      </span>
-
-                      {medalBadge ? (
-                        <span
-                          className={`font-mono-num absolute top-1.5 right-1.5 inline-flex items-center gap-1 rounded-xs border px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${medalBadge.cls}`}
-                        >
-                          {medalBadge.label}
-                        </span>
-                      ) : (
-                        <span
-                          className={`font-mono-num absolute top-1.5 right-1.5 inline-flex items-center gap-1 rounded-xs px-1.5 py-0.5 text-[10px] font-bold ${
-                            !unlocked
-                              ? 'bg-black/80 text-amber-300'
-                              : missionDone
-                              ? 'bg-emerald-950/90 text-emerald-300'
-                              : 'bg-[#18161e]/90 text-sky-300'
+                          ? 'z-20 scale-[1.04] -translate-y-1 border-[1.5px] border-orange-400/90 bg-gradient-to-b from-[#2b1d17]/96 to-[#12131a]/96 shadow-[0_0_24px_rgba(249,115,22,0.28),inset_0_1px_0_rgba(255,255,255,0.24)]'
+                          : missionDone
+                          ? 'border border-emerald-400/28 bg-[#13191d]/86 opacity-88 hover:opacity-100 hover:-translate-y-0.5 hover:border-emerald-300/60'
+                          : 'border border-white/12 bg-[#14161f]/86 opacity-86 hover:opacity-100 hover:-translate-y-0.5 hover:border-orange-400/42'
+                      }`}
+                    >
+                      <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#0e1017]">
+                        <img
+                          src={artSrc}
+                          alt={locMap.name}
+                          className={`h-full w-full object-cover transition duration-300 ${
+                            unlocked
+                              ? 'group-hover:scale-105 contrast-[1.05] saturate-[1.08]'
+                              : 'grayscale-[0.55] brightness-[0.6]'
                           }`}
-                        >
-                          {!unlocked ? (
-                            <Lock className="h-3 w-3" />
-                          ) : missionDone ? (
-                            <>
-                              <Check className="h-3 w-3" />
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#14161f] via-transparent to-black/35" />
+
+                        {medalBadge ? (
+                          <span
+                            className={`font-mono-num absolute top-1.5 right-1.5 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9px] font-bold uppercase ${medalBadge.cls}`}
+                          >
+                            {medalBadge.label}
+                          </span>
+                        ) : (
+                          <span
+                            className={`font-mono-num absolute top-1.5 right-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                              !unlocked
+                                ? 'bg-black/75 text-amber-300'
+                                : missionDone
+                                ? 'bg-emerald-950/90 text-emerald-300'
+                                : active
+                                ? 'bg-orange-500 text-white shadow-[0_0_10px_rgba(249,115,22,0.6)]'
+                                : 'bg-[#12141c]/88 text-zinc-200'
+                            }`}
+                          >
+                            {!unlocked ? (
+                              <Lock className="h-3 w-3" />
+                            ) : missionDone ? (
                               <span>{ui.missionDone}</span>
-                            </>
-                          ) : (
-                            ui.freeBadge
-                          )}
+                            ) : active ? (
+                              selectedBadgeText
+                            ) : (
+                              ui.freeBadge
+                            )}
+                          </span>
+                        )}
+
+                        {!unlocked && (
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/35">
+                            <span className="rounded-lg border border-amber-400/50 bg-[#12141c]/90 px-2.5 py-0.5 text-[10px] font-bold uppercase text-amber-200">
+                              {ui.missionLockedTrack(map.index - 1)}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col gap-1 px-2.5 py-2.5">
+                        <span className="font-racing truncate text-xs font-bold uppercase tracking-[0.03em] text-white">
+                          {locMap.name}
                         </span>
-                      )}
-
-                      <span
-                        className="absolute bottom-1.5 left-1.5 rounded-xs border px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.05em]"
-                        style={{
-                          borderColor: `${cargoTypeDef.accentCss}88`,
-                          backgroundColor: 'rgba(10,14,24,0.88)',
-                          color: cargoTypeDef.accentCss,
-                        }}
-                      >
-                        {locCargoType.shortTag}
-                      </span>
-
-                      {creatureDiscovered && (
-                        <span
-                          title={ui.atlasScannedBadge}
-                          className="absolute right-1.5 bottom-1.5 flex h-5 w-5 items-center justify-center rounded-xs border border-emerald-400/50 bg-emerald-950/90 text-emerald-300"
-                        >
-                          <Radio className="h-3 w-3" />
-                        </span>
-                      )}
-
-                      {!unlocked && (
-                        <div className="absolute inset-0 flex items-center justify-center bg-black/30">
-                          <span className="hud-chamfer-sm border border-amber-400/50 bg-[#121015]/92 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-200">
-                            {ui.missionLockedTrack(map.index - 1)}
+                        <div className="flex items-center justify-between gap-2 text-[10px]">
+                          <span className="truncate font-medium text-zinc-400">
+                            {ui.firstPlaceReward.replace(/:\s*$/, '')}
+                          </span>
+                          <span className="font-mono-num inline-flex shrink-0 items-center gap-1 font-semibold text-[#fde047]">
+                            <span>{map.podiumFlys[0]}</span>
+                            <FlysCoin size="xs" />
                           </span>
                         </div>
-                      )}
-                    </div>
+                      </div>
 
-                    <div className="flex flex-col gap-0.5 px-2.5 py-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-racing truncate text-xs font-bold uppercase text-[#f6f3ee]">
-                          {locCargoMission.title}
-                        </span>
-                        <span className="font-mono-num shrink-0 text-[10px] font-semibold text-[#fde047]">
-                          +{cargoMission.baseCredits} {ui.creditsShort}
-                        </span>
-                      </div>
-                      <div className="truncate text-[10px] font-medium text-sky-200/88">
-                        {locCargoMission.briefing}
-                      </div>
-                      <div className="flex items-center justify-between text-[10px] text-[#a9a4b3]">
-                        <span className="truncate">{locCargoType.name}</span>
-                        <span className="font-mono-num inline-flex shrink-0 items-center gap-0.5 font-semibold text-[#fde047]">
-                          <span>{map.podiumFlys[0]}</span>
-                          <FlysCoin size="xs" />
-                        </span>
-                      </div>
-                    </div>
-                  </button>
+                      {active && (
+                        <div className="mx-3 mb-1.5 h-[3px] rounded-full bg-gradient-to-r from-orange-500 via-amber-300 to-orange-500 shadow-[0_0_10px_rgba(249,115,22,0.75)]" />
+                      )}
+                    </button>
+                  </div>
                 );
               })}
             </div>
           </div>
-
-          {/* Step 2 Bottom Navigation Footer */}
-          <div className="hud-chamfer mx-auto mt-3 flex w-full max-w-[1380px] items-center justify-between border border-white/14 bg-[#131722]/96 px-4 py-2.5">
-            <button
-              type="button"
-              data-back-planes="true"
-              onClick={() => setStep('planes')}
-              className="btn-chamfer flex cursor-pointer items-center gap-1.5 border border-white/14 bg-[#202634] px-4 py-2 text-xs font-bold uppercase tracking-[0.06em] text-[#ddd6cc] transition hover:border-white/35 hover:text-white"
-            >
-              <ChevronLeft className="h-4 w-4" />
-              <span>{ui.backPlanes}</span>
-            </button>
-
-            <div className="hidden items-center gap-3 text-xs text-[#9aa3b2] sm:flex">
-              <span className="font-racing font-bold uppercase text-[#f6f3ee]">
-                {locSelectedMap.name}
-              </span>
-              <span className="text-white/20">·</span>
-              <span className="font-mono-num inline-flex items-center gap-1.5 text-[#fde047]">
-                <span>
-                  {ui.firstPlaceReward}
-                  {selectedMap.podiumFlys[0]}
-                </span>
-                <FlysCoin size="xs" />
-              </span>
-              <span className="text-white/20">·</span>
-              <button
-                type="button"
-                data-open-store="true"
-                title={ui.addFlysTooltip}
-                aria-label={ui.addFlysTooltip}
-                onClick={onOpenStore}
-                className="flys-add-btn hud-chamfer-sm font-mono-num inline-flex cursor-pointer items-center gap-1.5 border border-[#f5c249]/70 bg-[#272116] px-2.5 py-1 text-[11px] font-bold text-[#fde047] transition hover:border-[#fde047] hover:bg-[#332a18]"
-              >
-                <FlysCoin size="xs" />
-                <span>{save.flys.toLocaleString(numLocale)}</span>
-                <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#f5c249] text-[#1a1204] shadow-[0_0_8px_rgba(245,194,73,0.75)]">
-                  <Plus className="h-3 w-3 stroke-[3]" />
-                </span>
-              </button>
-            </div>
-
-            <button
-              type="button"
-              data-next-tuning="true"
-              onClick={() => {
-                if (!isOwned) onSelectPlane(save.selectedPlaneId);
-                setStep('tuning');
-              }}
-              className="btn-chamfer font-racing flex cursor-pointer items-center gap-1.5 bg-[#f05a28] px-5 py-2 text-xs font-bold uppercase tracking-[0.08em] text-white shadow-[0_0_20px_rgba(240,90,40,0.35)] transition hover:bg-[#ff703d]"
-            >
-              <span>{ui.nextTuning}</span>
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
         </div>
       ) : (
         <>
-          {/* OPEN SKY VIEWPORT — 100% UNOBSTRUCTED 3D AIRCRAFT SHOWCASE */}
+          {/* OPEN SKY VIEWPORT — 100% UNOBSTRUCTED 3D SPACECRAFT SHOWCASE */}
           <div className="flex-1" />
 
           {/* ================================================================= */}
-          {/* STEP 1 BOTTOM DOCK: AIRCRAFT SELECTION                            */}
+          {/* STEP 1 FLOATING OBSIDIAN-GLASS DOCK: STARFIGHTER HANGAR           */}
           {/* ================================================================= */}
           {step === 'planes' && (
-            <section className="hud-grid-bg pointer-events-auto relative z-20 border-t border-white/15 bg-[#10141e]/96">
-              <div className="pointer-events-none absolute top-0 left-0 h-[2px] w-36 bg-gradient-to-r from-[#f05a28] to-transparent" />
-              <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-2 px-4 py-2.5 sm:px-6">
-                {/* Row 1: Selected Plane Specs + Tactical Stat Bars + Balance + Next/Buy Action */}
+            <section className="cockpit-shell pointer-events-auto relative z-20 mx-3 mb-3 rounded-2xl border border-white/14 sm:mx-5 sm:mb-4">
+              <div className="pointer-events-none absolute top-0 left-8 h-[1px] w-28 bg-gradient-to-r from-transparent via-white/32 to-transparent" />
+              <div className="mx-auto flex w-full max-w-[1420px] flex-col gap-2 px-4 py-3 sm:px-5">
+                {/* Row 1: Clean Starfighter Name + Rounded Stat Bars + Currency + Primary CTA */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-3 sm:gap-5">
-                    <div className="flex items-baseline gap-2.5">
-                      <span className="h-4 w-1 self-center bg-[#f05a28]" />
-                      <h2 className="font-racing text-xl font-bold uppercase leading-none text-[#f6f3ee] sm:text-2xl">
+                  <div className="flex flex-wrap items-center gap-4 sm:gap-5">
+                    <div className="flex flex-col">
+                      <h2 className="font-racing text-xl font-bold uppercase leading-none text-white sm:text-2xl">
                         {locSelectedPlane.name}
                       </h2>
-                      <span className="hud-chamfer-sm font-mono-num border border-white/14 bg-[#1c2230] px-2 py-0.5 text-[11px] font-bold uppercase text-sky-300">
-                        {locSelectedPlane.modelCode}
+                      <span className="mt-1 text-[11px] font-medium text-zinc-400">
+                        {locSelectedPlane.tierLabel}
                       </span>
                     </div>
 
                     <div className="font-mono-num flex items-center gap-4 border-l border-white/12 pl-4 text-xs">
-                      <div className="flex flex-col gap-0.5">
-                        <span className="text-[10px] uppercase tracking-[0.06em] text-[#9aa3b2]">
+                      {/* Speed bar */}
+                      <div className="flex flex-col gap-1">
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.05em] text-zinc-400">
                           {ui.speedLabel}{' '}
-                          <strong className="text-[#f6f3ee]">{stats.boostSpeedKmh}</strong>
+                          <strong className="text-white">{stats.boostSpeedKmh}</strong>
                         </span>
-                        <div className="h-1 w-20 bg-white/10">
+                        <div className="h-1.5 w-20 overflow-hidden rounded-full bg-white/10">
                           <div
-                            className="h-full bg-[#f05a28]"
+                            className="h-full rounded-full"
                             style={{
                               width: `${Math.min(100, Math.round((stats.boostSpeedKmh / 1450) * 100))}%`,
+                              background: 'linear-gradient(90deg, #ea580c 0%, #f97316 55%, #fbbf24 100%)',
+                              boxShadow: '0 0 8px rgba(249, 115, 22, 0.45)',
                             }}
                           />
                         </div>
                       </div>
 
-                      <div className="hidden flex-col gap-0.5 sm:flex">
-                        <span className="text-[10px] uppercase tracking-[0.06em] text-[#9aa3b2]">
+                      {/* Armor bar */}
+                      <div className="hidden flex-col gap-1 sm:flex">
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.05em] text-zinc-400">
                           {ui.armorLabel}{' '}
-                          <strong className="text-sky-400">{stats.maxArmor}</strong>
+                          <strong className="text-sky-300">{stats.maxArmor}</strong>
                         </span>
-                        <div className="h-1 w-16 bg-white/10">
+                        <div className="h-1.5 w-16 overflow-hidden rounded-full bg-white/10">
                           <div
-                            className="h-full bg-sky-400"
+                            className="h-full rounded-full"
                             style={{
                               width: `${Math.min(100, Math.round((stats.maxArmor / 210) * 100))}%`,
+                              background: 'linear-gradient(90deg, #0ea5e9 0%, #38bdf8 60%, #7dd3fc 100%)',
+                              boxShadow: '0 0 8px rgba(56, 189, 248, 0.4)',
                             }}
                           />
                         </div>
                       </div>
 
-                      <div className="hidden flex-col gap-0.5 md:flex">
-                        <span className="text-[10px] uppercase tracking-[0.06em] text-[#9aa3b2]">
+                      {/* Handling bar */}
+                      <div className="hidden flex-col gap-1 md:flex">
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.05em] text-zinc-400">
                           {ui.handlingLabel}{' '}
-                          <strong className="text-emerald-400">{selectedPlane.handling}</strong>
+                          <strong className="text-emerald-300">{selectedPlane.handling}</strong>
                         </span>
-                        <div className="h-1 w-16 bg-white/10">
+                        <div className="h-1.5 w-16 overflow-hidden rounded-full bg-white/10">
                           <div
-                            className="h-full bg-emerald-400"
-                            style={{ width: `${Math.min(100, selectedPlane.handling)}%` }}
+                            className="h-full rounded-full"
+                            style={{
+                              width: `${Math.min(100, selectedPlane.handling)}%`,
+                              background: 'linear-gradient(90deg, #059669 0%, #10b981 55%, #34d399 100%)',
+                              boxShadow: '0 0 8px rgba(16, 185, 129, 0.4)',
+                            }}
                           />
                         </div>
                       </div>
 
-                      <span className="flex items-center gap-1 text-[#9aa3b2]">
+                      <span className="flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 text-zinc-200">
                         <Rocket
                           className={`h-3.5 w-3.5 ${
-                            selectedPlane.salvoSize === 2
-                              ? 'text-[#fbbf24]'
-                              : selectedPlane.salvoSize === 1
-                              ? 'text-sky-400'
-                              : 'text-white/25'
+                            selectedPlane.hasMissiles ? 'text-red-500' : 'text-white/25'
                           }`}
                         />
                         <strong
                           className={
-                            selectedPlane.salvoSize === 2
-                              ? 'text-[#fbbf24]'
-                              : selectedPlane.salvoSize === 1
-                              ? 'text-sky-400'
-                              : 'text-white/40'
+                            selectedPlane.hasMissiles ? 'text-white' : 'text-white/40'
                           }
                         >
                           {selectedPlane.hasMissiles
@@ -798,30 +799,21 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      data-open-store="true"
-                      title={ui.addFlysTooltip}
-                      aria-label={ui.addFlysTooltip}
+                    <CurrencyBalanceButton
+                      amountText={save.flys.toLocaleString(numLocale)}
+                      tooltip={ui.addFlysTooltip}
                       onClick={onOpenStore}
-                      className="flys-add-btn hud-chamfer-sm font-mono-num flex cursor-pointer items-center gap-1.5 border border-[#f5c249]/70 bg-[#272116] px-3 py-1.5 text-xs font-bold text-[#fde047] transition hover:border-[#fde047] hover:bg-[#332a18]"
-                    >
-                      <FlysCoin size="xs" />
-                      <span>{save.flys.toLocaleString(numLocale)}</span>
-                      <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#f5c249] text-[#1a1204] shadow-[0_0_8px_rgba(245,194,73,0.75)]">
-                        <Plus className="h-3 w-3 stroke-[3]" />
-                      </span>
-                    </button>
+                    />
 
                     {isOwned ? (
                       <button
                         type="button"
                         data-next-maps="true"
                         onClick={() => setStep('maps')}
-                        className="btn-chamfer font-racing flex cursor-pointer items-center gap-1.5 bg-[#f05a28] px-5 py-2 text-xs font-bold uppercase tracking-[0.08em] text-white shadow-[0_0_20px_rgba(240,90,40,0.35)] transition hover:bg-[#ff703d]"
+                        className="cta-fly-orange font-racing relative flex h-9 cursor-pointer items-center gap-2 overflow-hidden rounded-xl border border-[#ffab73]/75 px-5 text-xs font-extrabold uppercase tracking-[0.08em] text-white transition"
                       >
                         <span>{ui.nextMaps}</span>
-                        <ChevronRight className="h-4 w-4" />
+                        <ChevronRight className="h-4 w-4 stroke-[2.6]" />
                       </button>
                     ) : (
                       <button
@@ -832,7 +824,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                           onSelectPlane(save.selectedPlaneId);
                           setStep('maps');
                         }}
-                        className="btn-chamfer font-racing flex cursor-pointer items-center gap-1.5 border border-sky-400/70 bg-sky-500/20 px-4 py-2 text-xs font-bold uppercase tracking-[0.06em] text-sky-100 shadow-[0_0_16px_rgba(56,189,248,0.28)] transition hover:bg-sky-500/30"
+                        className="font-racing flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-400/14 px-4 text-xs font-bold uppercase tracking-[0.06em] text-amber-100 shadow-[0_4px_16px_rgba(0,0,0,0.4)] transition hover:border-amber-300/75 hover:bg-amber-400/22"
                       >
                         <Lock className="h-3.5 w-3.5 text-amber-300" />
                         <span>
@@ -847,103 +839,104 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                   </div>
                 </div>
 
-                {/* Row 2: All 10 Aircraft Visible Simultaneously on Screen */}
-                <div className="grid grid-cols-2 gap-1.5 py-1.5 sm:grid-cols-5 lg:grid-cols-10">
+                {/* Row 2: All 10 Starfighters in Neutral Obsidian Rounded Cards */}
+                <div className="grid grid-cols-2 gap-2 pt-2.5 pb-1 sm:grid-cols-5 lg:grid-cols-10">
                   {PLANES.map((plane) => {
                     const owned = isPlaneUnlockedByMissions(save, plane.id);
                     const active = plane.id === selectedPlane.id;
                     const art = PLANE_CARD_ART[plane.id];
-                    const rarity = getPlaneCardRarityTheme(plane.index, active);
+                    const theme = getPlaneCardSoftTheme(plane.index, active);
                     const locPlane = getLocalizedPlane(plane, lang);
                     const reqMissions = plane.unlockMissionsRequired ?? 0;
 
-                    const glowWrapClass = active ? 'plane-active-blue' : '';
+                    const glowWrapClass = active ? 'plane-active-white' : '';
                     return (
                       <div key={plane.id} className={`min-w-0 flex ${glowWrapClass}`}>
                         <button
                           type="button"
                           data-plane-card={plane.id}
-                          data-ui-sound="select"
+                          data-ui-sound="selectPlane"
                           data-plane-tier={plane.index}
                           data-plane-owned={owned ? 'true' : 'false'}
                           data-plane-active={active ? 'true' : 'false'}
                           aria-pressed={active}
                           onClick={() => onSelectPlane(plane.id)}
-                          className={`hud-chamfer group relative flex w-full min-w-0 cursor-pointer flex-col overflow-hidden border text-left transition duration-200 ${rarity.cardClass}`}
+                          className={`group relative flex w-full min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl text-left transition duration-200 ${theme.cardClass}`}
                           data-gold-glow="0"
                         >
-                          <div className={`absolute inset-x-0 top-0 z-10 ${active ? 'h-[3px]' : 'h-[2px]'} ${rarity.topBarClass}`} />
-
-                          <div className="relative h-[54px] w-full overflow-hidden bg-[#eef2f6] xl:h-[62px]">
+                          <div className="relative h-[54px] w-full overflow-hidden bg-[#0e1017] xl:h-[62px]">
                             <img
                               src={art.src}
                               alt={locPlane.name}
                               className={`h-full w-full object-cover object-center transition duration-300 group-hover:scale-105 ${
-                                owned || plane.index >= 8
-                                  ? ''
-                                  : 'grayscale-[0.35] brightness-95'
+                                active
+                                  ? 'brightness-110 saturate-115'
+                                  : owned || plane.index >= 8
+                                  ? 'brightness-95'
+                                  : 'grayscale-[0.38] brightness-75'
                               }`}
                             />
-                          <span
-                            className={`font-mono-num absolute top-1 right-1 inline-flex items-center gap-0.5 rounded-xs px-1 py-0.5 text-[9px] font-bold ${
-                              owned
-                                ? 'bg-[#18161e]/88 text-emerald-400'
-                                : 'bg-[#14161e]/92 text-amber-300'
-                            }`}
-                          >
-                            {owned ? (
-                              <Check className="inline h-2.5 w-2.5" />
-                            ) : (
-                              <>
+                            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#14161f]/75 via-transparent to-transparent" />
+                            {active && (
+                              <span className="font-mono-num absolute top-1.5 left-1.5 rounded-md bg-white px-1.5 py-0.5 text-[8px] font-extrabold uppercase tracking-[0.05em] text-[#0e1118] shadow-[0_0_10px_rgba(255,255,255,0.5)]">
+                                {selectedBadgeText}
+                              </span>
+                            )}
+                            {!owned && (
+                              <span className="font-mono-num absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded-md border border-amber-400/25 bg-[#12141c]/86 px-1 py-0.5 text-[9px] font-bold text-amber-300">
                                 <Lock className="h-2.5 w-2.5" />
                                 <span>{reqMissions}</span>
-                              </>
+                              </span>
                             )}
-                          </span>
-                        </div>
+                          </div>
 
-                        <div className="px-1.5 py-1.5">
-                          <div className="flex items-baseline justify-between gap-1">
-                            <span
-                              className={`font-racing truncate text-[11px] font-bold uppercase ${rarity.nameClass}`}
-                            >
-                              {locPlane.name}
-                            </span>
-                            <span className="font-mono-num hidden shrink-0 text-[9px] text-[#a9a4b3] 2xl:inline">
-                              {locPlane.modelCode}
-                            </span>
-                          </div>
-                          <div className="mt-0.5 flex items-center justify-between text-[9px] xl:text-[10px]">
-                            <span className="font-mono-num truncate font-semibold text-[#ddd6cc]">
-                              {plane.boostSpeedKmh} {ui.speedUnit}
-                            </span>
-                            {plane.hasMissiles ? (
+                          <div className="px-2 py-1.5">
+                            <div className="flex items-baseline justify-between gap-1">
                               <span
-                                data-rocket-badge="active"
-                                className={`font-mono-num inline-flex shrink-0 items-center gap-0.5 font-bold ${rarity.rocketClass}`}
-                                title={
-                                  plane.salvoSize === 2
-                                    ? ui.salvoTwinTitle(plane.baseMissileCapacity)
-                                    : ui.salvoSingleTitle(plane.baseMissileCapacity)
-                                }
+                                className={`font-racing truncate text-[11px] font-bold uppercase ${theme.nameClass}`}
                               >
-                                <Rocket className="h-2.5 w-2.5 xl:h-3 xl:w-3" />
-                                <span>{plane.baseMissileCapacity}</span>
+                                {locPlane.name}
                               </span>
-                            ) : (
+                            </div>
+                            <div className="mt-0.5 flex items-center justify-between text-[9px] xl:text-[10px]">
                               <span
-                                data-rocket-badge="locked"
-                                className="relative inline-flex shrink-0 items-center text-white/24"
-                                title={ui.noMissilesTitle}
+                                className={`font-mono-num truncate font-semibold ${
+                                  active ? 'text-white' : 'text-zinc-400'
+                                }`}
                               >
-                                <Rocket className="h-3 w-3 xl:h-3.5 xl:w-3.5" />
-                                <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                                  <span className="h-[1.5px] w-3.5 -rotate-45 rounded-full bg-white/35" />
+                                {plane.boostSpeedKmh} {ui.speedUnit}
+                              </span>
+                              {plane.hasMissiles ? (
+                                <span
+                                  data-rocket-badge="active"
+                                  className={`font-mono-num inline-flex shrink-0 items-center gap-0.5 font-bold ${theme.rocketClass}`}
+                                  title={
+                                    plane.salvoSize === 2
+                                      ? ui.salvoTwinTitle(plane.baseMissileCapacity)
+                                      : ui.salvoSingleTitle(plane.baseMissileCapacity)
+                                  }
+                                >
+                                  <Rocket className="h-2.5 w-2.5 xl:h-3 xl:w-3" />
+                                  <span>{plane.baseMissileCapacity}</span>
                                 </span>
-                              </span>
-                            )}
+                              ) : (
+                                <span
+                                  data-rocket-badge="locked"
+                                  className="relative inline-flex shrink-0 items-center text-white/24"
+                                  title={ui.noMissilesTitle}
+                                >
+                                  <Rocket className="h-3 w-3 xl:h-3.5 xl:w-3.5" />
+                                  <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                                    <span className="h-[1.5px] w-3.5 -rotate-45 rounded-full bg-white/35" />
+                                  </span>
+                                </span>
+                              )}
+                            </div>
                           </div>
-                          </div>
+
+                          {active && (
+                            <div className="mx-2.5 mb-1.5 h-[3px] rounded-full bg-gradient-to-r from-white/75 via-white to-white/75 shadow-[0_0_10px_rgba(255,255,255,0.65)]" />
+                          )}
                         </button>
                       </div>
                     );
@@ -954,59 +947,52 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
           )}
 
           {/* ================================================================= */}
-          {/* STEP 3 BOTTOM DOCK: PRE-FLIGHT TUNING (ARMOR + MISSILE RESERVE)   */}
+          {/* STEP 3 FLOATING OBSIDIAN-GLASS DOCK: PRE-FLIGHT TUNING            */}
           {/* ================================================================= */}
           {step === 'tuning' && (
-            <section className="hud-grid-bg pointer-events-auto relative z-20 border-t border-white/15 bg-[#10141e]/96">
-              <div className="pointer-events-none absolute top-0 left-0 h-[2px] w-36 bg-gradient-to-r from-[#f05a28] to-transparent" />
-              <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-3 px-4 py-3.5 sm:px-6">
-                {/* Summary Row + Balance + Back + Dominant Launch CTA */}
+            <section className="cockpit-shell pointer-events-auto relative z-20 mx-3 mb-3 rounded-2xl border border-white/14 sm:mx-5 sm:mb-4">
+              <div className="pointer-events-none absolute top-0 left-8 h-[1px] w-28 bg-gradient-to-r from-transparent via-white/32 to-transparent" />
+              <div className="mx-auto flex w-full max-w-[1420px] flex-col gap-3 px-4 py-3.5 sm:px-5">
+                {/* Summary Row + Currency + Back + Sculpted AAA Launch CTA */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="button"
                       data-back-maps="true"
                       onClick={() => setStep('maps')}
-                      className="btn-chamfer flex cursor-pointer items-center gap-1 border border-white/14 bg-[#1c2230] px-3 py-1.5 text-xs font-bold uppercase text-[#ddd6cc] transition hover:border-white/35 hover:text-white"
+                      className="font-racing flex cursor-pointer items-center gap-1 rounded-xl border border-white/14 bg-white/[0.06] px-3.5 py-1.5 text-xs font-bold uppercase tracking-[0.06em] text-zinc-200 transition hover:border-white/30 hover:bg-white/[0.12] hover:text-white"
                     >
-                      <ChevronLeft className="h-3.5 w-3.5" />
+                      <ChevronLeft className="h-3.5 w-3.5 text-zinc-300" />
                       <span>{ui.backMaps}</span>
                     </button>
 
-                    <div className="flex items-baseline gap-2">
-                      <span className="font-racing text-lg font-bold uppercase text-[#f6f3ee]">
-                        {locSelectedPlane.name}
+                    <div className="flex items-center gap-3">
+                      <span className="font-racing inline-flex items-center gap-1.5 text-lg font-bold uppercase text-white">
+                        <span>{locSelectedPlane.name}</span>
+                        <AircraftHeaderIcon className="h-[17px] w-[17px] shrink-0 text-sky-300" />
                       </span>
-                      <span className="text-white/25">·</span>
-                      <span className="text-xs font-semibold text-sky-300">
-                        {locSelectedMap.name} ({ui.levelShort} {selectedMap.index})
+                      <span aria-hidden="true" className="h-4 w-px bg-white/18" />
+                      <span className="font-racing inline-flex items-center gap-1.5 text-lg font-bold uppercase text-white">
+                        <span>{locSelectedMap.name}</span>
+                        <PlanetHeaderIcon className="h-[18px] w-[18px] shrink-0 text-orange-300" />
                       </span>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      data-open-store="true"
-                      title={ui.addFlysTooltip}
-                      aria-label={ui.addFlysTooltip}
+                  <div className="flex items-center gap-3 sm:pr-[15px]">
+                    <CurrencyBalanceButton
+                      amountText={save.flys.toLocaleString(numLocale)}
+                      tooltip={ui.addFlysTooltip}
                       onClick={onOpenStore}
-                      className="flys-add-btn hud-chamfer-sm font-mono-num flex cursor-pointer items-center gap-1.5 border border-[#f5c249]/70 bg-[#272116] px-3 py-1.5 text-xs font-bold text-[#fde047] transition hover:border-[#fde047] hover:bg-[#332a18]"
-                    >
-                      <FlysCoin size="xs" />
-                      <span>{save.flys.toLocaleString(numLocale)}</span>
-                      <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#f5c249] text-[#1a1204] shadow-[0_0_8px_rgba(245,194,73,0.75)]">
-                        <Plus className="h-3 w-3 stroke-[3]" />
-                      </span>
-                    </button>
+                    />
 
                     <button
                       type="button"
                       data-start="true"
                       onClick={onStartRace}
-                      className="btn-chamfer font-racing flex cursor-pointer items-center gap-2 bg-[#f05a28] px-7 py-2 text-sm font-bold uppercase tracking-[0.12em] text-white shadow-[0_6px_24px_rgba(240,90,40,0.45)] transition hover:bg-[#ff703d] active:scale-[0.98]"
+                      className="cta-fly-orange font-racing relative flex h-10 cursor-pointer items-center gap-2.5 overflow-hidden rounded-xl border border-[#ffab73]/75 px-7 text-sm font-extrabold uppercase tracking-[0.12em] text-white transition"
                     >
-                      <Play className="h-4 w-4 fill-current" />
+                      <LaunchJetIcon className="h-4 w-4 text-white" />
                       <span>{ui.flyBtn}</span>
                     </button>
                   </div>
@@ -1015,22 +1001,22 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                 {/* 2-Card Pre-Flight Tuning Grid: Armor + Missile Reserve */}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {/* 1. ARMOR PLATING UPGRADE */}
-                  <div className="hud-chamfer flex flex-col justify-between gap-2.5 border border-[#f5c249]/25 bg-gradient-to-b from-[#1a202d] to-[#131722] p-3.5">
+                  <div className="relative flex flex-col justify-between gap-2.5 rounded-xl border border-white/12 bg-[#14161f]/90 p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-2.5">
-                        <div className="hud-chamfer-sm flex h-9 w-9 shrink-0 items-center justify-center border border-sky-400/40 bg-sky-400/14 text-sky-300">
-                          <Shield className="h-5 w-5" />
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-sky-400/35 bg-sky-400/12">
+                          <ArmorShieldIcon className="h-[22px] w-[22px]" />
                         </div>
                         <div>
                           <div className="flex items-baseline gap-2">
-                            <span className="font-racing text-xs font-bold uppercase tracking-[0.05em] text-[#f6f3ee]">
+                            <span className="font-racing text-xs font-bold uppercase tracking-[0.05em] text-white">
                               {ui.hullArmorTitle}
                             </span>
-                            <span className="font-mono-num text-xs font-bold text-sky-400">
+                            <span className="font-mono-num text-xs font-bold text-sky-300">
                               {ui.armorUnits(stats.maxArmor)}
                             </span>
                           </div>
-                          <p className="text-[11px] text-[#9aa3b2]">{ui.armorDesc}</p>
+                          <p className="text-[11px] text-zinc-400">{ui.armorDesc}</p>
                         </div>
                       </div>
 
@@ -1039,7 +1025,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                         data-upgrade-armor="true"
                         disabled={armorLevel >= MAX_ARMOR_LEVEL}
                         onClick={onUpgradeArmor}
-                        className="btn-chamfer font-mono-num inline-flex shrink-0 cursor-pointer items-center gap-1.5 border border-[#fde047] bg-gradient-to-r from-[#f59e0b] via-[#fbbf24] to-[#fde047] px-3.5 py-1.5 text-xs font-extrabold text-[#1c1304] shadow-[0_0_20px_rgba(251,191,36,0.48)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:border-white/15 disabled:bg-none disabled:bg-white/5 disabled:text-white/40 disabled:shadow-none"
+                        className="font-mono-num inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-sky-300/70 bg-gradient-to-b from-sky-400 via-sky-500 to-sky-700 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-[0_4px_14px_rgba(56,189,248,0.34),inset_0_1px_0_rgba(255,255,255,0.42)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:border-white/12 disabled:bg-none disabled:bg-white/5 disabled:text-white/40 disabled:shadow-none"
                       >
                         {armorLevel >= MAX_ARMOR_LEVEL ? (
                           <span>{ui.maxBadge}</span>
@@ -1053,19 +1039,19 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <div className="grid flex-1 grid-cols-5 gap-1">
+                      <div className="grid flex-1 grid-cols-5 gap-1.5">
                         {Array.from({ length: MAX_ARMOR_LEVEL }).map((_, idx) => (
                           <div
                             key={idx}
-                            className={`h-2 transition-colors ${
+                            className={`h-2 rounded-full transition-colors ${
                               idx < armorLevel
-                                ? 'bg-[#f5c249] shadow-[0_0_10px_rgba(245,194,73,0.65)]'
+                                ? 'bg-gradient-to-r from-sky-400 to-cyan-300 shadow-[0_0_8px_rgba(56,189,248,0.5)]'
                                 : 'bg-white/10'
                             }`}
                           />
                         ))}
                       </div>
-                      <span className="font-mono-num text-[10px] font-bold text-[#9aa3b2]">
+                      <span className="font-mono-num text-[10px] font-bold text-zinc-400">
                         {armorLevel}/{MAX_ARMOR_LEVEL}
                       </span>
                     </div>
@@ -1073,25 +1059,25 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
 
                   {/* 2. MISSILE RESERVE STOCK */}
                   {stats.hasMissiles ? (
-                    <div className="hud-chamfer flex flex-col justify-between gap-2.5 border border-[#f5c249]/35 bg-gradient-to-b from-[#231d16] to-[#131722] p-3.5">
+                    <div className="relative flex flex-col justify-between gap-2.5 rounded-xl border border-white/12 bg-[#14161f]/90 p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-center gap-2.5">
-                          <div className="hud-chamfer-sm flex h-9 w-9 shrink-0 items-center justify-center border border-[#f5c249]/45 bg-[#f5c249]/15 text-[#fbbf24]">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/12 bg-white/[0.05] text-red-500">
                             <Rocket className="h-5 w-5" />
                           </div>
                           <div>
                             <div className="flex items-baseline gap-2">
-                              <span className="font-racing text-xs font-bold uppercase tracking-[0.05em] text-[#f6f3ee]">
+                              <span className="font-racing text-xs font-bold uppercase tracking-[0.05em] text-white">
                                 {ui.missileReserveTitle}
                               </span>
                               <span
                                 data-missile-stock-counter="true"
-                                className="font-mono-num text-xs font-bold text-[#fbbf24]"
+                                className="font-mono-num text-xs font-bold text-red-400"
                               >
                                 {clampedStock}/{stockCapForPlane}
                               </span>
                             </div>
-                            <p className="text-[11px] text-[#9aa3b2]">
+                            <p className="text-[11px] text-zinc-400">
                               {ui.missileReserveSubtitle(
                                 stats.missileCarryCap,
                                 stats.salvoSize,
@@ -1106,7 +1092,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                           data-buy-missiles="true"
                           disabled={stockFull}
                           onClick={onBuyMissiles}
-                          className="btn-chamfer font-mono-num inline-flex shrink-0 cursor-pointer items-center gap-1.5 border border-[#fde047] bg-gradient-to-r from-[#f59e0b] via-[#fbbf24] to-[#fde047] px-3.5 py-1.5 text-xs font-extrabold text-[#1c1304] shadow-[0_0_20px_rgba(251,191,36,0.48)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:border-emerald-400/35 disabled:bg-none disabled:bg-emerald-500/12 disabled:text-emerald-300 disabled:shadow-none"
+                          className="font-mono-num inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-sky-300/70 bg-gradient-to-b from-sky-400 via-sky-500 to-sky-700 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-[0_4px_14px_rgba(56,189,248,0.34),inset_0_1px_0_rgba(255,255,255,0.42)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:border-emerald-400/35 disabled:bg-none disabled:bg-emerald-500/12 disabled:text-emerald-300 disabled:shadow-none"
                         >
                           {stockFull ? (
                             <span>{ui.fullBadge}</span>
@@ -1123,40 +1109,40 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
 
                       <div className="flex items-center gap-2">
                         <div
-                          className={`grid flex-1 gap-1 ${
+                          className={`grid flex-1 gap-1.5 ${
                             stockCapForPlane <= 2 ? 'grid-cols-2' : 'grid-cols-10'
                           }`}
                         >
                           {Array.from({ length: stockCapForPlane }).map((_, idx) => (
                             <div
                               key={idx}
-                              className={`h-2 rounded-[2px] transition-colors ${
+                              className={`h-2 rounded-full transition-colors ${
                                 idx < clampedStock
-                                  ? 'bg-[#fbbf24] shadow-[0_0_8px_rgba(251,191,36,0.65)]'
+                                  ? 'bg-gradient-to-r from-red-500 to-rose-400 shadow-[0_0_8px_rgba(239,68,68,0.5)]'
                                   : 'bg-white/10'
                               }`}
                             />
                           ))}
                         </div>
-                        <span className="font-mono-num text-[10px] font-bold text-[#a9a4b3]">
+                        <span className="font-mono-num text-[10px] font-bold text-zinc-400">
                           {ui.maxLabel} {stockCapForPlane}
                         </span>
                       </div>
                     </div>
                   ) : (
-                    <div className="flex items-center justify-between gap-3 rounded-xs border border-[#f5ede0]/12 bg-[#221f29] px-4 py-3.5">
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-white/12 bg-[#14161f]/90 px-4 py-3.5">
                       <div className="flex items-center gap-3">
-                        <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xs border border-white/10 bg-white/5 text-white/25">
+                        <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-white/25">
                           <Rocket className="h-5 w-5" />
                           <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
                             <span className="h-[1.5px] w-6 -rotate-45 rounded-full bg-white/35" />
                           </span>
                         </div>
                         <div>
-                          <div className="font-racing text-xs font-bold uppercase text-white/70">
+                          <div className="font-racing text-xs font-bold uppercase text-white/75">
                             {ui.missilesLockedTitle}
                           </div>
-                          <p className="text-[11px] text-[#a9a4b3]">{ui.missilesLockedDesc}</p>
+                          <p className="text-[11px] text-zinc-400">{ui.missilesLockedDesc}</p>
                         </div>
                       </div>
                     </div>

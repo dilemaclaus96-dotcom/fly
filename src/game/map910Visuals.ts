@@ -67,29 +67,120 @@ export function createStormOvercastSkyTexture(registerTex: RegisterTexFn): THREE
     ctx.fillStyle = mist;
     ctx.fillRect(0, height * 0.34, width, height * 0.38);
 
-    // Subtle stochastic dither eliminates 8-bit sky gradient banding
-    const img = ctx.getImageData(0, 0, width, height);
-    const d = img.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const jitter = Math.round((rand() - 0.5) * 4.0);
-      d[i] = Math.max(0, Math.min(255, d[i] + jitter));
-      d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + jitter));
-      d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + jitter));
-    }
-    ctx.putImageData(img, 0, 0);
+    // Smooth linear gradient only — ZERO per-pixel block jitter so reflections stay silky smooth.
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
   return registerTex(tex) as THREE.CanvasTexture;
+}
+
+const MAP9_SNOWSTORM_SKY_VERTEX = /* glsl */ `
+  varying vec3 vDir;
+  void main() {
+    vDir = normalize(position);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const MAP9_SNOWSTORM_SKY_FRAGMENT = /* glsl */ `
+  uniform float uTime;
+  varying vec3 vDir;
+
+  float hash13sky(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y) * p.z);
+  }
+
+  float vnoiseSky(vec3 x) {
+    vec3 i = floor(x);
+    vec3 f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(mix(hash13sky(i + vec3(0,0,0)), hash13sky(i + vec3(1,0,0)), f.x),
+          mix(hash13sky(i + vec3(0,1,0)), hash13sky(i + vec3(1,1,0)), f.x), f.y),
+      mix(mix(hash13sky(i + vec3(0,0,1)), hash13sky(i + vec3(1,0,1)), f.x),
+          mix(hash13sky(i + vec3(0,1,1)), hash13sky(i + vec3(1,1,1)), f.x), f.y),
+      f.z
+    );
+  }
+
+  float fbmSky(vec3 p) {
+    float v = 0.0;
+    float a = 0.52;
+    for (int i = 0; i < 4; i++) {
+      v += a * vnoiseSky(p);
+      p = p * 2.04 + vec3(2.7, 1.3, 4.1);
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  void main() {
+    vec3 d = normalize(vDir);
+    float y = d.y;
+
+    // Deep arctic twilight zenith -> steel-cobalt overcast -> luminous glacier blizzard horizon
+    vec3 zenithCol  = vec3(0.055, 0.118, 0.205);
+    vec3 midSkyCol  = vec3(0.115, 0.215, 0.340);
+    vec3 horizonCol = vec3(0.245, 0.395, 0.545);
+    vec3 nadirCol   = vec3(0.065, 0.130, 0.215);
+
+    vec3 col = mix(horizonCol, midSkyCol, smoothstep(0.02, 0.42, y));
+    col = mix(col, zenithCol, smoothstep(0.32, 0.90, y));
+    col = mix(col, nadirCol, smoothstep(-0.04, -0.58, y));
+
+    // Full-resolution procedural swirling blizzard cloud banks (ZERO texture texels, ZERO checkerboard!)
+    vec3 flow = d * vec3(2.4, 3.8, 2.4) + vec3(uTime * 0.018, -uTime * 0.005, uTime * 0.011);
+    float warp = fbmSky(flow * 0.85);
+    float clouds = fbmSky(flow + vec3(warp * 0.95, warp * 0.42, -warp * 0.72));
+    float cloudMask = smoothstep(0.34, 0.78, clouds);
+    vec3 cloudLit = mix(vec3(0.18, 0.32, 0.47), vec3(0.46, 0.65, 0.82), smoothstep(-0.25, 0.45, d.x * 0.6 + d.y * 0.4));
+    col = mix(col, cloudLit, cloudMask * 0.46);
+
+    // Pale glacier mist band softly wrapping the blizzard horizon
+    float mistBand = exp(-pow((y - 0.02) * 3.6, 2.0));
+    col = mix(col, vec3(0.44, 0.62, 0.78), mistBand * 0.36);
+
+    // Faint cold polar-aurora frost ribbon high in the northern sky
+    float auroraBand = smoothstep(0.18, 0.56, y) * (1.0 - smoothstep(0.58, 0.88, y));
+    float auroraWave = sin(d.x * 5.2 + d.z * 3.8 + warp * 4.4 + uTime * 0.14) * 0.5 + 0.5;
+    float auroraMask = auroraBand * pow(auroraWave, 3.4) * smoothstep(0.42, 0.72, clouds);
+    col += vec3(0.14, 0.46, 0.58) * auroraMask * 0.22;
+
+    // Native per-pixel screen-space micro-dither (+/-0.5 LSB) eliminates 8-bit banding without any visible grid!
+    float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+    gl_FragColor = vec4(clamp(col + vec3(dither), 0.0, 1.0), 1.0);
+  }
+`;
+
+/**
+ * Full-resolution procedural GLSL winter snowstorm sky dome for Map 9.
+ * Eliminates equirectangular texel magnification / checkerboard grid completely.
+ */
+export function createMap9SnowstormSkyMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    vertexShader: MAP9_SNOWSTORM_SKY_VERTEX,
+    fragmentShader: MAP9_SNOWSTORM_SKY_FRAGMENT,
+    uniforms: {
+      uTime: { value: 0 },
+    },
+    side: THREE.BackSide,
+    fog: false,
+    depthWrite: false,
+    toneMapped: false,
+  });
 }
 
 /**
  * Photorealistic frosty glacial snow-covered planet surface shader for Map 9.
- * Uses seamless non-mirrored spherical triplanar-blended sampling to eliminate poles/seams,
- * with crisp icy ridges, subtle glacial specular sheen, and soft drifting snow-cloud wisps.
+ * Seamless spherical triplanar sampling with deep glacier crevasses, crisp polar snowfields,
+ * subtle polar aurora shimmer, and iridescent sunlit ice specular sheen.
  */
 export const SNOW_PLANET_FRAGMENT = /* glsl */ `
   uniform sampler2D uDayTex;
@@ -142,40 +233,127 @@ export const SNOW_PLANET_FRAGMENT = /* glsl */ `
     vec3 tz = texture2D(uDayTex, N.xy * 0.55 + vec2(0.5)).rgb;
     vec3 rawTex = tx * blend.x + ty * blend.y + tz * blend.z;
 
-    // Enhance crisp frosty ice-sheet & arctic snowfield contrast
+    // Deep frozen ocean basins + glacial cyan ice-shelves + dazzling snow continents
     float luma = dot(rawTex, vec3(0.299, 0.587, 0.114));
-    vec3 deepGlacier = vec3(0.16, 0.34, 0.54);
-    vec3 arcticIce = vec3(0.54, 0.78, 0.94);
-    vec3 pureSnow = vec3(0.95, 0.98, 1.0);
-    vec3 graded = mix(deepGlacier, arcticIce, smoothstep(0.12, 0.56, luma));
-    graded = mix(graded, pureSnow, smoothstep(0.52, 0.90, luma));
-    vec3 albedo = mix(rawTex * vec3(0.90, 0.97, 1.08), graded, 0.45);
+    float riftNoise = fbmS(N * 5.2 + vec3(1.4, -2.1, 0.8));
+    float glacialRift = smoothstep(0.46, 0.54, abs(riftNoise - 0.5) * 2.0);
+    vec3 abyssIce = vec3(0.06, 0.21, 0.42);
+    vec3 deepGlacier = vec3(0.16, 0.44, 0.70);
+    vec3 arcticIce = vec3(0.56, 0.82, 0.96);
+    vec3 pureSnow = vec3(0.96, 0.99, 1.0);
 
-    // Fine crystalline drift & blizzard cloud wisps scrolling over the frozen globe
-    vec3 driftPos = N * 3.8 + vec3(uTime * 0.012, -uTime * 0.004, uTime * 0.008);
-    float clouds = smoothstep(0.47, 0.80, fbmS(driftPos + fbmS(driftPos * 1.6) * 0.65));
-    albedo = mix(albedo, vec3(0.93, 0.97, 1.0), clouds * 0.44);
+    vec3 graded = mix(abyssIce, deepGlacier, smoothstep(0.08, 0.34, luma));
+    graded = mix(graded, arcticIce, smoothstep(0.32, 0.64, luma));
+    graded = mix(graded, pureSnow, smoothstep(0.58, 0.88, luma));
+    // Luminous sapphire glacier fractures winding across ice sheets
+    graded = mix(graded, vec3(0.22, 0.68, 0.96), (1.0 - glacialRift) * 0.38 * smoothstep(0.22, 0.70, luma));
+    vec3 albedo = mix(rawTex * vec3(0.88, 0.97, 1.10), graded, 0.58);
 
-    // Soft diffuse solar illumination + frosty terminator wrap
+    // Brighter snow-capped polar ice crowns
+    float polarCap = smoothstep(0.58, 0.86, abs(N.y) + (riftNoise - 0.5) * 0.18);
+    albedo = mix(albedo, vec3(0.95, 0.985, 1.0), polarCap * 0.62);
+
+    // Soft diffuse solar illumination + crisp frosty terminator wrap
     float ndl = dot(N, L);
-    float diffuse = smoothstep(-0.28, 0.88, ndl);
-    float nightSide = 0.24;
+    float diffuse = smoothstep(-0.24, 0.86, ndl);
+    float nightSide = 0.20;
 
-    // Sparkling glacial ice specular sheen on sunlit side
+    // Sparkling glacial ice specular sheen on sunlit frozen sheets
     vec3 H = normalize(L + V);
-    float spec = pow(max(dot(N, H), 0.0), 42.0) * smoothstep(0.1, 0.65, luma) * smoothstep(-0.05, 0.3, ndl);
+    float spec = pow(max(dot(N, H), 0.0), 48.0) * smoothstep(0.12, 0.65, luma) * smoothstep(-0.04, 0.32, ndl);
+
+    // Mesmerizing shimmering polar aurora crown dancing on the icy twilight side
+    float auroraRing = exp(-pow((abs(N.y) - 0.72) * 8.5, 2.0));
+    float auroraCurtain = sin(atan(N.z, N.x) * 7.0 + uTime * 0.45 + riftNoise * 5.2) * 0.5 + 0.5;
+    float nightFactor = smoothstep(0.35, -0.35, ndl);
+    vec3 auroraCol = mix(vec3(0.18, 0.95, 0.78), vec3(0.38, 0.78, 1.0), auroraCurtain)
+      * auroraRing * pow(auroraCurtain, 2.2) * (0.28 + 0.72 * nightFactor) * 0.55;
 
     // Crisp icy cyan-white atmospheric rim scattering
     float ndv = clamp(dot(N, V), 0.0, 1.0);
-    float rim = pow(1.0 - ndv, 2.8);
-    vec3 rimCol = vec3(0.68, 0.90, 1.0) * rim * (0.45 + 0.55 * diffuse);
+    float rim = pow(1.0 - ndv, 2.6);
+    vec3 rimCol = vec3(0.62, 0.90, 1.0) * rim * (0.48 + 0.52 * diffuse);
 
-    vec3 col = albedo * (nightSide + (1.0 - nightSide) * diffuse) + vec3(0.82, 0.95, 1.0) * spec * 0.42 + rimCol * 0.62;
+    vec3 col = albedo * (nightSide + (1.0 - nightSide) * diffuse)
+      + vec3(0.84, 0.96, 1.0) * spec * 0.48
+      + rimCol * 0.72
+      + auroraCol;
 
     // Subtle soft blizzard-mist aerial perspective so planet sits authentically in snowy storm haze
-    col = mix(col, vec3(0.24, 0.37, 0.50), 0.22);
+    col = mix(col, vec3(0.22, 0.36, 0.50), 0.16);
 
     gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+/**
+ * Swirling cyclonic blizzard cloud shell floating above Map 9's Snow Planet.
+ * Renders dramatic rotating snowstorm vortices and backlit frosty cloud bands.
+ */
+export const SNOW_BLIZZARD_CLOUDS_FRAGMENT = /* glsl */ `
+  uniform vec3 uSunDir;
+  uniform float uTime;
+  varying vec3 vWorldNormal;
+  varying vec3 vViewDir;
+
+  float hash13c(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y) * p.z);
+  }
+
+  float vnoiseC(vec3 x) {
+    vec3 i = floor(x);
+    vec3 f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(mix(hash13c(i + vec3(0,0,0)), hash13c(i + vec3(1,0,0)), f.x),
+          mix(hash13c(i + vec3(0,1,0)), hash13c(i + vec3(1,1,0)), f.x), f.y),
+      mix(mix(hash13c(i + vec3(0,0,1)), hash13c(i + vec3(1,0,1)), f.x),
+          mix(hash13c(i + vec3(0,1,1)), hash13c(i + vec3(1,1,1)), f.x), f.y),
+      f.z
+    );
+  }
+
+  float fbmC(vec3 p) {
+    float v = 0.0;
+    float a = 0.52;
+    for (int i = 0; i < 4; i++) {
+      v += a * vnoiseC(p);
+      p = p * 2.08 + vec3(2.3, -1.7, 3.9);
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  void main() {
+    vec3 N = normalize(vWorldNormal);
+    vec3 V = normalize(vViewDir);
+    vec3 L = normalize(uSunDir);
+
+    // Twist coordinates around latitude bands to sculpt realistic cyclonic blizzard spirals
+    float twist = N.y * 3.4 + uTime * 0.055;
+    float ct = cos(twist);
+    float st = sin(twist);
+    vec3 swirled = vec3(N.x * ct - N.z * st, N.y * 1.45, N.x * st + N.z * ct);
+
+    vec3 p = swirled * 3.1 + vec3(uTime * 0.022, -uTime * 0.008, uTime * 0.014);
+    float q = fbmC(p * 1.15);
+    float storm = fbmC(p + vec3(q * 1.25, -q * 0.65, q * 0.95));
+    float density = smoothstep(0.46, 0.80, storm);
+
+    float ndl = dot(N, L);
+    float lit = smoothstep(-0.22, 0.78, ndl);
+    float ndv = clamp(dot(N, V), 0.0, 1.0);
+    float rimGlow = pow(1.0 - ndv, 2.2) * 0.42;
+
+    vec3 shadowCol = vec3(0.24, 0.40, 0.58);
+    vec3 brightCol = vec3(0.95, 0.985, 1.0);
+    vec3 col = mix(shadowCol, brightCol, 0.28 + 0.72 * lit) + vec3(0.68, 0.92, 1.0) * rimGlow;
+    float alpha = density * (0.48 + 0.24 * (1.0 - ndv));
+    if (alpha < 0.015) discard;
+
+    gl_FragColor = vec4(col, alpha);
   }
 `;
 
@@ -1077,4 +1255,488 @@ export function updateMoltenLavaMass(runtime: MoltenLavaMassRuntime, nowSec: num
     );
   }
 }
+
+// ============================================================================
+// 3. MAP 9 — REALISTIC GLACIAL ICE METEORITES (FROSTED CRYSTAL ICE, NOT ROCK!)
+// ============================================================================
+
+export interface IceMeteoriteSharedResources {
+  geos: THREE.BufferGeometry[];
+  spireGeo: THREE.ConeGeometry;
+  iceMat: THREE.Material;
+  spireMat: THREE.Material;
+  snowCapMat: THREE.Material;
+}
+
+const GLACIAL_ICE_TEX_URL = '/assets/images/map9_crystal_ice_photo_1798599019915.jpg';
+let cachedGlacierImg: HTMLImageElement | null = null;
+
+function createGlacialIcePhotoTexture(registerTex: RegisterTexFn): THREE.CanvasTexture {
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    // Crisp high-res glacial crystal fracture fallback until our photo finishes painting
+    const g = ctx.createLinearGradient(0, 0, size, size);
+    g.addColorStop(0, '#184b72');
+    g.addColorStop(0.45, '#5bb8de');
+    g.addColorStop(0.8, '#bcebfb');
+    g.addColorStop(1, '#eaf9ff');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    const rand = makeSeededRand(919);
+    for (let i = 0; i < 95; i++) {
+      ctx.strokeStyle =
+        rand() > 0.42 ? 'rgba(244,253,255,0.52)' : 'rgba(14,52,86,0.38)';
+      ctx.lineWidth = 0.8 + rand() * 2.6;
+      ctx.beginPath();
+      const x0 = rand() * size;
+      const y0 = rand() * size;
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x0 + (rand() - 0.5) * 140, y0 + (rand() - 0.5) * 165);
+      ctx.stroke();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+
+  const paintImg = (img: HTMLImageElement) => {
+    if (!ctx) return;
+    ctx.drawImage(img, 0, 0, size, size);
+    tex.needsUpdate = true;
+  };
+  if (typeof Image !== 'undefined') {
+    if (cachedGlacierImg && cachedGlacierImg.complete && cachedGlacierImg.naturalWidth > 0) {
+      paintImg(cachedGlacierImg);
+    } else {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        cachedGlacierImg = img;
+        paintImg(img);
+      };
+      img.src = GLACIAL_ICE_TEX_URL;
+    }
+  }
+  return registerTex(tex) as THREE.CanvasTexture;
+}
+
+const GLACIAL_ICE_VERTEX = /* glsl */ `
+  varying vec3 vWorldPos;
+  varying vec3 vWorldNormal;
+  varying vec3 vLocalPos;
+  varying vec3 vLocalNormal;
+  varying vec3 vVertColor;
+  varying vec2 vUv;
+
+  void main() {
+    vUv = uv;
+    vLocalPos = position;
+    vLocalNormal = normalize(normal);
+    #ifdef USE_COLOR
+      vVertColor = color;
+    #else
+      vVertColor = vec3(0.55, 0.5, 1.0);
+    #endif
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    vWorldNormal = normalize(mat3(modelMatrix) * normal);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const GLACIAL_ICE_FRAGMENT = /* glsl */ `
+  uniform sampler2D uIceTex;
+  uniform vec3 uSunDir;
+  uniform vec3 uFogColor;
+  uniform float uClarity;
+  uniform float uOpacity;
+  varying vec3 vWorldPos;
+  varying vec3 vWorldNormal;
+  varying vec3 vLocalPos;
+  varying vec3 vLocalNormal;
+  varying vec3 vVertColor;
+  varying vec2 vUv;
+
+  vec3 sampleTriplanar(sampler2D tex, vec3 p, vec3 nAbs, float scale) {
+    vec3 w = pow(nAbs, vec3(3.5));
+    w /= max(w.x + w.y + w.z, 0.0001);
+    vec3 tx = texture2D(tex, p.yz * scale).rgb;
+    vec3 ty = texture2D(tex, p.xz * scale).rgb;
+    vec3 tz = texture2D(tex, p.xy * scale).rgb;
+    return tx * w.x + ty * w.y + tz * w.z;
+  }
+
+  void main() {
+    vec3 N = normalize(vWorldNormal);
+    vec3 V = normalize(cameraPosition - vWorldPos);
+    vec3 L = normalize(uSunDir);
+    vec3 nAbs = abs(normalize(vLocalNormal));
+
+    // Real crystal ice refractive index (IOR = 1.31) parallax depth layers
+    vec3 refrDir = refract(-V, N, 1.0 / 1.31);
+    if (length(refrDir) < 0.01) refrDir = -V;
+
+    // Wrap our photorealistic glacier crystal ice photograph seamlessly onto the 3D spire shell
+    vec3 uvPhoto = texture2D(uIceTex, vec2(vUv.x * 1.5, vUv.y * 1.15)).rgb;
+    vec3 triPhoto = sampleTriplanar(uIceTex, vLocalPos, nAbs, 0.52);
+    vec3 surfPhoto = mix(triPhoto, uvPhoto, 0.62);
+
+    // Subtle micro-normal perturbation derived from crystal photo fracture luminance
+    vec3 innerTex1 = sampleTriplanar(uIceTex, vLocalPos + refrDir * 0.16, nAbs, 0.78);
+    vec3 innerTex2 = sampleTriplanar(uIceTex, vLocalPos + refrDir * 0.34, nAbs, 1.12);
+
+    float surfLuma = dot(surfPhoto, vec3(0.299, 0.587, 0.114));
+    float innerLuma1 = dot(innerTex1, vec3(0.299, 0.587, 0.114));
+    float innerLuma2 = dot(innerTex2, vec3(0.299, 0.587, 0.114));
+    float fractureMask = smoothstep(0.54, 0.88, max(surfLuma, innerLuma1));
+    float bubbleFilaments = smoothstep(0.58, 0.90, innerLuma2);
+
+    // Optical glacial crystal thickness: sharp pointed tips & prism ridges glow crisp translucent aqua,
+    // while the thick central crystal body preserves deep glacial sapphire depth + photographic detail
+    float ndv = clamp(dot(N, V), 0.0, 1.0);
+    float fresnel = 0.05 + 0.95 * pow(1.0 - ndv, 3.6);
+    float tipThin = clamp(vVertColor.r * 0.78 + (1.0 - ndv) * 0.42, 0.0, 1.0);
+
+    vec3 deepSapphire = vec3(0.22, 0.52, 0.74);
+    vec3 crystalTipTint = vec3(0.84, 0.96, 1.0);
+    vec3 photoShell = mix(surfPhoto * vec3(0.78, 0.92, 1.06), surfPhoto * 1.24, tipThin);
+    vec3 baseIce = mix(mix(deepSapphire, photoShell, 0.80), photoShell, 0.52 + 0.44 * tipThin);
+    baseIce = mix(baseIce, crystalTipTint, smoothstep(0.46, 0.94, tipThin) * (0.50 + 0.24 * uClarity));
+
+    // Internal parallax crystal cleavage planes & frozen air veins inside the crystal spire
+    baseIce = mix(baseIce, vec3(0.96, 0.995, 1.0), fractureMask * 0.38 + bubbleFilaments * 0.26);
+
+    // Luminous glacial ice scattering (real frozen ice transmits arctic sky light so shadow faces stay crystalline blue-white, never charcoal!)
+    float ndl = dot(N, L);
+    float wrapDiffuse = clamp((ndl + 0.72) / 1.72, 0.0, 1.0);
+    float backScatter = pow(clamp(dot(-L, V), 0.0, 1.0), 2.0) * (0.45 + 0.55 * tipThin);
+    float edgeScatter = pow(clamp(1.0 - abs(ndl), 0.0, 1.0), 1.5) * (0.40 + 0.60 * tipThin) * 0.54;
+
+    vec3 sunTint = vec3(0.99, 0.998, 1.0);
+    vec3 skyAmbient = mix(vec3(0.48, 0.70, 0.88), vec3(0.78, 0.91, 0.99), N.y * 0.5 + 0.5);
+    vec3 lit = baseIce * (skyAmbient * 0.88 + sunTint * wrapDiffuse * 0.82);
+    // Internal frosted crystal translucency floor so crystals always read as luminous frozen ice from every angle
+    lit += baseIce * vec3(0.24, 0.40, 0.52) * (0.42 + 0.38 * tipThin);
+    lit += vec3(0.44, 0.86, 1.0) * (backScatter * (0.58 + 0.34 * uClarity) + edgeScatter);
+
+    // Razor-crisp diamond specular reflection along the clean flat hexagonal crystal faces
+    vec3 H = normalize(L + V);
+    float glintSharp = pow(max(0.0, dot(N, H)), 128.0) * (1.25 - fractureMask * 0.22);
+    float glintBroad = pow(max(0.0, dot(N, H)), 24.0) * 0.28;
+    vec3 skyRefl = mix(vec3(0.58, 0.82, 0.96), vec3(0.98, 0.995, 1.0), clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
+    lit += sunTint * (glintSharp + glintBroad) + skyRefl * fresnel * (0.58 + 0.24 * uClarity);
+
+    // Subtle crisp hoarfrost highlight right on razor crystal ridges
+    float ridgeFrost = smoothstep(0.56, 0.96, vVertColor.g) * (0.34 + 0.42 * wrapDiffuse);
+    lit = mix(lit, vec3(0.95, 0.99, 1.0), ridgeFrost * 0.36);
+
+    // Smooth atmospheric integration with Map 9's snowy arctic sky
+    float viewDist = length(cameraPosition - vWorldPos);
+    float fogFactor = smoothstep(640.0, 3400.0, viewDist);
+    lit = mix(lit, uFogColor, fogFactor * 0.82);
+
+    float alpha = clamp(uOpacity + fresnel * 0.14 + fractureMask * 0.08, 0.78, 0.99);
+    gl_FragColor = vec4(lit, alpha);
+  }
+`;
+
+/**
+ * Builds a single clean, sharp, double-terminated hexagonal/pentagonal frozen ice crystal spire
+ * (5–7 sweeping longitudinal crystal faces tapering to razor-sharp frozen tips — ZERO tiny rhombuses!).
+ */
+function createSharpIceCrystalSpireGeometry(seed: number): THREE.BufferGeometry {
+  const rand = makeSeededRand(seed * 73 + 29);
+  const sides = 5 + (Math.abs(Math.floor(seed)) % 3); // 5, 6, or 7 natural crystal prism sides
+
+  // Asymmetric natural crystal facet radii & slight cleaved shoulder height offsets
+  const angleOffsets: number[] = [];
+  const sideRadii: number[] = [];
+  const shoulderShear: number[] = [];
+  for (let s = 0; s < sides; s++) {
+    angleOffsets.push((s / sides) * Math.PI * 2 + (rand() - 0.5) * (0.34 / sides));
+    sideRadii.push(0.76 + rand() * 0.48);
+    shoulderShear.push((rand() - 0.5) * 0.22);
+  }
+
+  // Slight organic crystal lean/curve so each frozen spire feels grown in nature
+  const bendX = (rand() - 0.5) * 0.16;
+  const bendZ = (rand() - 0.5) * 0.16;
+
+  // 5 vertical profile rings: razor base tip -> lower body -> upper prism -> tapered neck -> razor top tip
+  const yBase = -1.08 - rand() * 0.28;
+  const yLow = -0.44 + (rand() - 0.5) * 0.12;
+  const yMid = 0.28 + (rand() - 0.5) * 0.14;
+  const yNeck = 0.80 + (rand() - 0.5) * 0.10;
+  const yTip = 1.62 + rand() * 0.42;
+
+  const rLow = 0.40 + rand() * 0.12;
+  const rMid = 0.34 + rand() * 0.11;
+  const rNeck = 0.16 + rand() * 0.08;
+
+  const rings: Array<{ y: number; r: number; thin: number; ridge: number; v: number }> = [
+    { y: yBase, r: 0.005, thin: 0.96, ridge: 0.92, v: 0.0 },
+    { y: yLow, r: rLow, thin: 0.20, ridge: 0.36, v: 0.24 },
+    { y: yMid, r: rMid, thin: 0.28, ridge: 0.48, v: 0.52 },
+    { y: yNeck, r: rNeck, thin: 0.68, ridge: 0.78, v: 0.76 },
+    { y: yTip, r: 0.003, thin: 1.0, ridge: 1.0, v: 1.0 },
+  ];
+
+  const getVert = (ringIdx: number, sideIdx: number): [number, number, number] => {
+    const ring = rings[ringIdx];
+    const s = ((sideIdx % sides) + sides) % sides;
+    const isTip = ringIdx === 0 || ringIdx === rings.length - 1;
+    const ang = angleOffsets[s];
+    const rad = isTip ? ring.r : ring.r * sideRadii[s];
+    const y = isTip ? ring.y : ring.y + shoulderShear[s] * (ringIdx === 2 ? 1.0 : 0.65);
+    const tCurve = (y - yBase) / Math.max(0.001, yTip - yBase);
+    const cx = bendX * (tCurve - 0.35) * (tCurve - 0.35) * 1.4;
+    const cz = bendZ * (tCurve - 0.35) * (tCurve - 0.35) * 1.4;
+    return [Math.cos(ang) * rad + cx, y, Math.sin(ang) * rad + cz];
+  };
+
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const colors: number[] = [];
+
+  const vA = new THREE.Vector3();
+  const vB = new THREE.Vector3();
+  const vC = new THREE.Vector3();
+  const e1 = new THREE.Vector3();
+  const e2 = new THREE.Vector3();
+  const fn = new THREE.Vector3();
+
+  const pushTri = (
+    p0: [number, number, number],
+    p1: [number, number, number],
+    p2: [number, number, number],
+    uv0: [number, number],
+    uv1: [number, number],
+    uv2: [number, number],
+    c0: [number, number, number],
+    c1: [number, number, number],
+    c2: [number, number, number]
+  ) => {
+    vA.set(p0[0], p0[1], p0[2]);
+    vB.set(p1[0], p1[1], p1[2]);
+    vC.set(p2[0], p2[1], p2[2]);
+    e1.subVectors(vB, vA);
+    e2.subVectors(vC, vA);
+    fn.crossVectors(e1, e2);
+    if (fn.lengthSq() < 1e-10) fn.set(0, 1, 0);
+    else fn.normalize();
+
+    positions.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
+    normals.push(fn.x, fn.y, fn.z, fn.x, fn.y, fn.z, fn.x, fn.y, fn.z);
+    uvs.push(uv0[0], uv0[1], uv1[0], uv1[1], uv2[0], uv2[1]);
+    colors.push(c0[0], c0[1], c0[2], c1[0], c1[1], c1[2], c2[0], c2[1], c2[2]);
+  };
+
+  // Build crisp, unbroken flat crystal prism faces (clean triangles only at tips, flat quads on shafts)
+  for (let r = 0; r < rings.length - 1; r++) {
+    const r0 = rings[r];
+    const r1 = rings[r + 1];
+    for (let s = 0; s < sides; s++) {
+      const sNext = (s + 1) % sides;
+      const u0 = s / sides;
+      const u1 = (s + 1) / sides;
+
+      const p00 = getVert(r, s);
+      const p01 = getVert(r, sNext);
+      const p10 = getVert(r + 1, s);
+      const p11 = getVert(r + 1, sNext);
+
+      const c00: [number, number, number] = [r0.thin, r0.ridge, 1.0];
+      const c01: [number, number, number] = [r0.thin, r0.ridge, 1.0];
+      const c10: [number, number, number] = [r1.thin, r1.ridge, 1.0];
+      const c11: [number, number, number] = [r1.thin, r1.ridge, 1.0];
+
+      if (r === 0) {
+        // Bottom sharp point pyramid face
+        pushTri(p00, p10, p11, [(u0 + u1) * 0.5, r0.v], [u0, r1.v], [u1, r1.v], c00, c10, c11);
+      } else if (r === rings.length - 2) {
+        // Top razor-sharp icicle tip pyramid face
+        pushTri(p00, p10, p01, [u0, r0.v], [(u0 + u1) * 0.5, r1.v], [u1, r0.v], c00, c10, c01);
+      } else {
+        // Clean flat longitudinal crystal face (single shared face normal across both triangles!)
+        const pMid0 = p00;
+        const pMid1 = p10;
+        const pMid2 = p11;
+        const pMid3 = p01;
+        vA.set(pMid0[0], pMid0[1], pMid0[2]);
+        vB.set(pMid1[0], pMid1[1], pMid1[2]);
+        vC.set(pMid3[0], pMid3[1], pMid3[2]);
+        e1.subVectors(vB, vA);
+        e2.subVectors(vC, vA);
+        fn.crossVectors(e1, e2);
+        if (fn.lengthSq() < 1e-10) fn.set(0, 1, 0);
+        else fn.normalize();
+
+        // Tri 1
+        positions.push(
+          pMid0[0], pMid0[1], pMid0[2],
+          pMid1[0], pMid1[1], pMid1[2],
+          pMid2[0], pMid2[1], pMid2[2]
+        );
+        normals.push(fn.x, fn.y, fn.z, fn.x, fn.y, fn.z, fn.x, fn.y, fn.z);
+        uvs.push(u0, r0.v, u0, r1.v, u1, r1.v);
+        colors.push(c00[0], c00[1], c00[2], c10[0], c10[1], c10[2], c11[0], c11[1], c11[2]);
+
+        // Tri 2 (exact same face normal -> smooth unbroken crystal plane, zero diagonal crease!)
+        positions.push(
+          pMid0[0], pMid0[1], pMid0[2],
+          pMid2[0], pMid2[1], pMid2[2],
+          pMid3[0], pMid3[1], pMid3[2]
+        );
+        normals.push(fn.x, fn.y, fn.z, fn.x, fn.y, fn.z, fn.x, fn.y, fn.z);
+        uvs.push(u0, r0.v, u1, r1.v, u1, r0.v);
+        colors.push(c00[0], c00[1], c00[2], c11[0], c11[1], c11[2], c01[0], c01[1], c01[2]);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+export function createIceMeteoriteSharedResources(
+  registerTex: RegisterTexFn
+): IceMeteoriteSharedResources {
+  const iceTex = createGlacialIcePhotoTexture(registerTex);
+  const sunDir = new THREE.Vector3(0.42, 0.72, 0.55).normalize();
+  const fogColor = new THREE.Color(0x476d8f);
+
+  const iceMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uIceTex: { value: iceTex },
+      uSunDir: { value: sunDir },
+      uFogColor: { value: fogColor },
+      uClarity: { value: 0.48 },
+      uOpacity: { value: 0.94 },
+    },
+    vertexShader: GLACIAL_ICE_VERTEX,
+    fragmentShader: GLACIAL_ICE_FRAGMENT,
+    vertexColors: true,
+    transparent: true,
+    depthWrite: true,
+  });
+
+  // Clearer translucent ice-crystal spear material for protruding sharp icicle spikes
+  const spireMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uIceTex: { value: iceTex },
+      uSunDir: { value: sunDir },
+      uFogColor: { value: fogColor },
+      uClarity: { value: 0.88 },
+      uOpacity: { value: 0.84 },
+    },
+    vertexShader: GLACIAL_ICE_VERTEX,
+    fragmentShader: GLACIAL_ICE_FRAGMENT,
+    vertexColors: true,
+    transparent: true,
+    depthWrite: true,
+  });
+
+  return {
+    geos: [
+      createSharpIceCrystalSpireGeometry(901),
+      createSharpIceCrystalSpireGeometry(917),
+      createSharpIceCrystalSpireGeometry(937),
+      createSharpIceCrystalSpireGeometry(953),
+      createSharpIceCrystalSpireGeometry(971),
+      createSharpIceCrystalSpireGeometry(983),
+    ],
+    spireGeo: new THREE.ConeGeometry(0.1, 0.1, 5), // unused placeholder kept for interface stability
+    iceMat,
+    spireMat,
+    snowCapMat: iceMat,
+  };
+}
+
+/**
+ * Builds a dramatic, razor-sharp frozen glacier crystal cluster meteorite:
+ * 1 towering central pointed ice crystal spear + 3–5 angled protruding icicle-crystal spires
+ * + 1–2 slender translucent ice needles wrapped in our photorealistic glacier ice photo shell.
+ * Zero small rhombuses — clean bold crystalline silhouettes at both small and GIANT scales!
+ */
+export function createIceMeteoriteAssembly(
+  shared: IceMeteoriteSharedResources,
+  seed: number,
+  radius: number
+): THREE.Group {
+  const g = new THREE.Group();
+  const r = Math.max(3.6, radius);
+  const rand = makeSeededRand(seed * 89 + 41);
+  const idx = Math.abs(Math.floor(seed));
+
+  // 1) Dominant towering central sharp ice crystal spire
+  const mainGeo = shared.geos[idx % shared.geos.length];
+  const core = new THREE.Mesh(mainGeo, shared.iceMat);
+  const mainGirth = r * (0.94 + rand() * 0.30);
+  const mainLength = r * (1.22 + rand() * 0.38);
+  core.scale.set(mainGirth, mainLength, mainGirth * (0.88 + rand() * 0.24));
+  core.rotation.set((rand() - 0.5) * 0.52, rand() * Math.PI * 2, (rand() - 0.5) * 0.52);
+  g.add(core);
+
+  // 2) 3–4 broad-to-medium angled sharp crystal columns growing naturally from the frozen crystal heart
+  const branchCount = 3 + (idx % 2);
+  for (let i = 0; i < branchCount; i++) {
+    const azim = (i / branchCount) * Math.PI * 2 + (rand() - 0.5) * 0.65;
+    const tilt = 0.46 + rand() * 0.78; // 26°–71° bold crystalline branching
+    const subGeo = shared.geos[(idx + i + 1) % shared.geos.length];
+    const isClearSpire = i % 2 === 1;
+    const spire = new THREE.Mesh(subGeo, isClearSpire ? shared.spireMat : shared.iceMat);
+
+    const girth = r * (0.48 + rand() * 0.28);
+    const length = r * (0.76 + rand() * 0.54);
+    spire.scale.set(girth, length, girth * (0.86 + rand() * 0.24));
+
+    const dirX = Math.sin(tilt) * Math.cos(azim);
+    const dirY = Math.cos(tilt) * (i % 3 === 2 ? -0.78 : 0.94);
+    const dirZ = Math.sin(tilt) * Math.sin(azim);
+    const dir = new THREE.Vector3(dirX, dirY, dirZ).normalize();
+
+    spire.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    spire.rotateY(rand() * Math.PI * 2);
+    spire.position.copy(dir).multiplyScalar(r * (0.14 + rand() * 0.16));
+    g.add(spire);
+  }
+
+  // 3) 1 crisp translucent icicle crystal spear jutting cleanly from the side for unmistakable sharp profile
+  const azim = rand() * Math.PI * 2;
+  const tilt = 0.75 + rand() * 0.75;
+  const dir = new THREE.Vector3(
+    Math.sin(tilt) * Math.cos(azim),
+    Math.cos(tilt),
+    Math.sin(tilt) * Math.sin(azim)
+  ).normalize();
+  const needle = new THREE.Mesh(
+    shared.geos[(idx + 3) % shared.geos.length],
+    shared.spireMat
+  );
+  const nGirth = r * (0.28 + rand() * 0.14);
+  const nLength = r * (0.86 + rand() * 0.44);
+  needle.scale.set(nGirth, nLength, nGirth);
+  needle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  needle.position.copy(dir).multiplyScalar(r * 0.22);
+  g.add(needle);
+
+  return g;
+}
+
+
 

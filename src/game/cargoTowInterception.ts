@@ -93,6 +93,10 @@ export interface CargoInterceptionStepInput {
   carrierRivalDowned: boolean;
   /** True when player has caught up into side-by-side formation lock with the cargo-carrying rival. */
   formationLocked?: boolean;
+  /** True when the cargo-carrying rival is visibly ahead of the player (default true for legacy callers). */
+  rivalAheadOfPlayer?: boolean;
+  /** True when the towed cargo crate is visibly inside the player's forward screen (default true for legacy callers). */
+  cargoVisibleOnScreen?: boolean;
   rivals: CargoInterceptionRivalSample[];
 }
 
@@ -109,21 +113,137 @@ export interface CargoGrabPromptInfo {
 }
 
 export const PLAYER_GRAB_GRACE_SEC = 3.8;
-export const RIVAL_STEAL_PROX_COOLDOWN_SEC = 1.1;
+export const RIVAL_STEAL_PROX_COOLDOWN_SEC = 1.55;
 export const RIVAL_CONTEST_RADIUS = 36;
 /** Generous Shift-interception envelope when catching up to a cargo-carrying rival. */
 export const PLAYER_RIVAL_INTERCEPT_RADIUS = 135;
 /** Natural full-sized towed cargo scale behind rival aircraft (proportional to ship hull, never tiny). */
-export const RIVAL_CARGO_TOW_SCALE = 0.23;
+export const RIVAL_CARGO_TOW_SCALE = 0.34;
 /** Catch-up formation lock band along the track spline so rival cannot escape once caught. */
-export const CARGO_LOCK_ENGAGE_GAP_T = 0.022;
-export const CARGO_LOCK_HOLD_GAP_T = 0.0065;
-export const CARGO_LOCK_TRAIL_GAP_T = 0.0028;
+export const CARGO_LOCK_ENGAGE_GAP_T = 0.024;
+export const CARGO_LOCK_HOLD_GAP_T = 0.0075;
+export const CARGO_LOCK_TRAIL_GAP_T = 0.0038;
 export const CARGO_LOCK_BEHIND_GAP_T = -0.018;
-/** Rival flies cleanly OVER the cargo vault (~11m overhead) and latches its tractor beam to lift it off! */
-export const RIVAL_PLATFORM_PHYSICAL_TOUCH_RADIUS = 34;
-/** Pre-hook beam lock distance so the player visibly sees the rival shoot its tractor beam onto the crate while flying over. */
-export const RIVAL_PREHOOK_BEAM_RADIUS = 72;
+/** Minimum forward lead (~32m on a 9km track) so the rival AND its towed cargo (~20m ahead) ALWAYS stay visibly in front of the player! */
+export const CARGO_CARRIER_MIN_AHEAD_T = 0.0036;
+/** Ideal comfortable forward formation lead (~42m ahead -> towed cargo ~30m right in front of the player's nose). */
+export const CARGO_CARRIER_DESIRED_AHEAD_T = 0.0046;
+/** Rival must physically fly DIRECTLY OVER the cargo vault (~6.5m clearance) before latching & hoisting it off the pad! */
+export const RIVAL_PLATFORM_PHYSICAL_TOUCH_RADIUS = 20;
+/** Pre-hook beam lock distance so the player visibly sees the rival shoot its ventral tractor beam onto the crate while diving over the deck. */
+export const RIVAL_PREHOOK_BEAM_RADIUS = 58;
+/** Overhead fly-through clearance above the cargo crate center so the spacecraft visibly sweeps right across the landing deck. */
+export const RIVAL_PLATFORM_FLYOVER_CLEARANCE_Y = 6.8;
+/** Post-grab climb-out duration so the rival continues smoothly over the far edge of the platform instead of snapping sideways. */
+export const RIVAL_POST_GRAB_CLIMBOUT_SEC = 1.45;
+
+export interface RivalPlatformFlyoverResult {
+  active: boolean;
+  offsetX: number;
+  offsetY: number;
+  bankBoost: number;
+  /** 0..1 proximity blend to the pad center (1 = directly overhead over the crate) */
+  padAlignment: number;
+}
+
+/**
+ * Pure physically continuous corridor offset controller for a rival sweeping directly OVER
+ * the cargo platform deck and climbing out smoothly across the far edge after scooping the crate.
+ * Operating in spline-corridor `(offsetX, offsetY)` guarantees constant forward progression along
+ * the spline (no longitudinal freeze/pullback) AND exact continuity at the moment of grab!
+ */
+export function computeRivalPlatformFlyoverOffset(params: {
+  rivalT: number;
+  platformT: number;
+  entryLeadT: number;
+  padOffsetX: number;
+  padCrateOffsetY: number;
+  baseOffsetX: number;
+  baseOffsetY: number;
+  approachSideOffset: number;
+  approachHeightOffset: number;
+  approachStyle: CargoRaiderApproachStyle;
+  postGrabElapsedSec?: number;
+  grabOffsetX?: number;
+  grabOffsetY?: number;
+}): RivalPlatformFlyoverResult {
+  // Phase B: Smooth post-grab fly-through & climb-out straight across the far deck edge (ZERO sideways snap!)
+  if (
+    typeof params.postGrabElapsedSec === 'number' &&
+    params.postGrabElapsedSec >= 0 &&
+    params.postGrabElapsedSec < RIVAL_POST_GRAB_CLIMBOUT_SEC
+  ) {
+    const u = Math.max(0, Math.min(1, params.postGrabElapsedSec / RIVAL_POST_GRAB_CLIMBOUT_SEC));
+    const smoothU = u * u * (3 - 2 * u);
+    const startX = params.grabOffsetX ?? params.padOffsetX;
+    const startY = params.grabOffsetY ?? params.padCrateOffsetY + RIVAL_PLATFORM_FLYOVER_CLEARANCE_Y;
+    // Climb cleanly ~9m upward while holding straight over the platform axis for the first half, then bank into cruise
+    const climbY = Math.sin(u * Math.PI * 0.5) * 9.5;
+    const driftBlend = u <= 0.4 ? 0 : ((u - 0.4) / 0.6) * ((u - 0.4) / 0.6);
+    return {
+      active: true,
+      offsetX: startX + (params.baseOffsetX - startX) * driftBlend * 0.55,
+      offsetY: startY + climbY * (1 - driftBlend * 0.35),
+      bankBoost: (params.baseOffsetX >= startX ? -0.22 : 0.22) * smoothU,
+      padAlignment: 1 - smoothU,
+    };
+  }
+
+  // Phase A: Approach & direct overhead pass across the cargo platform
+  const distT = params.platformT - params.rivalT; // >0 approaching pad, 0 right over crate, <0 exiting far edge
+  const lead = Math.max(0.022, params.entryLeadT);
+  const exitTailT = 0.014;
+  if (distT > lead || distT < -exitTailT) {
+    return {
+      active: false,
+      offsetX: params.baseOffsetX,
+      offsetY: params.baseOffsetY,
+      bankBoost: 0,
+      padAlignment: 0,
+    };
+  }
+
+  const targetOverX = params.padOffsetX;
+  const targetOverY = params.padCrateOffsetY + RIVAL_PLATFORM_FLYOVER_CLEARANCE_Y;
+
+  if (distT >= 0) {
+    // Approaching from behind: smoothly converge from corridor/flank arc directly onto (targetOverX, targetOverY)
+    // Reach full lateral alignment slightly BEFORE padT (at 84% of approach) so the rival enters the deck straight and centered!
+    const rawProgress = Math.max(0, Math.min(1, 1 - distT / lead));
+    const alignProgress = Math.max(0, Math.min(1, rawProgress / 0.84));
+    const alignBlend = alignProgress * alignProgress * (3 - 2 * alignProgress);
+    const arcEnvelope = Math.sin(alignProgress * Math.PI) * (1 - alignBlend);
+
+    let arcX = params.approachSideOffset * 0.55 * arcEnvelope;
+    let arcY = params.approachHeightOffset * 0.65 * arcEnvelope + (1 - alignBlend) * 9.0;
+    if (params.approachStyle === 'corkscrew_swoop') {
+      arcX = Math.cos(alignProgress * Math.PI * 1.25) * params.approachSideOffset * 0.45 * (1 - alignBlend);
+      arcY = Math.abs(Math.sin(alignProgress * Math.PI)) * Math.max(10, Math.abs(params.approachHeightOffset) * 0.55) * (1 - alignBlend);
+    }
+
+    const offsetX = params.baseOffsetX + (targetOverX - params.baseOffsetX) * alignBlend + arcX;
+    const offsetY = params.baseOffsetY + (targetOverY - params.baseOffsetY) * alignBlend + arcY;
+    const bankDir = targetOverX >= params.baseOffsetX ? -1 : 1;
+    return {
+      active: true,
+      offsetX,
+      offsetY,
+      bankBoost: bankDir * 0.34 * Math.sin(alignProgress * Math.PI),
+      padAlignment: alignBlend,
+    };
+  }
+
+  // Exiting past platformT if not grabbed yet: stay straight over deck and climb gently
+  const exitU = Math.max(0, Math.min(1, -distT / exitTailT));
+  const smoothExit = exitU * exitU * (3 - 2 * exitU);
+  return {
+    active: true,
+    offsetX: targetOverX + (params.baseOffsetX - targetOverX) * smoothExit * 0.45,
+    offsetY: targetOverY + smoothExit * 8.0,
+    bankBoost: 0,
+    padAlignment: 1 - smoothExit,
+  };
+}
 
 /**
  * Two-phase physical cargo lift-off curve when a rival sweeps over the cargo pad:
@@ -139,18 +259,18 @@ export function computeRivalCargoLiftState(
     const u = p / 0.42;
     const smoothU = u * u * (3 - 2 * u);
     return {
-      scale: platformScale * (1 - 0.18 * smoothU),
-      reelBlend: smoothU * 0.24,
-      liftArcHeight: smoothU * 8.5,
+      scale: platformScale * (1 - 0.14 * smoothU),
+      reelBlend: smoothU * 0.28,
+      liftArcHeight: smoothU * 6.8,
     };
   }
   const v = (p - 0.42) / 0.58;
   const smoothV = v * v * (3 - 2 * v);
-  const startScale = platformScale * 0.82;
+  const startScale = platformScale * 0.86;
   return {
     scale: startScale + (RIVAL_CARGO_TOW_SCALE - startScale) * smoothV,
-    reelBlend: 0.24 + 0.76 * smoothV,
-    liftArcHeight: (1 - smoothV) * 8.5,
+    reelBlend: 0.28 + 0.72 * smoothV,
+    liftArcHeight: (1 - smoothV) * 6.8,
   };
 }
 /** Final 10% of the track to the finish portal: player carrying cargo cannot be overtaken or robbed. */
@@ -234,6 +354,142 @@ export function shouldShowCargoPointerArrow(carrier: CargoCarrier, collected: bo
 }
 
 /**
+ * Chooses which lateral side (-1 left or +1 right) the cargo-carrying rival holds during
+ * formation lock with wide hysteresis so flying near center (offsetX ≈ 0) NEVER flips the rival
+ * back and forth across the player's nose!
+ */
+export function resolveCargoFormationSideSign(
+  playerOffsetX: number,
+  prevSideSign: -1 | 1,
+  flipThreshold = 22
+): -1 | 1 {
+  if (playerOffsetX >= flipThreshold) return -1;
+  if (playerOffsetX <= -flipThreshold) return 1;
+  return prevSideSign;
+}
+
+/**
+ * Pure velocity-driven smooth catch-up controller for a cargo-carrying rival.
+ * Instead of yanking `rival.splineT` backward after movement (which caused visible vibration/jitter),
+ * this smoothly lowers/matches the rival's speed as the player closes in so the rival glides
+ * steadily just ahead/beside the player in the Shift-intercept pocket with ZERO stutter!
+ */
+export function computeSmoothCargoCatchUpSpeedKmh(params: {
+  carrier: CargoCarrier;
+  playerT: number;
+  rivalT: number;
+  playerSpeedKmh: number;
+  baseRivalSpeedKmh: number;
+  stealCooldownSec: number;
+}): { targetSpeedKmh: number; formationLocked: boolean } {
+  if (params.carrier !== 'rival') {
+    return {
+      targetSpeedKmh: params.baseRivalSpeedKmh,
+      formationLocked: false,
+    };
+  }
+  const gapT = params.rivalT - params.playerT;
+  if (params.stealCooldownSec > 0) {
+    // During steal breakaway grace, surge visibly ahead into the player's forward sightline so the chase feels thrilling
+    const breakawayLeadT = CARGO_CARRIER_DESIRED_AHEAD_T + 0.0055;
+    const floorSpeed =
+      gapT < breakawayLeadT
+        ? Math.max(params.baseRivalSpeedKmh, params.playerSpeedKmh * 1.2)
+        : params.baseRivalSpeedKmh;
+    return {
+      targetSpeedKmh: floorSpeed,
+      formationLocked: false,
+    };
+  }
+  if (gapT > CARGO_LOCK_ENGAGE_GAP_T) {
+    return {
+      targetSpeedKmh: params.baseRivalSpeedKmh,
+      formationLocked: false,
+    };
+  }
+
+  // Desired visual lead (~5% sightline right in front of the player's nose: rival ~41m ahead, towed cargo ~29m ahead, 100% visible!)
+  const desiredGapT = CARGO_CARRIER_DESIRED_AHEAD_T;
+  const gapError = desiredGapT - gapT; // <0 when rival is too far ahead -> slow down; >0 when player closes in -> match/pace slightly ahead!
+  const minSpeed = Math.max(180, params.playerSpeedKmh * 0.78);
+  const maxSpeed = params.playerSpeedKmh * (gapT < CARGO_CARRIER_MIN_AHEAD_T ? 1.24 : 1.14);
+  // Smooth deadband around desiredGapT so tiny sub-meter differences stay 100% locked at playerSpeedKmh
+  const deadband = 0.00045;
+  const adjError =
+    Math.abs(gapError) <= deadband
+      ? 0
+      : gapError - Math.sign(gapError) * deadband;
+  const speedCorrection = Math.max(-130, Math.min(165, adjError * 16500));
+  const targetSpeedKmh = Math.max(minSpeed, Math.min(maxSpeed, params.playerSpeedKmh + speedCorrection));
+  return {
+    targetSpeedKmh,
+    formationLocked: true,
+  };
+}
+
+/**
+ * Hard forward-visibility invariant for a cargo-carrying rival:
+ * As long as a rival carries the cargo, they (and the towed cargo crate) NEVER fall behind
+ * the player regardless of plane upgrades or boost — once caught, they stay ~5% right in front
+ * of the player's nose so the cargo is ALWAYS clearly visible when pressing [SHIFT]!
+ */
+export function enforceCargoCarrierAheadOfPlayer(params: {
+  carrier: CargoCarrier;
+  playerT: number;
+  rivalT: number;
+  playerSpeedKmh: number;
+  rivalSpeedKmh: number;
+}): { enforcedRivalT: number; enforcedRivalSpeedKmh: number; pinnedAhead: boolean } {
+  if (params.carrier !== 'rival') {
+    return {
+      enforcedRivalT: params.rivalT,
+      enforcedRivalSpeedKmh: params.rivalSpeedKmh,
+      pinnedAhead: false,
+    };
+  }
+  const minAheadT = Math.min(0.994, params.playerT + CARGO_CARRIER_MIN_AHEAD_T);
+  if (params.rivalT < minAheadT) {
+    return {
+      enforcedRivalT: minAheadT,
+      enforcedRivalSpeedKmh: Math.max(params.rivalSpeedKmh, params.playerSpeedKmh * 1.02),
+      pinnedAhead: true,
+    };
+  }
+  return {
+    enforcedRivalT: params.rivalT,
+    enforcedRivalSpeedKmh: params.rivalSpeedKmh,
+    pinnedAhead: false,
+  };
+}
+
+/**
+ * Computes the immediate forward breakaway state when a rival steals the player's cargo,
+ * placing the thief visibly ahead inside the player's forward sightline with a surging speed
+ * so the cargo NEVER vanishes behind or off-screen and the player feels the chase thrill.
+ */
+export function computeRivalStealBreakawayState(params: {
+  playerT: number;
+  playerOffsetX: number;
+  playerOffsetY: number;
+  playerSpeedKmh: number;
+  rivalT: number;
+  sideSign: -1 | 1;
+}): {
+  targetT: number;
+  targetOffsetX: number;
+  targetOffsetY: number;
+  breakawaySpeedKmh: number;
+} {
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  return {
+    targetT: Math.min(0.992, Math.max(params.rivalT, params.playerT + 0.0044)),
+    targetOffsetX: clamp(params.playerOffsetX + params.sideSign * 9.5, -30, 30),
+    targetOffsetY: clamp(params.playerOffsetY + 2.2, -16, 18),
+    breakawaySpeedKmh: Math.max(params.playerSpeedKmh * 1.24, 540),
+  };
+}
+
+/**
  * Keeps the cargo-carrying rival locked on the same line once the player catches up:
  * the rival cannot pull ahead/outrun the player, and the player cannot accidentally blast past
  * without pressing [SHIFT] to intercept the cargo.
@@ -245,6 +501,7 @@ export function applyCargoCatchUpLock(params: {
   playerSpeedKmh: number;
   rivalSpeedKmh: number;
   stealCooldownSec: number;
+  dt?: number;
 }): { lockedRivalT: number; formationLocked: boolean; lockedRivalSpeedKmh: number } {
   if (params.carrier !== 'rival' || params.stealCooldownSec > 0) {
     return {
@@ -257,8 +514,13 @@ export function applyCargoCatchUpLock(params: {
   if (gapT <= CARGO_LOCK_ENGAGE_GAP_T && gapT >= CARGO_LOCK_BEHIND_GAP_T) {
     const targetT = Math.min(0.994, params.playerT + CARGO_LOCK_TRAIL_GAP_T);
     if (gapT <= CARGO_LOCK_HOLD_GAP_T) {
+      // Smoothly ease into the exact formation lead when dt is provided so the rival NEVER teleports/shudders
+      const lockedT =
+        typeof params.dt === 'number' && params.dt > 0
+          ? params.rivalT + (targetT - params.rivalT) * (1 - Math.exp(-4.5 * Math.min(0.1, params.dt)))
+          : targetT;
       return {
-        lockedRivalT: targetT,
+        lockedRivalT: lockedT,
         formationLocked: true,
         lockedRivalSpeedKmh: params.playerSpeedKmh,
       };
@@ -285,11 +547,17 @@ export function evaluateCargoInterceptPrompt(params: {
   stealCooldownSec: number;
   distToCarrierRival: number;
   formationLocked?: boolean;
+  rivalAheadOfPlayer?: boolean;
+  cargoVisibleOnScreen?: boolean;
 }): CargoGrabPromptInfo {
   if (params.collected || params.carrier !== 'rival') {
     return { canIntercept: false, distM: Infinity };
   }
+  const aheadOk = params.rivalAheadOfPlayer !== false;
+  const visibleOk = params.cargoVisibleOnScreen !== false;
   if (
+    aheadOk &&
+    visibleOk &&
     params.stealCooldownSec <= 0 &&
     (params.formationLocked || params.distToCarrierRival <= PLAYER_RIVAL_INTERCEPT_RADIUS)
   ) {
@@ -484,9 +752,13 @@ export function stepCargoTowInterception(
 
   // next.carrier === 'rival'
   // 1. Shooting down or landing a direct hit on the cargo-carrying rival AUTOMATICALLY picks up the cargo!
-  // 2. Catching up into formation lock (or within intercept radius) and pressing [SHIFT] intercepts the cargo!
+  // 2. Catching up into formation lock (or within intercept radius) while cargo is visibly ahead & on-screen and pressing [SHIFT] intercepts the cargo!
+  const aheadOk = input.rivalAheadOfPlayer !== false;
+  const visibleOk = input.cargoVisibleOnScreen !== false;
   const shiftIntercept =
     input.playerInterceptPressed &&
+    aheadOk &&
+    visibleOk &&
     next.stealCooldownSec <= 0 &&
     (Boolean(input.formationLocked) || input.distToCarrierRival <= PLAYER_RIVAL_INTERCEPT_RADIUS);
 

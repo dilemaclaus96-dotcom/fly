@@ -625,8 +625,8 @@ export function buyMissilePack(
       save,
       reason:
         lang === 'en'
-          ? 'Missiles unlock from the 3rd jet «Typhoon»'
-          : 'Ракеты открываются с 3-го самолёта «Тайфун»',
+          ? 'Missiles unlock from the 3rd jet «Kestrel»'
+          : 'Ракеты открываются с 3-го самолёта «Кречет»',
     };
   }
   if (save.missileStock >= cap) {
@@ -636,8 +636,8 @@ export function buyMissilePack(
       reason:
         cap < MAX_MISSILE_STOCK
           ? lang === 'en'
-            ? `Stock full (${cap}/${cap}). Up to 10 missiles from 4th «Hawk»`
-            : `Запас полон (${cap}/${cap}). До 10 ракет с 4-го самолёта «Ястреб»`
+            ? `Stock full (${cap}/${cap}). Up to 10 missiles from 4th «Altair»`
+            : `Запас полон (${cap}/${cap}). До 10 ракет с 4-го самолёта «Альтаир»`
           : lang === 'en'
           ? `Missile stock full (${MAX_MISSILE_STOCK}/${MAX_MISSILE_STOCK})`
           : `Запас ракет полон (${MAX_MISSILE_STOCK}/${MAX_MISSILE_STOCK})`,

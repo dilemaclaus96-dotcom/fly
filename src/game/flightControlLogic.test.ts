@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PLANES } from './airCatalog';
+import { getLocalizedPlane } from './airI18n';
 import {
   applyCloudDragSpeed,
   CLOUD_DRAG_DURATION_SEC,
   CLOUD_DRAG_SPEED_MULTIPLIER,
+  applyJellyfishSlowSpeed,
+  JELLYFISH_SLOW_DURATION_SEC,
+  JELLYFISH_SLOW_SPEED_MULTIPLIER,
   computeHullControlModifier,
   getShipHandlingProfile,
   shapeSteerInput,
@@ -361,6 +365,64 @@ test('Map 5 volumetric cloud drag reduces speed cleanly inside cloud and recover
   );
   const exitingCloud = applyCloudDragSpeed(600, CLOUD_DRAG_DURATION_SEC * 0.25);
   assert.ok(exitingCloud > deepInCloud && exitingCloud < 600);
+});
+
+test('Map 5 jellyfish contact applies strictly a brief ~10% speed slowdown and recovers cleanly', () => {
+  assert.equal(applyJellyfishSlowSpeed(600, 0), 600);
+  const fullTouch = applyJellyfishSlowSpeed(600, JELLYFISH_SLOW_DURATION_SEC);
+  assert.ok(
+    Math.abs(fullTouch - 600 * JELLYFISH_SLOW_SPEED_MULTIPLIER) < 1e-6,
+    `Expected ~10% slowdown (${600 * JELLYFISH_SLOW_SPEED_MULTIPLIER}), got ${fullTouch}`
+  );
+  assert.ok(JELLYFISH_SLOW_DURATION_SEC > 0.2 && JELLYFISH_SLOW_DURATION_SEC <= 0.65);
+  const recovering = applyJellyfishSlowSpeed(600, JELLYFISH_SLOW_DURATION_SEC * 0.3);
+  assert.ok(recovering > fullTouch && recovering < 600);
+});
+
+test('all 10 spaceships have unique cohesive sci-fi names and hull codes in both EN and RU', () => {
+  assert.equal(PLANES.length, 10);
+  const enNames = new Set<string>();
+  const ruNames = new Set<string>();
+  const codes = new Set<string>();
+  const legacyNames = new Set([
+    'Swift',
+    'Corsair',
+    'Typhoon',
+    'Hawk',
+    'Valkyrie',
+    'Buran',
+    'Phantom',
+    'Mirage',
+    'Striker',
+    'Falcon Gold',
+    'Искра',
+    'Корсар-X',
+    'Тайфун-Сигма',
+    'Ястреб-Зенит',
+    'Валькирия-Нова',
+    'Буран',
+    'Фантом-X',
+    'Мираж-В',
+    'Страйкер',
+    'Сокол-Омега',
+  ]);
+  for (const plane of PLANES) {
+    const en = getLocalizedPlane(plane, 'en');
+    const ru = getLocalizedPlane(plane, 'ru');
+    assert.ok(!legacyNames.has(en.name), `Legacy EN ship name still present: ${en.name}`);
+    assert.ok(!legacyNames.has(ru.name), `Legacy RU ship name still present: ${ru.name}`);
+    assert.ok(!/[0-9]/.test(en.name), `EN ship name must not contain digits: ${en.name}`);
+    assert.ok(!/[0-9]/.test(ru.name), `RU ship name must not contain digits: ${ru.name}`);
+    assert.ok(!/-[A-Za-zА-Яа-я0-9]+$/.test(en.name), `EN ship name must not have trailing suffix: ${en.name}`);
+    assert.ok(!/-[A-Za-zА-Яа-я0-9]+$/.test(ru.name), `RU ship name must not have trailing suffix: ${ru.name}`);
+    assert.equal(en.modelCode, ru.modelCode, `Hull code mismatch for ${plane.id}`);
+    enNames.add(en.name);
+    ruNames.add(ru.name);
+    codes.add(en.modelCode);
+  }
+  assert.equal(enNames.size, 10);
+  assert.equal(ruNames.size, 10);
+  assert.equal(codes.size, 10);
 });
 
 

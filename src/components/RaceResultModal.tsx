@@ -4,7 +4,6 @@ import {
   Flame,
   Home,
   Lock,
-  Music,
   Plane,
   Play,
   PlayCircle,
@@ -106,13 +105,13 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
             </h2>
             <p className="mt-1 text-xs font-medium text-sky-300">{planeName}</p>
 
-            {onToggleSound && onToggleMusic && (
-              <div className="mt-4 grid grid-cols-2 gap-2">
+            {onToggleSound && (
+              <div className="mt-4">
                 <button
                   type="button"
                   data-pause-sound="true"
                   onClick={() => onToggleSound(!soundEnabled)}
-                  className={`hud-chamfer-sm flex cursor-pointer items-center justify-center gap-1.5 border py-2 text-[11px] font-bold uppercase tracking-[0.06em] transition ${
+                  className={`hud-chamfer-sm flex w-full cursor-pointer items-center justify-center gap-1.5 border py-2 text-[11px] font-bold uppercase tracking-[0.06em] transition ${
                     soundEnabled
                       ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
                       : 'border-rose-400/45 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
@@ -121,21 +120,6 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
                   {soundEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
                   <span>
                     {ui.sound}: {soundEnabled ? ui.soundOn : ui.soundOff}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  data-pause-music="true"
-                  onClick={() => onToggleMusic(!musicEnabled)}
-                  className={`hud-chamfer-sm flex cursor-pointer items-center justify-center gap-1.5 border py-2 text-[11px] font-bold uppercase tracking-[0.06em] transition ${
-                    musicEnabled
-                      ? 'border-[#f5c249]/50 bg-[#f5c249]/15 text-[#fde68a] hover:bg-[#f5c249]/25'
-                      : 'border-rose-400/45 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
-                  }`}
-                >
-                  <Music className="h-3.5 w-3.5" />
-                  <span>
-                    {ui.music}: {musicEnabled ? ui.soundOn : ui.soundOff}
                   </span>
                 </button>
               </div>

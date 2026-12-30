@@ -117,22 +117,17 @@ test('computeElectricShockShudder vibrates sharply when shocked and resets clean
   assert.ok(fading.intensity < peak.intensity && fading.intensity > 0);
 });
 
-test('computeStormRainAerodynamics generates gusts, drag, control damping, and periodic lightning flashes', () => {
-  const calm = computeStormRainAerodynamics(1.15, 0.4, 0);
-  assert.equal(calm.gustVelX, 0);
-  assert.equal(calm.gustVelY, 0);
-  assert.equal(calm.controlDampMult, 1);
-  assert.equal(calm.speedDragMult, 1);
-  assert.equal(calm.lightningFlash, 0);
-
-  const storm = computeStormRainAerodynamics(1.15, 0.4, 1);
-  assert.ok(Number.isFinite(storm.gustVelX) && Number.isFinite(storm.gustVelY));
-  assert.ok(storm.controlDampMult < 0.95 && storm.controlDampMult >= 0.62);
-  assert.ok(storm.speedDragMult < 0.98 && storm.speedDragMult >= 0.86);
-  assert.ok(storm.lightningFlash > 0.7, `expected lightning peak around t=1.15s, got ${storm.lightningFlash}`);
-
-  const quietGap = computeStormRainAerodynamics(3.5, 0.4, 1);
-  assert.ok(quietGap.lightningFlash < 0.05);
+test('computeStormRainAerodynamics returns strictly neutral handling modifiers so weather never disturbs flight', () => {
+  for (const intensity of [0, 0.5, 1]) {
+    const res = computeStormRainAerodynamics(1.15, 0.4, intensity);
+    assert.equal(res.gustVelX, 0);
+    assert.equal(res.gustVelY, 0);
+    assert.equal(res.turbulenceRollRad, 0);
+    assert.equal(res.turbulencePitchRad, 0);
+    assert.equal(res.controlDampMult, 1);
+    assert.equal(res.speedDragMult, 1);
+    assert.equal(res.lightningFlash, 0);
+  }
 });
 
 test('computeMoltenLavaDripState swells beneath blob then detaches, accelerates downward, and fades', () => {

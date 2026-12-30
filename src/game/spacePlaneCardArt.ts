@@ -13,16 +13,16 @@ type AircraftPreview = {
 };
 
 const AIRCRAFT: AircraftPreview[] = [
-  { id: 'strizh_1', code: 'SP-01', body: '#91b8d2', shade: '#17334f', accent: '#62eaff', exhaust: '#39e9ff', wing: 'needle', engines: 1, hardpoints: 0 },
-  { id: 'korsar_2', code: 'CR-02', body: '#8b9daf', shade: '#26374b', accent: '#ffbd73', exhaust: '#ff9556', wing: 'twinboom', engines: 2, hardpoints: 0 },
-  { id: 'typhoon_s', code: 'TS-03', body: '#80b4d2', shade: '#244762', accent: '#56e5ff', exhaust: '#38bdf8', wing: 'swept', engines: 2, hardpoints: 2 },
-  { id: 'yastreb_m', code: 'YZ-04', body: '#b3c1cf', shade: '#455d72', accent: '#ff705f', exhaust: '#ff705f', wing: 'canard', engines: 2, hardpoints: 2 },
-  { id: 'valkyrie_gt', code: 'VN-05', body: '#59778e', shade: '#152e46', accent: '#b9a2ff', exhaust: '#a78bfa', wing: 'forward', engines: 2, hardpoints: 4 },
-  { id: 'buran_9', code: 'BR-06', body: '#a44a53', shade: '#3b263c', accent: '#ffc06d', exhaust: '#ff6b43', wing: 'heavy', engines: 4, hardpoints: 4 },
-  { id: 'phantom_x', code: 'PX-07', body: '#657487', shade: '#1e293b', accent: '#5de2ff', exhaust: '#5de2ff', wing: 'diamond', engines: 2, hardpoints: 4 },
-  { id: 'mirage_v', code: 'MV-08', body: '#7fa4d1', shade: '#1a355a', accent: '#4d9dff', exhaust: '#4d9dff', wing: 'delta', engines: 1, hardpoints: 2 },
-  { id: 'thunder_s', code: 'GS-09', body: '#65617e', shade: '#23253e', accent: '#c2a1ff', exhaust: '#b68cff', wing: 'wide', engines: 4, hardpoints: 4 },
-  { id: 'sokol_x_gold', code: 'SO-10', body: '#515563', shade: '#121722', accent: '#ffd66e', exhaust: '#ffd66e', wing: 'hyper', engines: 2, hardpoints: 4 },
+  { id: 'strizh_1', code: 'VG-01', body: '#91b8d2', shade: '#17334f', accent: '#62eaff', exhaust: '#39e9ff', wing: 'needle', engines: 1, hardpoints: 0 },
+  { id: 'korsar_2', code: 'OR-02', body: '#8b9daf', shade: '#26374b', accent: '#ffbd73', exhaust: '#ff9556', wing: 'twinboom', engines: 2, hardpoints: 0 },
+  { id: 'typhoon_s', code: 'KS-03', body: '#80b4d2', shade: '#244762', accent: '#56e5ff', exhaust: '#38bdf8', wing: 'swept', engines: 2, hardpoints: 2 },
+  { id: 'yastreb_m', code: 'AL-04', body: '#b3c1cf', shade: '#455d72', accent: '#ff705f', exhaust: '#ff705f', wing: 'canard', engines: 2, hardpoints: 2 },
+  { id: 'valkyrie_gt', code: 'NV-05', body: '#59778e', shade: '#152e46', accent: '#b9a2ff', exhaust: '#a78bfa', wing: 'forward', engines: 2, hardpoints: 4 },
+  { id: 'buran_9', code: 'TT-06', body: '#a44a53', shade: '#3b263c', accent: '#ffc06d', exhaust: '#ff6b43', wing: 'heavy', engines: 4, hardpoints: 4 },
+  { id: 'phantom_x', code: 'SP-07', body: '#657487', shade: '#1e293b', accent: '#5de2ff', exhaust: '#5de2ff', wing: 'diamond', engines: 2, hardpoints: 4 },
+  { id: 'mirage_v', code: 'PL-08', body: '#7fa4d1', shade: '#1a355a', accent: '#4d9dff', exhaust: '#4d9dff', wing: 'delta', engines: 1, hardpoints: 2 },
+  { id: 'thunder_s', code: 'EC-09', body: '#65617e', shade: '#23253e', accent: '#c2a1ff', exhaust: '#b68cff', wing: 'wide', engines: 4, hardpoints: 4 },
+  { id: 'sokol_x_gold', code: 'HP-10', body: '#515563', shade: '#121722', accent: '#ffd66e', exhaust: '#ffd66e', wing: 'hyper', engines: 2, hardpoints: 4 },
 ];
 
 function wingMarkup(shape: string): string {

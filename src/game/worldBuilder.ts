@@ -21,9 +21,6 @@ import {
   createLunarCraterTextures,
   createObsidianMeteoriteTextures,
   createOceanReefMeteoriteTextures,
-  createVolumetricCloudCluster,
-  createVolumetricCloudSharedResources,
-  type VolumetricCloudSharedResources,
 } from './mapMeteoriteVisuals';
 import {
   createBlinkingFiveDotMine,
@@ -39,8 +36,11 @@ import {
 } from './map678Visuals';
 import {
   createCooledMagmaStone,
+  createIceMeteoriteAssembly,
+  createIceMeteoriteSharedResources,
   createMap10LavaSharedResources,
   createPureMoltenLavaMass,
+  type IceMeteoriteSharedResources,
   type Map10LavaSharedResources,
 } from './map910Visuals';
 import {
@@ -797,11 +797,11 @@ interface BiomeMats {
   lunarCraterMat?: THREE.Material;
   graphiteMetalMat?: THREE.Material;
   oceanReefMat?: THREE.Material;
-  map5CloudShared?: VolumetricCloudSharedResources | null;
   map5JellyShared?: JellyfishSharedResources | null;
   map6MineShared?: SpaceMineSharedResources | null;
   map7ElectricShared?: ElectricChargeOrbSharedResources | null;
   map8JunkShared?: SpaceJunkSharedResources | null;
+  map9IceShared?: IceMeteoriteSharedResources | null;
   map10LavaShared?: Map10LavaSharedResources | null;
 }
 
@@ -1085,7 +1085,9 @@ function buildBiomeObstacle(
 
   const makeMovingRock = (radius: number, seed: number, mat: THREE.Material = pickMeteorMat(seed)) => {
     if (map.index === 5 && mats.map5JellyShared) {
-      // Map 5: ZERO meteorites — majestic undulating jellyfish upright in the flight lane!
+      // Map 5: ZERO meteorites — majestic undulating electric jellyfish upright in the flight lane!
+      isElectricHazard = true;
+      electricRadius = Math.max(electricRadius ?? 0, radius * 1.48);
       return createJellyfishAssembly(mats.map5JellyShared, seed, radius * 1.48);
     }
     if (map.index === 6 && mats.map6MineShared) {
@@ -1102,18 +1104,34 @@ function buildBiomeObstacle(
       return mine;
     }
     if (map.index === 7 && mats.map7ElectricShared) {
+      const tierIdx = Math.abs(Math.floor(seed * 17)) % 5;
+      const sizeScale =
+        tierIdx === 0 ? 0.44 : tierIdx === 1 ? 0.72 : tierIdx === 2 ? 1.05 : tierIdx === 3 ? 1.48 : 1.92;
+      const orbRadius = radius * sizeScale;
       isElectricHazard = true;
-      electricRadius = Math.max(electricRadius ?? 0, radius * 1.2);
-      const orb = createElectricChargeOrb(mats.map7ElectricShared, seed, radius * 1.06);
+      electricRadius = Math.max(electricRadius ?? 0, orbRadius * 1.18);
+      const orb = createElectricChargeOrb(mats.map7ElectricShared, seed, orbRadius);
       orb.rotation.set(seed * 0.4, seed * 0.7, seed * 0.3);
       spinPivots.push(orb);
       return orb;
     }
     if (map.index === 8 && mats.map8JunkShared) {
-      const junk = createSpaceJunkAssembly(mats.map8JunkShared, seed, radius * 1.05);
+      const tierIdx = Math.abs(Math.floor(seed * 19)) % 5;
+      const junkScale =
+        tierIdx === 0 ? 0.48 : tierIdx === 1 ? 0.76 : tierIdx === 2 ? 1.08 : tierIdx === 3 ? 1.46 : 1.85;
+      const junk = createSpaceJunkAssembly(mats.map8JunkShared, seed, radius * junkScale, 'satellite');
       junk.rotation.set(seed * 0.6, seed * 0.9, seed * 0.4);
       spinPivots.push(junk);
       return junk;
+    }
+    if (map.index === 9 && mats.map9IceShared) {
+      const tierIdx = Math.abs(Math.floor(seed * 23)) % 5;
+      const iceScale =
+        tierIdx === 0 ? 0.50 : tierIdx === 1 ? 0.85 : tierIdx === 2 ? 1.25 : tierIdx === 3 ? 1.72 : 2.15;
+      const iceRock = createIceMeteoriteAssembly(mats.map9IceShared, seed, radius * iceScale);
+      iceRock.rotation.set(seed * 0.7, seed * 1.1, seed * 0.4);
+      spinPivots.push(iceRock);
+      return iceRock;
     }
     if (map.index === 10 && mats.map10LavaShared) {
       if (Math.abs(Math.floor(seed)) % 2 === 0) {
@@ -1131,25 +1149,11 @@ function buildBiomeObstacle(
   };
   void rockMat;
 
-  // Map 5 ONLY: ~55% of non-drone track obstacles become lush Volumetric 3D Storm Clouds
-  // that slow down BOTH player and rivals on pass-through with ZERO damage!
-  const isMap5CloudObstacle =
-    map.index === 5 &&
-    Boolean(mats.map5CloudShared) &&
-    spec.kind !== 'drone_wave' &&
-    spec.kind !== 'aa_flak_curtain' &&
-    spec.id % 5 !== 1 &&
-    spec.id % 5 !== 3;
-  let isCloudHazard = false;
-  let cloudRadius: number | undefined;
+  // Map 5 has ZERO clouds — only realistic bioluminescent jellyfish remain!
+  const isCloudHazard = false;
+  const cloudRadius: number | undefined = undefined;
 
-  if (isMap5CloudObstacle && mats.map5CloudShared) {
-    isCloudHazard = true;
-    const rad = Math.max(19, Math.min(30, (spec.pillarRadius || 12) * 1.55));
-    cloudRadius = rad;
-    const cloudCluster = createVolumetricCloudCluster(mats.map5CloudShared, spec.id * 37 + 5, rad);
-    group.add(cloudCluster);
-  } else if (spec.kind === 'drone_wave' || spec.kind === 'aa_flak_curtain') {
+  if (spec.kind === 'drone_wave' || spec.kind === 'aa_flak_curtain') {
     // Sleek futuristic enemy interceptor drone squadron (no boxy turrets or arches!)
     const droneCount = spec.kind === 'drone_wave' ? 3 : 2;
     for (let i = 0; i < droneCount; i++) {
@@ -2271,12 +2275,10 @@ export function buildRaceWorld(
     });
   }
 
-  // Map 5 ONLY: volumetric 3D storm clouds + wet bioluminescent ocean-reef meteorite obstacles
+  // Map 5 ONLY: ultra-detailed translucent jellyfish (ZERO clouds!) + ocean-reef fallback material
   let map5OceanReefMat: THREE.MeshStandardMaterial | undefined;
-  let map5CloudShared: VolumetricCloudSharedResources | null = null;
   let map5JellyShared: JellyfishSharedResources | null = null;
   if (map.index === 5) {
-    map5CloudShared = createVolumetricCloudSharedResources(registerWorldTex);
     map5JellyShared = createJellyfishSharedResources(registerWorldTex);
     const oTex = createOceanReefMeteoriteTextures(registerWorldTex);
     map5OceanReefMat = new THREE.MeshStandardMaterial({
@@ -2312,6 +2314,12 @@ export function buildRaceWorld(
     map8JunkShared = createSpaceJunkSharedResources(registerWorldTex);
   }
 
+  // Map 9 ONLY: Glacial crystalline ice meteorites in snowstorm
+  let map9IceShared: IceMeteoriteSharedResources | null = null;
+  if (map.index === 9) {
+    map9IceShared = createIceMeteoriteSharedResources(registerWorldTex);
+  }
+
   // Map 10 ONLY: Pure molten dripping lava masses + dark cooled solidified magma stones
   let map10LavaShared: Map10LavaSharedResources | null = null;
   if (map.index === 10) {
@@ -2343,11 +2351,11 @@ export function buildRaceWorld(
     lunarCraterMat: map4LunarCraterMat,
     graphiteMetalMat: map4GraphiteMetalMat,
     oceanReefMat: map5OceanReefMat,
-    map5CloudShared,
     map5JellyShared,
     map6MineShared,
     map7ElectricShared,
     map8JunkShared,
+    map9IceShared,
     map10LavaShared,
   };
 
@@ -2358,8 +2366,6 @@ export function buildRaceWorld(
 
   const encounterSpecs = buildMapEncounterSpecs(map, profile.archGapRadius, profile.damageScale);
   for (const spec of encounterSpecs) {
-    // Map 9: Zero meteorites or obstacles — heavy rain & low visibility is the sole hazard!
-    if (map.index === 9) continue;
     // Guarantee ZERO meteorites or obstacles sit on or swing across the cargo platform pickup area!
     if (Math.abs(spec.t - cargoNode.t) < 0.052) continue;
     const obsNode = buildBiomeObstacle(
@@ -2381,64 +2387,80 @@ export function buildRaceWorld(
     obstacles.push(obsNode);
   }
 
-  // 5b. High-detail Military-Grade Levitating Orbital Rail-Defense Turrets (PBR hull armor, ion thruster pods, electro-optic sensor & twin rail-plasma cannons!)
+  // 5b. High-detail Military-Grade Levitating Orbital Rail-Defense Turrets (Map 9: Cryo/Ice Crystal Defense Turrets!)
+  const isMap9CryoTurret = map.index === 9;
   const turrets: TurretNode[] = [];
   const turretCount = Math.max(2, Math.min(5, profile.turretCount || 3));
   const turretArmorMat = new THREE.MeshPhysicalMaterial({
-    color: 0x8fa5bf,
+    color: isMap9CryoTurret ? 0xc8e8f8 : 0x8fa5bf,
     map: orbitalHullTiled,
     bumpMap: textures.bumpTex,
     bumpScale: 0.52,
-    metalness: 0.58,
-    roughness: 0.34,
-    emissive: 0x0c1726,
-    emissiveIntensity: 0.38,
-    clearcoat: 0.32,
-    clearcoatRoughness: 0.26,
+    metalness: isMap9CryoTurret ? 0.36 : 0.58,
+    roughness: isMap9CryoTurret ? 0.22 : 0.34,
+    emissive: isMap9CryoTurret ? 0x0d2f4a : 0x0c1726,
+    emissiveIntensity: isMap9CryoTurret ? 0.45 : 0.38,
+    clearcoat: isMap9CryoTurret ? 0.92 : 0.32,
+    clearcoatRoughness: isMap9CryoTurret ? 0.1 : 0.26,
   });
   const turretGunmetalMat = new THREE.MeshPhysicalMaterial({
-    color: 0xb6c7dc,
+    color: isMap9CryoTurret ? 0xe0f5ff : 0xb6c7dc,
     map: hydroSteelTiled,
     bumpMap: textures.bumpTex,
     bumpScale: 0.42,
-    metalness: 0.7,
-    roughness: 0.26,
-    emissive: 0x0e1826,
-    emissiveIntensity: 0.28,
-    clearcoat: 0.28,
-    clearcoatRoughness: 0.22,
+    metalness: isMap9CryoTurret ? 0.48 : 0.7,
+    roughness: isMap9CryoTurret ? 0.16 : 0.26,
+    emissive: isMap9CryoTurret ? 0x164e63 : 0x0e1826,
+    emissiveIntensity: isMap9CryoTurret ? 0.38 : 0.28,
+    clearcoat: isMap9CryoTurret ? 0.96 : 0.28,
+    clearcoatRoughness: isMap9CryoTurret ? 0.08 : 0.22,
   });
   const turretDarkChassisMat = new THREE.MeshStandardMaterial({
-    color: 0x2f3c4e,
+    color: isMap9CryoTurret ? 0x264c6b : 0x2f3c4e,
     bumpMap: textures.bumpTex,
     bumpScale: 0.34,
     metalness: 0.54,
-    roughness: 0.44,
-    emissive: 0x070d16,
-    emissiveIntensity: 0.25,
+    roughness: isMap9CryoTurret ? 0.32 : 0.44,
+    emissive: isMap9CryoTurret ? 0x0a1e30 : 0x070d16,
+    emissiveIntensity: 0.28,
   });
   const turretCopperCoilMat = new THREE.MeshPhysicalMaterial({
-    color: 0xd97706,
-    metalness: 0.92,
-    roughness: 0.2,
-    emissive: 0x5c1d0c,
-    emissiveIntensity: 0.45,
-    clearcoat: 0.35,
+    color: isMap9CryoTurret ? 0x67e8f9 : 0xd97706,
+    metalness: isMap9CryoTurret ? 0.35 : 0.92,
+    roughness: isMap9CryoTurret ? 0.12 : 0.2,
+    emissive: isMap9CryoTurret ? 0x38bdf8 : 0x5c1d0c,
+    emissiveIntensity: isMap9CryoTurret ? 0.95 : 0.45,
+    clearcoat: isMap9CryoTurret ? 1.0 : 0.35,
   });
   const turretAccentMat = new THREE.MeshBasicMaterial({
-    color: 0xff2d48,
+    color: isMap9CryoTurret ? 0x67e8f9 : 0xff2d48,
     toneMapped: false,
   });
   const turretHeatVentMat = new THREE.MeshBasicMaterial({
-    color: 0xff7a22,
+    color: isMap9CryoTurret ? 0x38bdf8 : 0xff7a22,
     toneMapped: false,
   });
   const turretRepulsorMat = new THREE.MeshBasicMaterial({
-    color: 0x38f2ff,
+    color: isMap9CryoTurret ? 0xbae6fd : 0x38f2ff,
     transparent: true,
     opacity: 0.88,
     toneMapped: false,
   });
+  const cryoCrystalMat = isMap9CryoTurret
+    ? new THREE.MeshPhysicalMaterial({
+        color: 0xb9f2ff,
+        metalness: 0.08,
+        roughness: 0.08,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        iridescence: 0.6,
+        emissive: 0x0ea5e9,
+        emissiveIntensity: 0.72,
+        transparent: true,
+        opacity: 0.88,
+      })
+    : null;
+  const cryoCrystalGeo = isMap9CryoTurret ? new THREE.ConeGeometry(0.62, 3.6, 5) : null;
 
   // 6. NO start portal (open deep-space launch!) + COLOSSAL mesmerizing astral finish jumpgate portal!
   void createStartFinishGantry;
@@ -2637,7 +2659,7 @@ export function buildRaceWorld(
     headGroup.add(sensorBezel);
 
     const beaconMat = new THREE.MeshBasicMaterial({
-      color: 0xff2d48,
+      color: isMap9CryoTurret ? 0x67e8f9 : 0xff2d48,
       toneMapped: false,
     });
     // Precision laser-rangefinder optic (right) + secondary cyan FLIR thermal optic (left)
@@ -2662,11 +2684,11 @@ export function buildRaceWorld(
     const muzzleLeft = new THREE.Object3D();
     const muzzleRight = new THREE.Object3D();
     const muzzleFlashLeftMat = new THREE.MeshBasicMaterial({
-      color: 0xff2d48,
+      color: isMap9CryoTurret ? 0x67e8f9 : 0xff2d48,
       toneMapped: false,
     });
     const muzzleFlashRightMat = new THREE.MeshBasicMaterial({
-      color: 0xff2d48,
+      color: isMap9CryoTurret ? 0x67e8f9 : 0xff2d48,
       toneMapped: false,
     });
 
@@ -2719,6 +2741,24 @@ export function buildRaceWorld(
       const anchor = bIdx === 0 ? muzzleLeft : muzzleRight;
       anchor.position.set(sx, -0.05, 9.45);
       headGroup.add(anchor);
+    }
+
+    // Map 9 Cryo Turret: 5 translucent glacier crystal capacitor spires framing the armor
+    if (isMap9CryoTurret && cryoCrystalGeo && cryoCrystalMat) {
+      const spireSpecs: Array<[number, number, number, number, number, number, number]> = [
+        [-2.75, 2.75, -1.05, -0.35, 0.2, 0.58, 1.05],
+        [2.75, 2.75, -1.05, -0.35, -0.2, -0.58, 1.05],
+        [-3.45, 0.85, -2.55, -0.82, 0.15, 0.65, 0.85],
+        [3.45, 0.85, -2.55, -0.82, -0.15, -0.65, 0.85],
+        [0, 4.95, -0.25, -0.18, 0, 0, 1.15],
+      ];
+      for (const [px, py, pz, rx, ry, rz, sc] of spireSpecs) {
+        const spire = new THREE.Mesh(cryoCrystalGeo, cryoCrystalMat);
+        spire.position.set(px, py, pz);
+        spire.rotation.set(rx, ry, rz);
+        spire.scale.setScalar(sc);
+        headGroup.add(spire);
+      }
     }
 
     g.add(headGroup);

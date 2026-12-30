@@ -89,25 +89,81 @@
 }
 
 .hud-grid-bg {
-  background-image: linear-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
-  background-size: 24px 24px;
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.04) 0%, transparent 58%);
 }
 
-@keyframes flysAddGlow {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(245, 194, 73, 0.25), inset 0 0 8px rgba(245, 194, 73, 0.08);
-    border-color: rgba(245, 194, 73, 0.55);
-  }
-  50% {
-    box-shadow: 0 0 14px 1px rgba(253, 224, 71, 0.45), inset 0 0 12px rgba(253, 224, 71, 0.18);
-    border-color: rgba(253, 224, 71, 0.95);
-  }
+.cockpit-shell {
+  background: linear-gradient(180deg, rgba(18, 20, 26, 0.86) 0%, rgba(11, 12, 17, 0.93) 100%);
+  box-shadow:
+    0 16px 42px rgba(0, 0, 0, 0.64),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
-.flys-add-btn {
-  animation: flysAddGlow 2.2s ease-in-out infinite;
+.cockpit-bar {
+  background: linear-gradient(180deg, rgba(20, 22, 29, 0.86) 0%, rgba(12, 13, 19, 0.92) 100%);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.54),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.flys-currency-pill {
+  background: linear-gradient(180deg, rgba(22, 24, 31, 0.94) 0%, rgba(13, 14, 20, 0.96) 100%);
+  box-shadow:
+    0 0 12px rgba(212, 175, 85, 0.24),
+    0 4px 14px rgba(0, 0, 0, 0.44),
+    inset 0 1px 0 rgba(235, 207, 134, 0.26);
+}
+
+.flys-currency-pill:hover {
+  box-shadow:
+    0 0 18px rgba(232, 198, 108, 0.4),
+    0 6px 16px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(250, 228, 168, 0.42);
+}
+
+.cta-launch-btn {
+  background: linear-gradient(135deg, #008eb3 0%, #0072d6 52%, #0058e6 100%);
+  box-shadow:
+    0 8px 24px rgba(0, 114, 214, 0.36),
+    0 2px 6px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(168, 224, 255, 0.65),
+    inset 0 -2.5px 0 rgba(0, 44, 128, 0.85);
+}
+
+.cta-launch-btn:hover {
+  background: linear-gradient(135deg, #00a2cc 0%, #0b80ea 52%, #1368ff 100%);
+  box-shadow:
+    0 10px 28px rgba(0, 132, 255, 0.48),
+    0 2px 8px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(210, 240, 255, 0.85),
+    inset 0 -2.5px 0 rgba(0, 44, 128, 0.8);
+}
+
+.cta-launch-btn:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+.cta-fly-orange {
+  background: linear-gradient(135deg, #ff8533 0%, #f95716 52%, #d93604 100%);
+  box-shadow:
+    0 8px 24px rgba(249, 87, 22, 0.42),
+    0 2px 6px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 224, 196, 0.72),
+    inset 0 -2.5px 0 rgba(128, 30, 0, 0.82);
+}
+
+.cta-fly-orange:hover {
+  background: linear-gradient(135deg, #ff964d 0%, #ff6828 52%, #e83e08 100%);
+  box-shadow:
+    0 10px 28px rgba(249, 100, 22, 0.56),
+    0 2px 8px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 238, 220, 0.86),
+    inset 0 -2.5px 0 rgba(128, 30, 0, 0.78);
+}
+
+.cta-fly-orange:active {
+  transform: translateY(1px) scale(0.985);
 }
 
 /* Planes 8, 9, and 10 match all other models with no special golden card glow */
@@ -117,17 +173,23 @@
   filter: none;
 }
 
-/* Selected aircraft card: unmistakable electric-blue frame, distinct from rarity colors. */
+/* Selected aircraft/track card: crisp ember-orange highlight + clean depth shadow */
 .plane-active-blue {
-  filter: drop-shadow(0 0 7px rgba(56, 189, 248, 0.88))
-    drop-shadow(0 0 17px rgba(14, 165, 233, 0.52));
+  filter: drop-shadow(0 0 12px rgba(249, 115, 22, 0.36))
+    drop-shadow(0 8px 20px rgba(0, 0, 0, 0.64));
 }
 
 .plane-active-blue.plane-glow-mirage,
 .plane-active-blue.plane-glow-striker,
 .plane-active-blue.plane-glow-falcon {
-  filter: drop-shadow(0 0 7px rgba(56, 189, 248, 0.92))
-    drop-shadow(0 0 18px rgba(14, 165, 233, 0.62));
+  filter: drop-shadow(0 0 12px rgba(249, 115, 22, 0.38))
+    drop-shadow(0 8px 20px rgba(0, 0, 0, 0.66));
+}
+
+/* Selected aircraft card: crisp white highlight + clean depth shadow */
+.plane-active-white {
+  filter: drop-shadow(0 0 12px rgba(255, 255, 255, 0.28))
+    drop-shadow(0 8px 20px rgba(0, 0, 0, 0.64));
 }
 
 /* Holographic Alien Atlas Cards (Common / Rare / Epic / Legendary) */

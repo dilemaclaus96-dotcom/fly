@@ -729,4 +729,25 @@ export function applyCloudDragSpeed(
   return baseSpeedKmh * speedMult;
 }
 
+// ============================================================================
+// MAP 5 JELLYFISH BRIEF CONTACT SLOWDOWN (~10% SPEED DIP FOR ~0.45s, NO SHOCK!)
+// ============================================================================
 
+export const JELLYFISH_SLOW_DURATION_SEC = 0.45;
+export const JELLYFISH_SLOW_SPEED_MULTIPLIER = 0.90;
+
+/**
+ * Computes effective target flight speed when touching a Map 5 jellyfish.
+ * Applies strictly a brief ~10% speed slowdown for a fraction of a second (~0.45s)
+ * with ZERO electric shock, ZERO damage, and smooth return to 100% speed.
+ */
+export function applyJellyfishSlowSpeed(
+  baseSpeedKmh: number,
+  jellyfishSlowTimer: number
+): number {
+  if (jellyfishSlowTimer <= 0) return baseSpeedKmh;
+  const activeRatio = Math.min(1, Math.max(0, jellyfishSlowTimer / JELLYFISH_SLOW_DURATION_SEC));
+  const slowBlend = activeRatio >= 0.45 ? 1 : activeRatio / 0.45;
+  const speedMult = 1 - (1 - JELLYFISH_SLOW_SPEED_MULTIPLIER) * slowBlend;
+  return baseSpeedKmh * speedMult;
+}

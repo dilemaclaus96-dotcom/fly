@@ -457,11 +457,11 @@ function normalizeShipTemplate(rawScene: THREE.Group, def: PlaneDef, spec: Stars
             roughnessMap: m.roughnessMap,
             metalnessMap: m.metalnessMap,
             metalness: m.metalnessMap ? 1.0 : m.metalness,
-            roughness: m.roughnessMap ? 1.0 : m.roughness,
-            clearcoat: glossy ? 0.72 : 0.1,
-            clearcoatRoughness: glossy ? 0.08 : 0.34,
-            reflectivity: glossy ? 0.95 : 0.55,
-            envMapIntensity: glossy ? 1.5 : 1.05,
+            roughness: m.roughnessMap ? 1.0 : Math.max(m.roughness, 0.16),
+            clearcoat: glossy ? 0.58 : 0.1,
+            clearcoatRoughness: glossy ? 0.11 : 0.34,
+            reflectivity: glossy ? 0.84 : 0.55,
+            envMapIntensity: glossy ? 1.22 : 0.94,
             emissive: new THREE.Color(0xffffff),
             emissiveMap: m.map,
             emissiveIntensity: spec.emissiveBoost,
@@ -470,8 +470,8 @@ function normalizeShipTemplate(rawScene: THREE.Group, def: PlaneDef, spec: Stars
           phys.needsUpdate = true;
           return phys;
         }
-        // Preserve authored Blender PBR materials: true metallic alloys (silver/titanium/steel/chrome)
-        // keep crisp metallic sheen (ZERO plastic look!), while painted hulls keep saturated aerospace color!
+        // Preserve authored Blender PBR materials: authentic metallic alloys & glossy dark hulls
+        // with balanced reflections (crisp aerospace feel, never flat matte figurines or blinding glare).
         const isMirrorGlass = m.roughness < 0.08 || /glass|window|mirror/i.test(m.name || '');
         const isTrueMetal =
           !isMirrorGlass &&
@@ -482,17 +482,17 @@ function normalizeShipTemplate(rawScene: THREE.Group, def: PlaneDef, spec: Stars
           metalness: isMirrorGlass
             ? m.metalness
             : isTrueMetal
-            ? Math.min(0.94, Math.max(0.62, m.metalness))
-            : Math.min(m.metalness, 0.35),
+            ? Math.min(0.88, Math.max(0.58, m.metalness))
+            : Math.min(m.metalness, 0.32),
           roughness: isMirrorGlass
             ? m.roughness
             : isTrueMetal
-            ? Math.max(0.14, Math.min(0.36, m.roughness))
+            ? Math.max(0.2, Math.min(0.38, m.roughness))
             : Math.max(m.roughness, 0.28),
-          clearcoat: isMirrorGlass ? 1.0 : spec.isGlossyHull ? 0.85 : isTrueMetal ? 0.24 : 0.22,
-          clearcoatRoughness: isMirrorGlass ? 0.02 : spec.isGlossyHull ? 0.05 : 0.20,
-          reflectivity: isMirrorGlass ? 0.98 : isTrueMetal ? 0.86 : 0.50,
-          envMapIntensity: isMirrorGlass ? 1.65 : isTrueMetal ? 1.15 : spec.isGlossyHull ? 1.05 : 0.62,
+          clearcoat: isMirrorGlass ? 1.0 : spec.isGlossyHull ? 0.65 : isTrueMetal ? 0.2 : 0.2,
+          clearcoatRoughness: isMirrorGlass ? 0.04 : spec.isGlossyHull ? 0.09 : isTrueMetal ? 0.22 : 0.24,
+          reflectivity: isMirrorGlass ? 0.94 : isTrueMetal ? 0.78 : spec.isGlossyHull ? 0.84 : 0.5,
+          envMapIntensity: isMirrorGlass ? 1.35 : isTrueMetal ? 0.9 : spec.isGlossyHull ? 0.88 : 0.6,
           emissive: hasOwnEmissive ? m.emissive.clone() : new THREE.Color(0x000000),
           emissiveIntensity: hasOwnEmissive ? m.emissiveIntensity : 0,
           flatShading: false,

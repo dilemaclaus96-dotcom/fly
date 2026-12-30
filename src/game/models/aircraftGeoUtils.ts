@@ -1332,123 +1332,40 @@ export function createRecessedStarshipExhaust(
   const innerColor = new THREE.Color(flameColorHex);
   const hotCoreColor = innerColor.clone().lerp(new THREE.Color(0xffffff), 0.48);
 
-  // TRUE RECTANGULAR 2D THRUST-VECTORING PLASMA RIBBON PLUME (Ship #5 rectangular slit nozzle!)
-  if (isSlit) {
-    const slotW = radius * 2.85; // ~0.80m wide rectangular nozzle exit
-    const slotH = radius * 0.54; // ~0.15m tall rectangular nozzle exit
-    const plumeLen = wakeTrail ? 4.4 : 3.4;
+  const glowTex = getNozzleGlowTexture();
 
-    // Rectangular glowing throat bar nestled inside the rectangular stealth nozzle
+  // TRUE RECTANGULAR 2D THRUST-VECTORING VOLUMETRIC PLASMA PLUME (Ship #5 rectangular slit nozzle)
+  if (isSlit) {
+    const slotW = radius * 2.85;
+    const slotH = radius * 0.54;
+    const plumeLen = wakeTrail ? 4.6 : 3.6;
+
+    // Soft glowing throat band nestled inside the rectangular stealth nozzle
     const rectThroat = new THREE.Mesh(
-      new THREE.PlaneGeometry(slotW * 0.96, slotH * 0.92),
+      new THREE.PlaneGeometry(slotW * 1.15, slotH * 1.55),
       new THREE.MeshBasicMaterial({
+        map: glowTex ?? undefined,
         color: hotCoreColor,
         transparent: true,
-        opacity: 0.86,
+        opacity: 0.68,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
+        toneMapped: false,
       })
     );
     rectThroat.position.z = -0.02;
     g.add(rectThroat);
 
-    // Helper: 4-sided rectangular frustum/wedge along local +Y (rotated onto +Z to match engine pulse scaling!)
-    const makeRectWedge = (w0: number, h0: number, w1: number, h1: number, len: number) => {
-      const geo = new THREE.CylinderGeometry(1, 1, len, 4, 1, false);
-      geo.rotateY(Math.PI / 4); // align 4 flat sides strictly with X and Z axes!
-      const pos = geo.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < pos.count; i++) {
-        const py = pos.getY(i);
-        // After flame.rotation.x = Math.PI / 2, local +Y becomes world +Z (tail tip), local -Y becomes nozzle base!
-        const t = THREE.MathUtils.clamp((py + len * 0.5) / len, 0, 1);
-        const curW = THREE.MathUtils.lerp(w0, w1, t) * 0.7071;
-        const curH = THREE.MathUtils.lerp(h0, h1, t) * 0.7071;
-        pos.setX(i, pos.getX(i) * curW);
-        pos.setZ(i, pos.getZ(i) * curH);
-      }
-      geo.computeVertexNormals();
-      return geo;
-    };
-
-    const flame = new THREE.Mesh(
-      makeRectWedge(slotW * 0.94, slotH * 0.90, slotW * 0.10, slotH * 0.14, plumeLen),
-      new THREE.MeshBasicMaterial({
-        color: flameColorHex,
-        transparent: true,
-        opacity: 0.62,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      })
+    const flame = buildPlasmaPlume(
+      radius * 0.56,
+      plumeLen,
+      flameColorHex,
+      2.65,
+      0.66,
+      wakeTrail
     );
-    flame.rotation.x = Math.PI / 2;
-    flame.position.z = plumeLen * 0.5 - 0.03;
-
-    // Saturated rectangular mid ribbon core
-    const midRibbon = new THREE.Mesh(
-      makeRectWedge(slotW * 0.78, slotH * 0.70, slotW * 0.08, slotH * 0.10, plumeLen * 0.76),
-      new THREE.MeshBasicMaterial({
-        color: innerColor,
-        transparent: true,
-        opacity: 0.74,
-        blending: THREE.NormalBlending,
-        depthWrite: false,
-      })
-    );
-    midRibbon.position.y = -plumeLen * 0.12;
-    flame.add(midRibbon);
-
-    // Hot white-tinted rectangular inner jet bar
-    const hotBar = new THREE.Mesh(
-      makeRectWedge(slotW * 0.56, slotH * 0.46, slotW * 0.05, slotH * 0.06, plumeLen * 0.46),
-      new THREE.MeshBasicMaterial({
-        color: hotCoreColor,
-        transparent: true,
-        opacity: 0.84,
-        blending: THREE.NormalBlending,
-        depthWrite: false,
-      })
-    );
-    hotBar.position.y = -plumeLen * 0.27;
-    flame.add(hotBar);
-
-    // Crisp rectangular Mach shock bars spaced along the flat jet sheet
-    const shockMat = new THREE.MeshBasicMaterial({
-      color: innerColor.clone().lerp(new THREE.Color(0xffffff), 0.72),
-      transparent: true,
-      opacity: 0.55,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    for (let d = 0; d < 3; d++) {
-      const shrink = 1 - d * 0.25;
-      const bar = new THREE.Mesh(
-        new THREE.BoxGeometry(slotW * 0.64 * shrink, 0.22 * shrink, slotH * 0.56 * shrink),
-        shockMat
-      );
-      bar.position.y = -plumeLen * 0.30 + d * (plumeLen * 0.22);
-      flame.add(bar);
-    }
-
-    // Long flat rectangular slipstream wake trail behind Ship #5!
-    if (wakeTrail) {
-      const wakeLen = 7.4;
-      const wakeMesh = new THREE.Mesh(
-        makeRectWedge(slotW * 0.76, slotH * 0.58, slotW * 0.08, slotH * 0.08, wakeLen),
-        new THREE.MeshBasicMaterial({
-          color: flameColorHex,
-          transparent: true,
-          opacity: 0.34,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-        })
-      );
-      wakeMesh.position.y = wakeLen * 0.5 - plumeLen * 0.25;
-      flame.add(wakeMesh);
-    }
-
+    flame.position.z = -0.02;
     g.add(flame);
     return { group: g, flame };
   }
@@ -1493,103 +1410,323 @@ export function createRecessedStarshipExhaust(
     }
   }
 
-  // Intense internal burner core glow recessed cleanly inside the engine exit (no rim clipping)
+  // Soft internal burner core glow recessed cleanly inside the engine exit (no rim clipping)
   const throatGlow = new THREE.Mesh(
-    new THREE.CircleGeometry(radius * 0.62, 20),
+    new THREE.PlaneGeometry(radius * 1.95, radius * 1.95),
     new THREE.MeshBasicMaterial({
+      map: glowTex ?? undefined,
       color: flameColorHex,
       transparent: true,
       opacity: 0.72,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
+      toneMapped: false,
     })
   );
   throatGlow.scale.set(sx, sy, 1.0);
   throatGlow.position.z = rimZ - 0.06;
   g.add(throatGlow);
 
-  // Cohesive, richly colored supersonic plasma plume (saturated hue, never blown-out flat white)
-  const plumeLen = wakeTrail ? 4.3 : 3.55;
-  const flameMat = new THREE.MeshBasicMaterial({
-    color: flameColorHex,
-    transparent: true,
-    opacity: 0.56,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.86, plumeLen, 18), flameMat);
-  flame.rotation.x = Math.PI / 2;
-  flame.scale.set(sx, 1.0, sy);
-  flame.position.z = rimZ + plumeLen * 0.5 - 0.06;
-
-  // Saturated mid plasma core (NormalBlending preserves vivid per-ship flame color)
-  const midCone = new THREE.Mesh(
-    new THREE.ConeGeometry(radius * 0.62, plumeLen * 0.78, 16),
-    new THREE.MeshBasicMaterial({
-      color: innerColor,
-      transparent: true,
-      opacity: 0.68,
-      blending: THREE.NormalBlending,
-      depthWrite: false,
-    })
+  // Cohesive soft volumetric GLSL plasma plume aligned directly along +Z out of the nozzle lip
+  const plumeLen = wakeTrail ? 4.8 : 3.75;
+  const flame = buildPlasmaPlume(
+    radius * 0.92,
+    plumeLen,
+    flameColorHex,
+    sx,
+    sy,
+    wakeTrail
   );
-  midCone.position.y = plumeLen * 0.11;
-  flame.add(midCone);
-
-  // Slim intense inner supersonic jet core
-  const coreMesh = new THREE.Mesh(
-    new THREE.ConeGeometry(radius * 0.34, plumeLen * 0.48, 14),
-    new THREE.MeshBasicMaterial({
-      color: hotCoreColor,
-      transparent: true,
-      opacity: 0.78,
-      blending: THREE.NormalBlending,
-      depthWrite: false,
-    })
-  );
-  coreMesh.position.y = plumeLen * 0.25;
-  flame.add(coreMesh);
-
-  // Crisp Mach shock diamonds spaced inside the jet core
-  const diamondGeo = new THREE.OctahedronGeometry(radius * 0.2, 1);
-  const shockMat = new THREE.MeshBasicMaterial({
-    color: innerColor.clone().lerp(new THREE.Color(0xffffff), 0.7),
-    transparent: true,
-    opacity: 0.52,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  for (let d = 0; d < 3; d++) {
-    const diamond = new THREE.Mesh(diamondGeo, shockMat);
-    const shrink = 1 - d * 0.22;
-    diamond.scale.set(shrink * 0.9, shrink * 1.55, shrink * 0.9);
-    diamond.position.y = plumeLen * 0.26 - d * (plumeLen * 0.22);
-    flame.add(diamond);
-  }
-
-  // Luminous jet slipstream wake trail (extra long on Ship #5 as requested)
-  if (wakeTrail) {
-    const wakeLen = 7.6;
-    const wakeMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius * 0.06, radius * 0.62, wakeLen, 14, 1, true),
-      new THREE.MeshBasicMaterial({
-        color: flameColorHex,
-        transparent: true,
-        opacity: 0.38,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      })
-    );
-    wakeMesh.position.y = -wakeLen * 0.5 + plumeLen * 0.22;
-    flame.add(wakeMesh);
-  }
+  flame.position.z = rimZ - 0.02;
 
   g.add(flame);
   return { group: g, flame };
+}
+
+const PLASMA_VERTEX_SHADER = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  varying vec3 vAxisView;
+
+  void main() {
+    vUv = uv;
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    vNormalView = normalize(normalMatrix * normal);
+    vViewDir = normalize(-mvPosition.xyz);
+    vAxisView = normalize((modelViewMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz);
+    gl_Position = projectionMatrix * mvPosition;
+  }
+`;
+
+const PLASMA_FRAGMENT_SHADER = /* glsl */ `
+  uniform float uTime;
+  uniform float uIntensity;
+  uniform vec3 uColor;
+  uniform vec3 uCoreColor;
+  uniform float uEdgePow;
+  uniform float uOpacityScale;
+  uniform float uShockStrength;
+
+  varying vec2 vUv;
+  varying vec3 vNormalView;
+  varying vec3 vViewDir;
+  varying vec3 vAxisView;
+
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
+  float valueNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float amp = 0.52;
+    for (int i = 0; i < 3; i++) {
+      v += amp * valueNoise(p);
+      p = p * 2.07 + vec2(17.1, 31.7);
+      amp *= 0.48;
+    }
+    return v;
+  }
+
+  void main() {
+    float t = clamp(vUv.y, 0.0, 1.0);
+
+    vec3 nView = normalize(vNormalView);
+    vec3 vDir = normalize(vViewDir);
+    float ndv = abs(dot(nView, vDir));
+
+    // Side-view soft Fresnel eliminates harsh cone silhouettes;
+    // when looking down the exhaust axis from behind, softly relax the falloff exponent
+    // so the interior stays visible while the outer edge ALWAYS fades smoothly to 0.0 (zero contour!).
+    float axisAlign = abs(dot(vDir, normalize(vAxisView)));
+    float rearFactor = pow(axisAlign, 1.5);
+    float edgePow = mix(uEdgePow, max(0.85, uEdgePow * 0.55), rearFactor);
+    float edge = pow(ndv, edgePow);
+
+    // Seamless cylindrical noise flowing rapidly downstream along the exhaust axis
+    float ang = vUv.x * 6.2831853;
+    vec2 flowUv1 = vec2(cos(ang) * 1.45 + sin(ang) * 0.45, t * 4.4 - uTime * 9.5);
+    vec2 flowUv2 = vec2(sin(ang) * 2.2 - cos(ang) * 0.85, t * 8.8 - uTime * 15.0);
+    float turb = fbm(flowUv1) * 0.65 + fbm(flowUv2) * 0.35;
+
+    // Smooth ignition out of the nozzle collar + feathery wispy dissolution toward the tail
+    float enter = smoothstep(0.0, 0.11, t);
+    float tailDissolve = pow(max(0.0, 1.0 - t), 1.85);
+    float wispCut = smoothstep(0.08 + t * 0.52, 0.9, turb + (1.0 - t) * 0.58);
+    float axial = enter * tailDissolve * mix(0.62, 1.15, wispCut);
+
+    // Soft standing supersonic Mach shock diamonds pulsing inside the nozzle core
+    float shockWave = pow(0.5 + 0.5 * cos(t * 20.0 - uTime * 2.1), 3.6);
+    float shock = shockWave * pow(max(0.0, 1.0 - t), 2.2) * uShockStrength;
+
+    // Natural temperature gradient: bright tinted core -> rich engine plasma -> translucent wisp tail
+    float coreMix = pow(max(0.0, 1.0 - t), 3.1) * pow(ndv, mix(1.6, 0.95, rearFactor));
+    vec3 tailTint = uColor * vec3(0.42, 0.58, 1.12);
+    vec3 col = mix(tailTint, uColor, smoothstep(0.0, 0.65, 1.0 - t));
+    col = mix(col, uCoreColor, clamp(coreMix * 0.82 + shock * 0.65, 0.0, 1.0));
+
+    float pulse = 0.94 + 0.06 * sin(uTime * 26.0 + turb * 2.8);
+    float alpha = clamp((axial * edge + shock * edge * 0.36) * uOpacityScale * uIntensity * pulse, 0.0, 0.9);
+    if (alpha < 0.004) discard;
+
+    gl_FragColor = vec4(col * (0.9 + shock * 0.45 + coreMix * 0.28), alpha);
+  }
+`;
+
+function createPlumeLatheGeometry(radius: number, length: number, radialSegs = 28): THREE.BufferGeometry {
+  const steps = 18;
+  const pts: THREE.Vector2[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    // Slight supersonic expansion right after nozzle lip, then smooth rounded teardrop taper
+    const swell = Math.sin(Math.min(1, t * 4.2) * Math.PI * 0.5) * 0.14 * (1 - t);
+    const taper = Math.pow(1 - t, 0.62);
+    const r = Math.max(0.018 * radius, radius * (0.86 * taper + swell));
+    const z = -length * 0.05 + t * length * 1.18;
+    pts.push(new THREE.Vector2(r, z));
+  }
+  const geo = new THREE.LatheGeometry(pts, radialSegs);
+  geo.rotateX(Math.PI / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+let cachedNozzleGlowTex: THREE.CanvasTexture | null = null;
+function getNozzleGlowTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedNozzleGlowTex) return cachedNozzleGlowTex;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+    grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+    grad.addColorStop(0.26, 'rgba(255, 255, 255, 0.58)');
+    grad.addColorStop(0.6, 'rgba(255, 255, 255, 0.14)');
+    grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  cachedNozzleGlowTex = new THREE.CanvasTexture(canvas);
+  cachedNozzleGlowTex.colorSpace = THREE.SRGBColorSpace;
+  return cachedNozzleGlowTex;
+}
+
+export function buildPlasmaPlume(
+  radius: number,
+  length: number,
+  flameHex: number,
+  scaleX = 1,
+  scaleY = 1,
+  wakeTrail = false
+): THREE.Mesh {
+  const baseColor = new THREE.Color(flameHex);
+  const coreColor = baseColor.clone().lerp(new THREE.Color(0xffffff), 0.72);
+  const uniformsList: Array<Record<string, THREE.IUniform>> = [];
+
+  const outerMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uIntensity: { value: 0.9 },
+      uColor: { value: baseColor.clone() },
+      uCoreColor: { value: coreColor.clone() },
+      uEdgePow: { value: 2.0 },
+      uOpacityScale: { value: 0.8 },
+      uShockStrength: { value: 0.52 },
+    },
+    vertexShader: PLASMA_VERTEX_SHADER,
+    fragmentShader: PLASMA_FRAGMENT_SHADER,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    toneMapped: false,
+  });
+  uniformsList.push(outerMat.uniforms);
+
+  const outerGeo = createPlumeLatheGeometry(radius * 1.02, length * 1.1, 28);
+  const flame = new THREE.Mesh(outerGeo, outerMat);
+  flame.scale.set(scaleX, scaleY, 1);
+  flame.renderOrder = 12;
+
+  // Soft wide outer atmospheric halo sheath so edges dissolve gently into space
+  const haloMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uIntensity: { value: 0.9 },
+      uColor: { value: baseColor.clone() },
+      uCoreColor: { value: baseColor.clone().lerp(new THREE.Color(0xe0f2fe), 0.3) },
+      uEdgePow: { value: 2.8 },
+      uOpacityScale: { value: 0.42 },
+      uShockStrength: { value: 0.14 },
+    },
+    vertexShader: PLASMA_VERTEX_SHADER,
+    fragmentShader: PLASMA_FRAGMENT_SHADER,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    toneMapped: false,
+  });
+  uniformsList.push(haloMat.uniforms);
+  const haloGeo = createPlumeLatheGeometry(radius * 1.48, length * 1.28, 24);
+  const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+  haloMesh.renderOrder = 11;
+  flame.add(haloMesh);
+
+  // Hot incandescent inner ion core with soft standing Mach shock diamonds
+  const innerMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uIntensity: { value: 0.9 },
+      uColor: { value: baseColor.clone().lerp(new THREE.Color(0xffffff), 0.28) },
+      uCoreColor: { value: new THREE.Color(0xffffff) },
+      uEdgePow: { value: 2.4 },
+      uOpacityScale: { value: 0.85 },
+      uShockStrength: { value: 0.88 },
+    },
+    vertexShader: PLASMA_VERTEX_SHADER,
+    fragmentShader: PLASMA_FRAGMENT_SHADER,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    toneMapped: false,
+  });
+  uniformsList.push(innerMat.uniforms);
+  const innerGeo = createPlumeLatheGeometry(radius * 0.56, length * 0.64, 22);
+  const innerFlame = new THREE.Mesh(innerGeo, innerMat);
+  innerFlame.renderOrder = 13;
+  flame.add(innerFlame);
+
+  // Optional long feathery slipstream wake trail (for Ship #5)
+  if (wakeTrail) {
+    const wakeMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uIntensity: { value: 0.9 },
+        uColor: { value: baseColor.clone() },
+        uCoreColor: { value: baseColor.clone().lerp(new THREE.Color(0xffffff), 0.2) },
+        uEdgePow: { value: 3.1 },
+        uOpacityScale: { value: 0.28 },
+        uShockStrength: { value: 0.08 },
+      },
+      vertexShader: PLASMA_VERTEX_SHADER,
+      fragmentShader: PLASMA_FRAGMENT_SHADER,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.FrontSide,
+      toneMapped: false,
+    });
+    uniformsList.push(wakeMat.uniforms);
+    const wakeGeo = createPlumeLatheGeometry(radius * 0.88, length * 1.95, 22);
+    const wakeMesh = new THREE.Mesh(wakeGeo, wakeMat);
+    wakeMesh.renderOrder = 10;
+    flame.add(wakeMesh);
+  }
+
+  // Soft radial nozzle-lip flare anchoring the plasma stream into the recessed turbine cavity
+  const nozzleTex = getNozzleGlowTexture();
+  if (nozzleTex) {
+    const flare = new THREE.Mesh(
+      new THREE.PlaneGeometry(radius * 2.55, radius * 2.55),
+      new THREE.MeshBasicMaterial({
+        map: nozzleTex,
+        color: baseColor.clone().lerp(new THREE.Color(0xffffff), 0.42),
+        transparent: true,
+        opacity: 0.58,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+      })
+    );
+    flare.position.z = length * 0.01;
+    flare.renderOrder = 14;
+    flame.add(flare);
+  }
+
+  flame.userData.baseScaleX = scaleX;
+  flame.userData.baseScaleY = scaleY;
+  flame.userData.plasmaUniforms = uniformsList;
+  return flame;
 }
 
 /**

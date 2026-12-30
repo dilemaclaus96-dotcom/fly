@@ -35,7 +35,7 @@ type AtlasTab = 'creatures' | 'cosmetics';
 
 function getRarityCardClass(rarity: AlienRarity, unlocked: boolean): string {
   if (!unlocked) {
-    return 'border-white/12 bg-[#111520]/94 hover:border-white/28';
+    return 'border-white/12 bg-[#14161f]/94 hover:border-[#38a6ff]/50';
   }
   switch (rarity) {
     case 'legendary':
@@ -84,35 +84,64 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
   return (
     <div
       data-atlas-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#080b12]/94 p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#090a0f]/92 p-3 sm:p-5"
     >
-      <div className="hud-chamfer hud-grid-bg relative flex h-full max-h-[92vh] w-full max-w-[1340px] flex-col overflow-hidden border border-sky-400/28 bg-[#0e1320] shadow-[0_36px_110px_rgba(0,0,0,0.92)]">
-        <div className="h-[3px] w-full bg-gradient-to-r from-sky-400 via-purple-400 to-[#f5c249]" />
+      <div className="hud-grid-bg relative flex h-full max-h-[92vh] w-full max-w-[1340px] flex-col overflow-hidden rounded-2xl border border-white/14 bg-[#101219] shadow-[0_36px_110px_rgba(0,0,0,0.92)]">
+        <div className="h-[2px] w-full bg-gradient-to-r from-[#007a9e] via-[#38a6ff] to-[#0062ff]" />
 
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/12 bg-[#0a0e18]/92 px-4 py-3 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#14161f]/94 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <span className="h-5 w-1 bg-sky-400" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#38a6ff]/65 bg-gradient-to-br from-[#007a9e] via-[#0072d6] to-[#0062ff] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_2px_14px_rgba(0,118,255,0.34)]">
+              <svg viewBox="0 0 24 24" fill="none" className="h-5 w-5" aria-hidden="true">
+                <rect
+                  x="3.6"
+                  y="4.4"
+                  width="10.4"
+                  height="14.4"
+                  rx="2"
+                  transform="rotate(-11 8.8 11.6)"
+                  fill="rgba(12, 16, 15, 0.92)"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                />
+                <rect
+                  x="9.2"
+                  y="4.2"
+                  width="11.2"
+                  height="15.2"
+                  rx="2.1"
+                  transform="rotate(5 14.8 11.8)"
+                  fill="rgba(12, 16, 15, 0.95)"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                />
+                <path
+                  d="M14.9 8.2L17.1 11.4L14.9 14.6L12.7 11.4L14.9 8.2Z"
+                  fill="currentColor"
+                  fillOpacity="0.95"
+                />
+              </svg>
+            </div>
             <div>
               <h2 className="font-racing text-lg font-bold uppercase tracking-[0.1em] text-[#f6f3ee] sm:text-xl">
                 {ui.atlasTitle}
               </h2>
-              <p className="text-[11px] text-[#94a3b8]">{ui.atlasSubtitle}</p>
+              <p className="text-[11px] text-zinc-400">{ui.atlasSubtitle}</p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             <div
               data-atlas-progress="true"
-              className="hud-chamfer-sm font-mono-num flex items-center gap-1.5 border border-sky-400/35 bg-[#121c2e] px-3 py-1.5 text-xs font-bold text-sky-200"
+              className="font-mono-num flex items-center gap-1.5 rounded-xl border border-[#38a6ff]/60 bg-gradient-to-br from-[#007a9e]/85 via-[#0072d6]/85 to-[#0062ff]/90 px-3 py-1.5 text-xs font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_2px_12px_rgba(0,114,214,0.28)]"
             >
-              <Sparkles className="h-3.5 w-3.5 text-[#f5c249]" />
               <span>
                 {unlockedCount} / {ALIEN_CREATURES.length}
               </span>
             </div>
 
-            <div className="hud-chamfer-sm font-mono-num flex items-center gap-1.5 border border-[#f5c249]/45 bg-[#231d12] px-3 py-1.5 text-xs font-bold text-[#fde047]">
+            <div className="font-mono-num flex items-center gap-1.5 rounded-xl border border-white/14 bg-[#171922] px-3 py-1.5 text-xs font-bold text-[#e7dcc0]">
               <FlysCoin size="xs" />
               <span>
                 {save.flys.toLocaleString(numLocale)} {ui.creditsShort}
@@ -124,7 +153,7 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
               data-atlas-close="true"
               aria-label={closeLabel}
               onClick={onClose}
-              className="btn-chamfer flex h-9 cursor-pointer items-center gap-1.5 border border-white/16 bg-[#1b2232] px-3 text-xs font-bold uppercase tracking-[0.08em] text-[#cbd5e1] transition hover:border-white/40 hover:text-white"
+              className="flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-3 text-xs font-bold uppercase tracking-[0.08em] text-zinc-200 transition hover:border-white/35 hover:bg-white/[0.12] hover:text-white"
             >
               <X className="h-4 w-4" />
               <span className="hidden sm:inline">{closeLabel}</span>
@@ -133,16 +162,16 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
         </div>
 
         {/* Sub-navigation: Tabs + Filters */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0c101b]/90 px-4 py-2.5 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#11131a]/92 px-4 py-2.5 sm:px-6">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               data-atlas-tab="creatures"
               onClick={() => setTab('creatures')}
-              className={`hud-chamfer-sm font-racing cursor-pointer border px-3.5 py-1 text-xs font-bold uppercase tracking-[0.08em] transition ${
+              className={`font-racing cursor-pointer rounded-xl border px-3.5 py-1 text-xs font-bold uppercase tracking-[0.08em] transition ${
                 tab === 'creatures'
-                  ? 'border-sky-400 bg-sky-500/20 text-white'
-                  : 'border-white/12 bg-[#141a28] text-[#94a3b8] hover:text-white'
+                  ? 'border-[#38a6ff]/65 bg-gradient-to-br from-[#007a9e] via-[#0072d6] to-[#0062ff] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_2px_12px_rgba(0,114,214,0.3)]'
+                  : 'border-white/12 bg-white/[0.04] text-zinc-400 hover:text-white'
               }`}
             >
               {ui.atlasCollectionTab} (50)
@@ -151,10 +180,10 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
               type="button"
               data-atlas-tab="cosmetics"
               onClick={() => setTab('cosmetics')}
-              className={`hud-chamfer-sm font-racing cursor-pointer border px-3.5 py-1 text-xs font-bold uppercase tracking-[0.08em] transition ${
+              className={`font-racing cursor-pointer rounded-xl border px-3.5 py-1 text-xs font-bold uppercase tracking-[0.08em] transition ${
                 tab === 'cosmetics'
-                  ? 'border-[#f5c249] bg-[#f5c249]/20 text-[#fef08a]'
-                  : 'border-white/12 bg-[#141a28] text-[#94a3b8] hover:text-white'
+                  ? 'border-orange-400/55 bg-orange-500/80 text-white'
+                  : 'border-white/12 bg-white/[0.04] text-zinc-400 hover:text-white'
               }`}
             >
               {ui.atlasMilestonesTab} ({ATLAS_MILESTONES.length})
@@ -172,10 +201,10 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
                     type="button"
                     data-atlas-rarity={rf}
                     onClick={() => setRarityFilter(rf)}
-                    className={`hud-chamfer-sm cursor-pointer border px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.07em] transition ${
+                    className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.07em] transition ${
                       active
-                        ? 'border-sky-300 bg-sky-500/25 text-white'
-                        : 'border-white/10 bg-[#141926] text-[#94a3b8] hover:border-white/25 hover:text-white'
+                        ? 'border-[#38a6ff]/65 bg-gradient-to-br from-[#007a9e] via-[#0072d6] to-[#0062ff] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]'
+                        : 'border-white/10 bg-white/[0.04] text-zinc-400 hover:border-white/25 hover:text-white'
                     }`}
                   >
                     {label}
@@ -204,7 +233,7 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
                     key={creature.id}
                     data-alien-card={creature.id}
                     data-alien-unlocked={unlocked ? 'true' : 'false'}
-                    className={`hud-chamfer group relative flex flex-col overflow-hidden border transition duration-200 ${getRarityCardClass(
+                    className={`group relative flex flex-col overflow-hidden rounded-2xl border shadow-[0_10px_26px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.1)] transition duration-200 hover:-translate-y-0.5 ${getRarityCardClass(
                       creature.rarity,
                       unlocked
                     )}`}
@@ -219,7 +248,7 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
                     <button
                       type="button"
                       onClick={() => unlocked && setInspected(creature)}
-                      className={`relative aspect-[4/3] w-full overflow-hidden bg-[#090d16] text-left ${
+                      className={`relative aspect-[4/3] w-full overflow-hidden bg-[#0c0e15] text-left ${
                         unlocked ? 'cursor-pointer' : 'cursor-default'
                       }`}
                     >
@@ -242,14 +271,14 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
                           }}
                         />
                       )}
-                      <span className="font-mono-num absolute top-1.5 left-1.5 rounded-xs bg-black/75 px-1.5 py-0.5 text-[10px] font-bold text-slate-200">
+                      <span className="font-mono-num absolute top-2 left-2 rounded-md border border-white/10 bg-[#10121a]/82 px-1.5 py-0.5 text-[10px] font-bold text-zinc-200">
                         #{String(creature.number).padStart(2, '0')}
                       </span>
                       <span
-                        className="absolute top-1.5 right-1.5 rounded-xs border px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.06em]"
+                        className="absolute top-2 right-2 rounded-md border px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.06em]"
                         style={{
-                          borderColor: `${meta.borderCss}88`,
-                          backgroundColor: 'rgba(8,12,20,0.84)',
+                          borderColor: `${meta.borderCss}70`,
+                          backgroundColor: 'rgba(14,16,24,0.84)',
                           color: meta.textCss,
                         }}
                       >
@@ -257,7 +286,7 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
                       </span>
 
                       {scanned && (
-                        <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-xs bg-emerald-950/90 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-300">
+                        <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-md border border-[#38a6ff]/45 bg-[#0a233d]/88 px-1.5 py-0.5 text-[9px] font-bold uppercase text-sky-300">
                           <Radio className="h-2.5 w-2.5" />
                           <span>{ui.atlasScannedBadge}</span>
                         </span>
@@ -265,22 +294,22 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
 
                       {!unlocked && (
                         <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/30">
-                          <Lock className="h-5 w-5 text-slate-400/80" />
-                          <span className="px-2 text-center text-[9px] font-bold uppercase tracking-[0.08em] text-slate-300">
+                          <Lock className="h-5 w-5 text-zinc-400/80" />
+                          <span className="px-2 text-center text-[9px] font-bold uppercase tracking-[0.08em] text-zinc-300">
                             {ui.atlasLockedLabel}
                           </span>
                         </div>
                       )}
 
                       {unlocked && (
-                        <span className="absolute right-1.5 bottom-1.5 flex h-6 w-6 items-center justify-center rounded-xs bg-black/65 text-sky-300 opacity-0 transition group-hover:opacity-100">
+                        <span className="absolute right-2 bottom-2 flex h-6 w-6 items-center justify-center rounded-lg border border-white/15 bg-[#10121a]/80 text-sky-300 opacity-0 transition group-hover:opacity-100">
                           <Eye className="h-3.5 w-3.5" />
                         </span>
                       )}
                     </button>
 
                     {/* Metadata & Action */}
-                    <div className="flex flex-1 flex-col justify-between gap-1.5 p-2.5">
+                    <div className="flex flex-1 flex-col justify-between gap-2 p-3">
                       <div>
                         <div className="font-racing truncate text-xs font-bold uppercase text-[#f6f3ee]">
                           {unlocked
@@ -290,7 +319,7 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
                         <div className="truncate text-[10px] font-medium text-sky-300/85">
                           {loc.habitat}
                         </div>
-                        <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-[#a3afc2]">
+                        <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-zinc-400">
                           {unlocked ? loc.lore : loc.unlockHint}
                         </p>
                       </div>
@@ -299,9 +328,9 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setInspected(creature)}
-                          className="hud-chamfer-sm mt-1 flex w-full cursor-pointer items-center justify-center gap-1 border border-white/14 bg-white/6 py-1 text-[10px] font-bold uppercase tracking-[0.06em] text-slate-200 transition hover:border-sky-400/50 hover:text-white"
+                          className="mt-1 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/14 bg-white/[0.06] py-1.5 text-[10px] font-bold uppercase tracking-[0.06em] text-zinc-200 transition hover:border-[#38a6ff]/55 hover:bg-[#0072d6]/20 hover:text-white"
                         >
-                          <Sparkles className="h-3 w-3 text-[#f5c249]" />
+                          <Sparkles className="h-3 w-3 text-sky-300" />
                           <span className="truncate">{loc.trait}</span>
                         </button>
                       ) : (
@@ -310,10 +339,10 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
                           data-decrypt-alien={creature.id}
                           disabled={!canAfford}
                           onClick={() => onDecryptAlien(creature.id)}
-                          className={`btn-chamfer font-mono-num mt-1 flex w-full cursor-pointer items-center justify-center gap-1 border py-1.5 text-[10px] font-bold uppercase tracking-[0.06em] transition ${
+                          className={`font-mono-num mt-1 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border py-1.5 text-[10px] font-bold uppercase tracking-[0.06em] transition ${
                             canAfford
-                              ? 'border-[#f5c249]/75 bg-[#f5c249]/18 text-[#fde047] hover:bg-[#f5c249]/30'
-                              : 'cursor-not-allowed border-white/10 bg-white/4 text-slate-500'
+                              ? 'border-[#c9ad6a]/45 bg-[#c9ad6a]/14 text-[#edd7a1] hover:border-[#dfc27b]/70 hover:bg-[#c9ad6a]/24 hover:text-[#faf0d2]'
+                              : 'cursor-not-allowed border-white/10 bg-white/[0.04] text-zinc-500'
                           }`}
                         >
                           <Unlock className="h-3 w-3" />
@@ -327,7 +356,7 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
             </div>
           ) : (
             <div className="mx-auto max-w-4xl">
-              <div className="hud-chamfer-sm mb-4 border border-sky-400/30 bg-sky-950/35 px-4 py-2.5 text-xs text-sky-200">
+              <div className="mb-4 rounded-xl border border-sky-400/28 bg-sky-400/[0.08] px-4 py-2.5 text-xs text-sky-200">
                 {ui.atlasCosmeticNote}
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -345,17 +374,17 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
                     <div
                       key={ms.id}
                       data-atlas-milestone={ms.id}
-                      className={`hud-chamfer flex items-center justify-between gap-3 border p-4 ${
+                      className={`flex items-center justify-between gap-3 rounded-2xl border p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] ${
                         equipped
-                          ? 'border-[#f5c249] bg-[#241e12]'
+                          ? 'border-[#38a6ff]/60 bg-[#0072d6]/16'
                           : earned
-                          ? 'border-emerald-400/45 bg-[#121d20]'
-                          : 'border-white/12 bg-[#131824]'
+                          ? 'border-[#38a6ff]/40 bg-[#121926]'
+                          : 'border-white/12 bg-[#14161f]/92'
                       }`}
                     >
                       <div className="flex items-center gap-3">
                         <div
-                          className="hud-chamfer-sm flex h-11 w-11 shrink-0 items-center justify-center border border-white/20"
+                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/16"
                           style={{ backgroundColor: `${ms.accentCss}28` }}
                         >
                           <span
@@ -370,7 +399,7 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
                           <div className="font-racing text-sm font-bold uppercase text-[#f6f3ee]">
                             {title}
                           </div>
-                          <div className="text-[11px] text-[#94a3b8]">{desc}</div>
+                          <div className="text-[11px] text-zinc-400">{desc}</div>
                           <div className="font-mono-num mt-1 text-[10px] font-bold text-sky-300">
                             {reqText}
                           </div>
@@ -382,12 +411,12 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
                         data-equip-milestone={ms.id}
                         disabled={!earned || equipped}
                         onClick={() => onEquipCosmetic(ms.id, ms.kind)}
-                        className={`btn-chamfer font-racing shrink-0 cursor-pointer border px-3.5 py-2 text-[11px] font-bold uppercase tracking-[0.08em] transition ${
+                        className={`font-racing shrink-0 cursor-pointer rounded-xl border px-3.5 py-2 text-[11px] font-bold uppercase tracking-[0.08em] transition ${
                           equipped
-                            ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-300'
+                            ? 'border-[#38a6ff]/45 bg-[#0072d6]/20 text-sky-300'
                             : earned
-                            ? 'border-[#f5c249] bg-[#f5c249]/20 text-[#fde047] hover:bg-[#f5c249]/35'
-                            : 'cursor-not-allowed border-white/10 bg-white/5 text-slate-500'
+                            ? 'border-[#38a6ff]/65 bg-gradient-to-br from-[#007a9e] via-[#0072d6] to-[#0062ff] text-white hover:brightness-110'
+                            : 'cursor-not-allowed border-white/10 bg-white/[0.04] text-zinc-500'
                         }`}
                       >
                         {equipped ? (
@@ -418,7 +447,7 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className={`hud-chamfer relative w-full max-w-md overflow-hidden border-2 p-5 shadow-2xl ${getRarityCardClass(
+              className={`relative w-full max-w-md overflow-hidden rounded-2xl border p-5 shadow-2xl ${getRarityCardClass(
                 inspected.rarity,
                 true
               )}`}
@@ -427,13 +456,13 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
                 type="button"
                 aria-label={closeLabel}
                 onClick={() => setInspected(null)}
-                className="absolute top-3 right-3 flex h-8 w-8 cursor-pointer items-center justify-center rounded-xs border border-white/18 bg-black/60 text-slate-200 hover:text-white"
+                className="absolute top-3.5 right-3.5 flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-white/16 bg-[#10121a]/80 text-zinc-200 transition hover:border-white/35 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
 
               <div className="mb-3 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.12em]">
-                <span className="font-mono-num text-slate-300">
+                <span className="font-mono-num text-zinc-300">
                   #{String(inspected.number).padStart(2, '0')}
                 </span>
                 <span style={{ color: RARITY_META[inspected.rarity].textCss }}>
@@ -441,7 +470,7 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
                 </span>
               </div>
 
-              <div className="hud-chamfer-sm overflow-hidden border border-white/16 bg-[#070b14]">
+              <div className="overflow-hidden rounded-xl border border-white/14 bg-[#0b0d14]">
                 <img
                   src={getAlienPortraitDataUri(inspected)}
                   alt={getLocalizedAlien(inspected, lang).name}
@@ -455,10 +484,10 @@ export const GalacticAtlasModal: React.FC<GalacticAtlasModalProps> = ({
               <div className="mt-1 text-xs font-semibold text-sky-300">
                 {getLocalizedAlien(inspected, lang).habitat}
               </div>
-              <p className="mt-3 text-sm leading-relaxed text-[#dbe4f0]">
+              <p className="mt-3 text-sm leading-relaxed text-zinc-300">
                 {getLocalizedAlien(inspected, lang).lore}
               </p>
-              <div className="hud-chamfer-sm mt-4 border border-[#f5c249]/40 bg-black/35 px-3 py-2 text-xs font-bold text-[#fde68a]">
+              <div className="mt-4 rounded-xl border border-[#38a6ff]/45 bg-gradient-to-br from-[#007a9e]/25 via-[#0072d6]/22 to-[#0062ff]/25 px-3.5 py-2 text-xs font-bold text-white">
                 {getLocalizedAlien(inspected, lang).trait}
               </div>
             </div>

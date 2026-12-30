@@ -642,11 +642,9 @@ const WHITE_ARROW_GLOW_VERTEX = /* glsl */ `
   varying vec3 vNormalView;
   varying vec3 vViewDir;
   varying float vLocalY;
-  varying float vFacetShade;
   void main() {
     vUv = uv;
     vLocalY = position.y;
-    vFacetShade = uv.x;
     vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
     vNormalView = normalize(normalMatrix * normal);
     vViewDir = normalize(-mvPos.xyz);
@@ -661,42 +659,46 @@ const SOFT_ARROW_CORE_FRAGMENT = /* glsl */ `
   varying vec3 vNormalView;
   varying vec3 vViewDir;
   varying float vLocalY;
-  varying float vFacetShade;
   void main() {
-    float h = clamp(vLocalY / 38.0, 0.0, 1.0);
-    // Luminous pure vivid red hologram (ZERO pink, clearly ethereal non-physical beacon!)
-    vec3 baseCol = mix(uColor, vec3(1.0, 0.04, 0.05), 0.58);
-    // Soft downward-sweeping holographic light wave drawing the eye to the crate
-    float sweep = pow(max(0.0, sin((h * 2.4 + uTime * 1.55) * 3.14159265)), 5.0);
-    // Delicate silky hologram scanlines so it reads unmistakably as a projected virtual object
-    float scan = 0.93 + 0.07 * sin(vLocalY * 2.9 + uTime * 4.2);
-    float pulse = 0.93 + 0.07 * sin(uTime * 2.8);
-    // Smooth vertical transparency: airy translucent upper shaft fading richer toward the glowing tip
-    float vertAlpha = mix(0.62, 0.22, pow(h, 0.88));
-    // Soft luminous glow toward the sharp pointer tip
-    float tipBoost = (1.0 - smoothstep(0.0, 0.42, h)) * 0.34;
-    vec3 finalCol = baseCol * (1.12 + tipBoost + sweep * 0.48) * scan * pulse;
-    float alpha = clamp((vertAlpha + sweep * 0.14) * scan, 0.18, 0.72);
-    gl_FragColor = vec4(finalCol, alpha);
+    float h = clamp(vLocalY / 86.0, 0.0, 1.0);
+    vec3 N = normalize(vNormalView);
+    vec3 V = normalize(vViewDir);
+    float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
+
+    // Soft holographic Fresnel glow so it unmistakably reads as a translucent non-physical guidance beacon (ZERO stripes!)
+    float fresnel = pow(1.0 - ndv, 2.0);
+    float coreGlow = pow(ndv, 1.4);
+    float pulse = 0.92 + 0.08 * sin(uTime * 2.8);
+
+    vec3 deepRed = mix(uColor, vec3(0.95, 0.06, 0.08), 0.45);
+    vec3 brightRim = vec3(1.0, 0.34, 0.22);
+    float tipBoost = (1.0 - smoothstep(0.0, 0.28, h)) * 0.42;
+
+    vec3 col = deepRed * (0.78 + 0.32 * coreGlow + tipBoost) + brightRim * (fresnel * 1.15);
+    col *= pulse;
+
+    // Translucent body fading smoothly up the long slender shaft
+    float vertAlpha = mix(0.76, 0.16, pow(h, 0.72));
+    float alpha = clamp(vertAlpha + fresnel * 0.22, 0.14, 0.84);
+    gl_FragColor = vec4(col, alpha);
   }
 `;
 
 /**
- * Builds a single flat razor-clean straight-shaft downward arrow silhouette
- * (zero extrusion back-wall & zero duplicate outline -> strictly ONE crisp holographic arrow!).
+ * Classic sleek LONG procedural translucent red pointer arrow (86m tall slender shaft + crisp tapered cone head).
+ * Built as a single continuous closed LatheGeometry so it reads cleanly from every 360-degree angle with zero inner seams.
  */
 function createGeometricOrigamiArrowGeometry(): THREE.BufferGeometry {
-  const shape = new THREE.Shape();
-  shape.moveTo(0, 0);
-  shape.lineTo(9.5, 14.8);
-  shape.lineTo(2.55, 12.6);
-  shape.lineTo(2.55, 38.0);
-  shape.lineTo(-2.55, 38.0);
-  shape.lineTo(-2.55, 12.6);
-  shape.lineTo(-9.5, 14.8);
-  shape.closePath();
-
-  const geo = new THREE.ShapeGeometry(shape, 1);
+  const profile: THREE.Vector2[] = [
+    new THREE.Vector2(0.01, 0.0),    // razor-sharp downward tip
+    new THREE.Vector2(6.8, 18.8),    // sleek tapered arrowhead cone
+    new THREE.Vector2(6.55, 19.6),   // crisp beveled shoulder
+    new THREE.Vector2(2.05, 19.8),   // clean collar transition to slender shaft
+    new THREE.Vector2(1.75, 56.0),   // long sleek vertical shaft
+    new THREE.Vector2(1.32, 84.5),   // gentle upward taper
+    new THREE.Vector2(0.01, 86.0),   // clean closed top cap
+  ];
+  const geo = new THREE.LatheGeometry(profile, 24);
   geo.computeVertexNormals();
   return geo;
 }
@@ -1118,8 +1120,8 @@ export function buildMapCargoNode(
     fragmentShader: SOFT_ARROW_CORE_FRAGMENT,
     uniforms: pointerArrowGlowUniforms,
     transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
+    depthWrite: true,
+    side: THREE.FrontSide,
   });
 
   const origamiArrowGeo = createGeometricOrigamiArrowGeometry();
@@ -1153,13 +1155,13 @@ export function buildMapCargoNode(
     depthTest: true,
   });
   const glowSprite = new THREE.Sprite(softGlowSpriteMat);
-  glowSprite.position.set(0, 14.5, 0);
-  glowSprite.scale.set(30, 40, 1);
+  glowSprite.position.set(0, 26.0, 0);
+  glowSprite.scale.set(34, 72, 1);
   glowSprite.renderOrder = 11;
   glowGroup.add(glowSprite);
   pointerArrowGroup.add(glowGroup);
 
-  pointerArrowGroup.scale.setScalar(0.92);
+  pointerArrowGroup.scale.setScalar(0.86);
   pointerArrowGroup.position.set(baseCrateWorldPos.x, baseCrateWorldPos.y + 7.2, baseCrateWorldPos.z);
   worldGroup.add(pointerArrowGroup);
 
@@ -1221,7 +1223,7 @@ export function animateCargoInterior(
     // Smooth unmistakable up-down animated pointing wave above the cargo platform!
     const arrowBob = Math.sin(clockSec * 3.1) * 2.5;
     node.pointerArrowGroup.visible = true;
-    node.pointerArrowGroup.scale.setScalar(0.92);
+    node.pointerArrowGroup.scale.setScalar(0.86);
     node.pointerArrowGroup.position.set(
       node.crateGroup.position.x,
       node.crateGroup.position.y + 7.2 + arrowBob,
@@ -1230,9 +1232,9 @@ export function animateCargoInterior(
     if (_cameraPos) {
       const dx = _cameraPos.x - node.pointerArrowGroup.position.x;
       const dz = _cameraPos.z - node.pointerArrowGroup.position.z;
-      node.pointerArrowGroup.rotation.y = Math.atan2(dx, dz) + Math.sin(clockSec * 1.45) * 0.14;
+      node.pointerArrowGroup.rotation.y = Math.atan2(dx, dz) + Math.sin(clockSec * 0.9) * 0.24;
     } else {
-      node.pointerArrowGroup.rotation.y = Math.sin(clockSec * 1.2) * 0.22;
+      node.pointerArrowGroup.rotation.y = clockSec * 0.85;
     }
     node.pointerArrowGlowUniforms.uColor.value.setHex(0xf40e12);
     node.crateAuraUniforms.uColor.value.setHex(0xc8f6ff);
@@ -1241,21 +1243,22 @@ export function animateCargoInterior(
     node.pointerArrowGroup.visible = false;
     node.crateAuraUniforms.uColor.value.setHex(0xc8f6ff);
   } else if (node.state === 'rival_towing') {
-    // Rival intercepted the cargo -> crisp origami glowing red arrow smoothly bobbing up & down above the thief
-    const rivalArrowBob = Math.sin(clockSec * 3.3) * 1.45;
+    // Rival intercepted the cargo -> single steady long 3D glowing red arrow smoothly floating above the thief (ZERO jitter!)
+    const rivalArrowBob = Math.sin(clockSec * 2.4) * 0.65;
     node.pointerArrowGroup.visible = true;
-    node.pointerArrowGroup.scale.setScalar(0.5);
+    node.pointerArrowGroup.scale.setScalar(0.42);
     node.pointerArrowGroup.position.set(
       node.rivalAnchorPos.x,
-      node.rivalAnchorPos.y + 5.2 + rivalArrowBob,
+      node.rivalAnchorPos.y + 5.8 + rivalArrowBob,
       node.rivalAnchorPos.z
     );
     if (_cameraPos) {
       const dx = _cameraPos.x - node.pointerArrowGroup.position.x;
       const dz = _cameraPos.z - node.pointerArrowGroup.position.z;
-      node.pointerArrowGroup.rotation.y = Math.atan2(dx, dz) + Math.sin(clockSec * 1.6) * 0.14;
+      // Gentle fixed 3D three-quarter angle so sculpted beveled depth shines clearly without jitter!
+      node.pointerArrowGroup.rotation.y = Math.atan2(dx, dz) + 0.36;
     } else {
-      node.pointerArrowGroup.rotation.y = Math.sin(clockSec * 1.4) * 0.22;
+      node.pointerArrowGroup.rotation.y = 0.36;
     }
     node.pointerArrowGlowUniforms.uColor.value.setHex(0xf40e12);
     node.crateAuraUniforms.uColor.value.setHex(0xc8e4ff);
@@ -1615,5 +1618,272 @@ export class ElectricTractorBeam {
     this.sparkShip.geometry.dispose();
     (this.sparkShip.material as THREE.Material).dispose();
     (this.sparkCrate.material as THREE.Material).dispose();
+  }
+}
+
+const _shockFrom = new THREE.Vector3();
+const _shockTo = new THREE.Vector3();
+const _shockRight = new THREE.Vector3();
+const _shockUp = new THREE.Vector3();
+const _shockFwd = new THREE.Vector3();
+const _shockArcDir = new THREE.Vector3();
+const _shockPerpA = new THREE.Vector3();
+const _shockPerpB = new THREE.Vector3();
+const _shockSide = new THREE.Vector3();
+const _shockSegDiff = new THREE.Vector3();
+const _shockCamDir = new THREE.Vector3();
+
+/**
+ * Realistic 3D spacecraft electrocution discharge FX:
+ * 6 volumetric crackling lightning arcs jumping across nose, wings, canopy & engines
+ * plus flashing high-voltage contact sparks whenever the player hits an electric jellyfish or orb!
+ */
+export class ShipElectricShockArcs {
+  public readonly group = new THREE.Group();
+  private readonly levels = 4; // 16 segments => 17 vertices
+  private readonly segs = 1 << 4;
+  private readonly arcs: Array<{
+    mesh: THREE.Mesh;
+    posAttr: THREE.BufferAttribute;
+    mat: THREE.ShaderMaterial;
+    pts: Float32Array;
+    halfWidth: number;
+    seedOffset: number;
+    aLocal: [number, number, number];
+    bLocal: [number, number, number];
+  }> = [];
+  private readonly sparks: THREE.Mesh[] = [];
+  private readonly sparkLocals: Array<[number, number, number]> = [
+    [-4.2, 0.3, -0.8],
+    [4.2, 0.3, -0.8],
+    [0.0, 1.35, 3.8],
+    [0.0, 0.9, -4.4],
+    [-2.4, -0.4, 1.6],
+    [2.4, -0.4, 1.6],
+  ];
+
+  constructor() {
+    this.group.name = 'ship-electric-shock-arcs';
+    this.group.visible = false;
+
+    const arcDefs: Array<{
+      a: [number, number, number];
+      b: [number, number, number];
+      w: number;
+      core: number;
+      outer: number;
+      seed: number;
+    }> = [
+      { a: [-5.2, 0.25, -1.2], b: [0.0, 1.4, 4.4], w: 0.44, core: 0xffffff, outer: 0x38e8ff, seed: 11.3 },
+      { a: [5.2, 0.25, -1.2], b: [0.0, 1.4, 4.4], w: 0.44, core: 0xffffff, outer: 0x22d3ee, seed: 47.9 },
+      { a: [-5.0, 0.15, -1.6], b: [5.0, 0.15, -1.6], w: 0.48, core: 0xf0f9ff, outer: 0x60a5fa, seed: 89.1 },
+      { a: [-3.4, 0.85, 0.8], b: [1.8, 0.75, -4.8], w: 0.36, core: 0xf5f3ff, outer: 0x818cf8, seed: 131.7 },
+      { a: [3.4, 0.85, 0.8], b: [-1.8, 0.75, -4.8], w: 0.36, core: 0xffffff, outer: 0x38bdf8, seed: 197.4 },
+      { a: [0.0, 1.65, 2.2], b: [0.0, 0.45, -5.2], w: 0.40, core: 0xffffff, outer: 0x22d3ee, seed: 251.8 },
+    ];
+
+    for (const def of arcDefs) {
+      const vertCount = (this.segs + 1) * 2;
+      const positions = new Float32Array(vertCount * 3);
+      const uvs = new Float32Array(vertCount * 2);
+      const indices: number[] = [];
+      for (let i = 0; i <= this.segs; i++) {
+        const u = i / this.segs;
+        uvs[i * 4] = u;
+        uvs[i * 4 + 1] = 0;
+        uvs[i * 4 + 2] = u;
+        uvs[i * 4 + 3] = 1;
+        if (i < this.segs) {
+          const a = i * 2;
+          indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      const posAttr = new THREE.BufferAttribute(positions, 3);
+      posAttr.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('position', posAttr);
+      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: LIGHTNING_RIBBON_VERTEX,
+        fragmentShader: LIGHTNING_RIBBON_FRAGMENT,
+        uniforms: {
+          uTime: { value: 0 },
+          uIntensity: { value: 1.15 },
+          uColorCore: { value: new THREE.Color(def.core) },
+          uColorOuter: { value: new THREE.Color(def.outer) },
+        },
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 14;
+      this.group.add(mesh);
+      this.arcs.push({
+        mesh,
+        posAttr,
+        mat,
+        pts: new Float32Array((this.segs + 1) * 3),
+        halfWidth: def.w,
+        seedOffset: def.seed,
+        aLocal: def.a,
+        bLocal: def.b,
+      });
+    }
+
+    const sparkGeo = new THREE.OctahedronGeometry(0.45, 0);
+    for (let i = 0; i < this.sparkLocals.length; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: i % 2 === 0 ? 0xe0faff : 0x93c5fd,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const sp = new THREE.Mesh(sparkGeo, mat);
+      sp.renderOrder = 15;
+      this.group.add(sp);
+      this.sparks.push(sp);
+    }
+  }
+
+  public update(
+    shipPos: THREE.Vector3,
+    shipQuat: THREE.Quaternion,
+    strength: number,
+    clockSec: number,
+    camPos: THREE.Vector3,
+    sourcePos?: THREE.Vector3 | null
+  ): void {
+    if (strength <= 0.01) {
+      this.group.visible = false;
+      return;
+    }
+    this.group.visible = true;
+    _shockRight.set(1, 0, 0).applyQuaternion(shipQuat).normalize();
+    _shockUp.set(0, 1, 0).applyQuaternion(shipQuat).normalize();
+    _shockFwd.set(0, 0, 1).applyQuaternion(shipQuat).normalize();
+
+    // Rapid 22 Hz electric crackle strobe
+    const snapSeed = Math.floor(clockSec * 22.0) * 41.7;
+    const flicker = 0.65 + 0.35 * Math.abs(Math.sin(clockSec * 52.0));
+    const intensity = Math.min(1.45, strength * 1.35) * flicker;
+
+    for (let aIdx = 0; aIdx < this.arcs.length; aIdx++) {
+      const arc = this.arcs[aIdx];
+      const [ax, ay, az] = arc.aLocal;
+      const [bx, by, bz] = arc.bLocal;
+
+      // If an external shock source (jellyfish / electric orb) is nearby, anchor the first 2 arcs directly from it to the ship!
+      if (aIdx < 2 && sourcePos && sourcePos.distanceToSquared(shipPos) < 48 * 48) {
+        _shockFrom.copy(sourcePos);
+      } else {
+        _shockFrom
+          .copy(shipPos)
+          .addScaledVector(_shockRight, ax)
+          .addScaledVector(_shockUp, ay)
+          .addScaledVector(_shockFwd, az);
+      }
+      _shockTo
+        .copy(shipPos)
+        .addScaledVector(_shockRight, bx)
+        .addScaledVector(_shockUp, by)
+        .addScaledVector(_shockFwd, bz);
+
+      _shockArcDir.subVectors(_shockTo, _shockFrom);
+      const len = Math.max(0.5, _shockArcDir.length());
+      _shockArcDir.divideScalar(len);
+      _shockPerpA.crossVectors(_shockArcDir, _shockUp);
+      if (_shockPerpA.lengthSq() < 0.01) _shockPerpA.copy(_shockRight);
+      _shockPerpA.normalize();
+      _shockPerpB.crossVectors(_shockArcDir, _shockPerpA).normalize();
+
+      buildMidpointBolt(
+        _shockFrom,
+        _shockTo,
+        arc.pts,
+        this.levels,
+        Math.min(2.1, len * 0.24),
+        _shockPerpA,
+        _shockPerpB,
+        snapSeed + arc.seedOffset
+      );
+
+      arc.mat.uniforms.uTime.value = clockSec;
+      arc.mat.uniforms.uIntensity.value = intensity;
+
+      const arr = arc.posAttr.array as Float32Array;
+      for (let i = 0; i <= this.segs; i++) {
+        const idx = i * 3;
+        const px = arc.pts[idx];
+        const py = arc.pts[idx + 1];
+        const pz = arc.pts[idx + 2];
+        const prevIdx = Math.max(0, i - 1) * 3;
+        const nextIdx = Math.min(this.segs, i + 1) * 3;
+        _shockSegDiff.set(
+          arc.pts[nextIdx] - arc.pts[prevIdx],
+          arc.pts[nextIdx + 1] - arc.pts[prevIdx + 1],
+          arc.pts[nextIdx + 2] - arc.pts[prevIdx + 2]
+        );
+        if (_shockSegDiff.lengthSq() < 1e-6) _shockSegDiff.copy(_shockArcDir);
+        else _shockSegDiff.normalize();
+
+        _shockCamDir.set(camPos.x - px, camPos.y - py, camPos.z - pz);
+        _shockSide.crossVectors(_shockSegDiff, _shockCamDir);
+        if (_shockSide.lengthSq() < 1e-6) _shockSide.copy(_shockPerpA);
+        else _shockSide.normalize();
+
+        const u = i / this.segs;
+        const w = arc.halfWidth * (0.55 + 0.55 * Math.sin(u * Math.PI)) * (0.7 + 0.45 * strength);
+        const v0 = i * 6;
+        arr[v0] = px - _shockSide.x * w;
+        arr[v0 + 1] = py - _shockSide.y * w;
+        arr[v0 + 2] = pz - _shockSide.z * w;
+        arr[v0 + 3] = px + _shockSide.x * w;
+        arr[v0 + 4] = py + _shockSide.y * w;
+        arr[v0 + 5] = pz + _shockSide.z * w;
+      }
+      arc.posAttr.needsUpdate = true;
+    }
+
+    for (let i = 0; i < this.sparks.length; i++) {
+      const sp = this.sparks[i];
+      const [sx, sy, sz] = this.sparkLocals[i];
+      const jx = (pseudoRand(snapSeed + i * 17.3) - 0.5) * 1.4;
+      const jy = (pseudoRand(snapSeed + i * 29.1) - 0.5) * 1.0;
+      const jz = (pseudoRand(snapSeed + i * 43.7) - 0.5) * 1.4;
+      sp.position
+        .copy(shipPos)
+        .addScaledVector(_shockRight, sx + jx)
+        .addScaledVector(_shockUp, sy + jy)
+        .addScaledVector(_shockFwd, sz + jz);
+      sp.rotation.set(clockSec * 19 + i, clockSec * 14, clockSec * 11);
+      const sc = (0.45 + pseudoRand(snapSeed + i * 7.9) * 1.15) * strength;
+      sp.scale.setScalar(sc);
+      (sp.material as THREE.MeshBasicMaterial).opacity = Math.min(1, 0.55 + strength * 0.55);
+    }
+  }
+
+  public hide(): void {
+    this.group.visible = false;
+  }
+
+  public dispose(): void {
+    for (const arc of this.arcs) {
+      arc.mesh.geometry.dispose();
+      arc.mat.dispose();
+    }
+    if (this.sparks.length > 0) {
+      this.sparks[0].geometry.dispose();
+    }
+    for (const sp of this.sparks) {
+      (sp.material as THREE.Material).dispose();
+    }
   }
 }

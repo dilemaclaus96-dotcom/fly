@@ -2183,11 +2183,94 @@ export class AirAudioEngine {
 }
 
 
-type InterfaceSoundKind = 'click' | 'navigate' | 'select' | 'confirm';
+type InterfaceSoundKind =
+  | 'click'
+  | 'navigate'
+  | 'select'
+  | 'selectPlane'
+  | 'selectMap'
+  | 'confirm';
 
 let interfaceAudioContext: AudioContext | null = null;
+let interfaceNoiseBuffer: AudioBuffer | null = null;
 
-/** Short, restrained synthesised UI cues; no external audio files or network requests. */
+function getInterfaceNoiseBuffer(ctx: AudioContext): AudioBuffer {
+  if (interfaceNoiseBuffer && interfaceNoiseBuffer.sampleRate === ctx.sampleRate) {
+    return interfaceNoiseBuffer;
+  }
+  const length = Math.max(1, Math.floor(ctx.sampleRate * 0.14));
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  // Soft pink-tinted noise (less harsh hiss, smoother studio air texture)
+  let b0 = 0;
+  let b1 = 0;
+  let b2 = 0;
+  for (let i = 0; i < length; i++) {
+    const white = Math.random() * 2 - 1;
+    b0 = 0.99765 * b0 + white * 0.099046;
+    b1 = 0.963 * b1 + white * 0.2965164;
+    b2 = 0.57 * b2 + white * 1.0526913;
+    data[i] = (b0 + b1 + b2 + white * 0.1848) * 0.14;
+  }
+  interfaceNoiseBuffer = buffer;
+  return buffer;
+}
+
+function playAirSweep(
+  ctx: AudioContext,
+  start: number,
+  startFreq: number,
+  endFreq: number,
+  gainPeak: number,
+  duration: number
+): void {
+  const src = ctx.createBufferSource();
+  src.buffer = getInterfaceNoiseBuffer(ctx);
+  const hp = ctx.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.setValueAtTime(startFreq, start);
+  hp.frequency.exponentialRampToValueAtTime(endFreq, start + duration);
+  hp.Q.setValueAtTime(0.7, start);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(9500, start);
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.linearRampToValueAtTime(gainPeak, start + Math.min(0.012, duration * 0.25));
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  src.connect(hp);
+  hp.connect(lp);
+  lp.connect(gain);
+  gain.connect(ctx.destination);
+  src.start(start);
+  src.stop(start + duration + 0.01);
+}
+
+function playSilkySineVoice(
+  ctx: AudioContext,
+  start: number,
+  freq: number,
+  gainPeak: number,
+  attack: number,
+  release: number,
+  dest: AudioNode,
+  detuneCents = 0
+): void {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(freq, start);
+  if (detuneCents !== 0) osc.detune.setValueAtTime(detuneCents, start);
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.linearRampToValueAtTime(gainPeak, start + attack);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + attack + release);
+  osc.connect(gain);
+  gain.connect(dest);
+  osc.start(start);
+  osc.stop(start + attack + release + 0.015);
+}
+
+/** Studio-grade futuristic synthesised UI cues; zero metallic ringing or watery pitch-bends. */
 export function playInterfaceSound(kind: InterfaceSoundKind = 'click'): void {
   if (typeof window === 'undefined' || !('AudioContext' in window)) return;
   try {
@@ -2195,31 +2278,118 @@ export function playInterfaceSound(kind: InterfaceSoundKind = 'click'): void {
     const ctx = interfaceAudioContext;
     if (ctx.state === 'suspended') void ctx.resume();
     const now = ctx.currentTime;
-    const patterns: Record<InterfaceSoundKind, number[]> = {
-      click: [620],
-      navigate: [460, 620],
-      select: [540, 760],
-      confirm: [520, 660, 880],
-    };
-    const notes = patterns[kind];
-    notes.forEach((frequency, index) => {
-      const start = now + index * (kind === 'confirm' ? 0.055 : 0.035);
+
+    if (kind === 'selectMap') {
+      // Sleek futuristic "фусьп" holographic air-swipe: soft rising bandpass noise swoosh + subtle glassy slipstream tone
+      const src = ctx.createBufferSource();
+      src.buffer = getInterfaceNoiseBuffer(ctx);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.setValueAtTime(1.5, now);
+      bp.frequency.setValueAtTime(820, now);
+      bp.frequency.exponentialRampToValueAtTime(5600, now + 0.055);
+      bp.frequency.exponentialRampToValueAtTime(2800, now + 0.125);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(420, now);
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.0001, now);
+      nGain.gain.linearRampToValueAtTime(0.11, now + 0.018);
+      nGain.gain.exponentialRampToValueAtTime(0.028, now + 0.068);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.135);
+      src.connect(bp);
+      bp.connect(hp);
+      hp.connect(nGain);
+      nGain.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + 0.145);
+
+      // Subtle airy glass tail glint underneath the swoosh (no metallic ring)
+      const osc = ctx.createOscillator();
+      const oFilter = ctx.createBiquadFilter();
+      const oGain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(980, now + 0.052);
+      osc.frequency.exponentialRampToValueAtTime(760, now + 0.115);
+      oFilter.type = 'lowpass';
+      oFilter.frequency.setValueAtTime(2400, now);
+      oGain.gain.setValueAtTime(0.0001, now);
+      oGain.gain.linearRampToValueAtTime(0.032, now + 0.014);
+      oGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+      osc.connect(oFilter);
+      oFilter.connect(oGain);
+      oGain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.13);
+      return;
+    }
+
+    if (kind === 'selectPlane' || kind === 'select') {
+      // AAA sci-fi holographic shipbay lock-in: airy energy sweep + warm crystalline pure-sine chord + subtle spatial tail
+      playAirSweep(ctx, now, 1800, 6400, 0.036, 0.095);
+
+      const masterFilter = ctx.createBiquadFilter();
+      masterFilter.type = 'lowpass';
+      masterFilter.Q.setValueAtTime(0.7, now); // flat Butterworth — zero metallic resonance
+      masterFilter.frequency.setValueAtTime(2200, now);
+      masterFilter.frequency.exponentialRampToValueAtTime(6200, now + 0.065);
+      masterFilter.connect(ctx.destination);
+
+      // Gentle warm sub-air floor (no percussive thump)
+      playSilkySineVoice(ctx, now, 164.81, 0.024, 0.012, 0.11, masterFilter);
+
+      // Lush futuristic open suspended harmonic chord (E5 + B5 + F#6 + B6 shimmer, slight chorus detune)
+      playSilkySineVoice(ctx, now, 659.25, 0.026, 0.007, 0.165, masterFilter, -3);
+      playSilkySineVoice(ctx, now, 659.25, 0.022, 0.009, 0.175, masterFilter, 4);
+      playSilkySineVoice(ctx, now + 0.012, 987.77, 0.024, 0.008, 0.185, masterFilter, 2);
+      playSilkySineVoice(ctx, now + 0.026, 1479.98, 0.016, 0.01, 0.21, masterFilter, -2);
+      playSilkySineVoice(ctx, now + 0.038, 1975.53, 0.009, 0.012, 0.22, masterFilter, 3);
+
+      // Soft studio reflection tap for depth
+      playSilkySineVoice(ctx, now + 0.055, 987.77, 0.009, 0.01, 0.16, masterFilter, -4);
+      playSilkySineVoice(ctx, now + 0.068, 1479.98, 0.007, 0.012, 0.17, masterFilter, 5);
+      return;
+    }
+
+    if (kind === 'click') {
+      // Soft precision matte-glass click
+      playAirSweep(ctx, now, 3200, 5600, 0.038, 0.013);
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      const filter = ctx.createBiquadFilter();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(frequency * 0.92, start);
-      osc.frequency.exponentialRampToValueAtTime(frequency, start + 0.035);
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(2400, start);
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(kind === 'click' ? 0.035 : 0.045, start + 0.008);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + (kind === 'confirm' ? 0.18 : 0.105));
-      osc.connect(filter);
-      filter.connect(gain);
+      osc.frequency.setValueAtTime(1420, now);
+      osc.frequency.exponentialRampToValueAtTime(920, now + 0.013);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.028, now + 0.0018);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.022);
+      osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + (kind === 'confirm' ? 0.19 : 0.115));
+      osc.start(now);
+      osc.stop(now + 0.026);
+      return;
+    }
+
+    // navigate & confirm: clean silky sci-fi glass chimes
+    const masterFilter = ctx.createBiquadFilter();
+    masterFilter.type = 'lowpass';
+    masterFilter.Q.setValueAtTime(0.7, now);
+    masterFilter.frequency.setValueAtTime(4800, now);
+    masterFilter.connect(ctx.destination);
+
+    playAirSweep(ctx, now, 2400, 5800, 0.022, 0.06);
+    const notes = kind === 'confirm' ? [523.25, 783.99, 1046.5, 1567.98] : [587.33, 880];
+    notes.forEach((frequency, index) => {
+      const start = now + index * (kind === 'confirm' ? 0.032 : 0.022);
+      playSilkySineVoice(
+        ctx,
+        start,
+        frequency,
+        kind === 'confirm' ? 0.025 : 0.022,
+        0.006,
+        kind === 'confirm' ? 0.19 : 0.115,
+        masterFilter
+      );
     });
   } catch {
     // Audio is optional; a blocked or unavailable context must never break menu input.

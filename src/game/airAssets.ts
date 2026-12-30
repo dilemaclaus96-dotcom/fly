@@ -1,6 +1,5 @@
 // Static public URLs for studio PBR textures, biome sky domes, futuristic obstacle skins, and scenic 16:9 track previews
 const skyCanyonPanorama = '/assets/images/sky_canyon_panorama_1797380395844.jpg';
-const mapLumenSpaceCard = '/assets/images/space_map_01_lumen.webp';
 const skySunsetOcean = '/assets/images/sky_sunset_ocean_1797429285584.jpg';
 const skyDramaticHd = '/assets/images/sky_storm_clouds_hd_1797450415213.jpg';
 const skyAuroraArctic = '/assets/images/sky_aurora_arctic_1797429952428.jpg';
@@ -64,18 +63,18 @@ const mapCardObsidianCanyon = '/assets/images/map_obsidian_canyon_1798086186980.
 const mapCardZenithOrbit = '/assets/images/map_zenith_orbit_1798086188202.jpg';
 
 import type { MapDef, MapId, MapTheme, PlaneId } from './airCatalog';
-import {
-  spaceCardCinder,
-  spaceCardAstra,
-  spaceCardCryo,
-  spaceCardVerdant,
-  spaceCardRedshift,
-  spaceCardNacre,
-  spaceCardEuropa,
-  spaceCardShardbelt,
-  spaceCardHelios,
-} from './spaceMapCardArt';
 import { SPACE_PLANE_CARD_ART } from './spacePlaneCardArt';
+
+const trackCover01Terra = '/assets/images/track_01_terra_prime.jpg';
+const trackCover02Ares = '/assets/images/track_02_ares_caldera_v3.jpg';
+const trackCover03Jupiter = '/assets/images/track_03_jupiter_nexus_v3.jpg';
+const trackCover04Selena = '/assets/images/track_04_selena_rift_v3.jpg';
+const trackCover05Oceanis = '/assets/images/track_05_oceanis_abyss_v3.jpg';
+const trackCover06Erebus = '/assets/images/track_06_erebus_fracture_v3.jpg';
+const trackCover07Volta = '/assets/images/track_07_volta_tempest_v3.jpg';
+const trackCover08Kessler = '/assets/images/track_08_kessler_drift_v3.jpg';
+const trackCover09Cryos = '/assets/images/track_09_cryos_vector_v3.jpg';
+const trackCover10Solaris = '/assets/images/track_10_solaris_corona_v3.jpg';
 
 export const AIR_ASSETS = {
   skyCanyonPanorama,
@@ -130,19 +129,19 @@ export const MAP_THEME_ART: Record<MapTheme, string> = {
   stratosphere: skyOrbitalSpace,
 };
 
-// All 10 tracks display distinct 16:9 scenic covers matching their chapter, lighting, and biome
+// All 10 tracks display photorealistic 16:9 covers matching each track's actual planet and obstacles
 export const MAP_CARD_ART: Record<MapId, string> = {
   // Chapter 1 (1..10)
-  canyon: mapLumenSpaceCard,
-  emerald_bay: spaceCardCinder,
-  alpine: spaceCardAstra,
-  glacier: spaceCardCryo,
-  sunset_city: spaceCardVerdant,
-  sahara: spaceCardRedshift,
-  neon_city: spaceCardNacre,
-  storm_sea: spaceCardEuropa,
-  volcano: spaceCardShardbelt,
-  stratosphere: spaceCardHelios,
+  canyon: trackCover01Terra,
+  emerald_bay: trackCover02Ares,
+  alpine: trackCover03Jupiter,
+  glacier: trackCover04Selena,
+  sunset_city: trackCover05Oceanis,
+  sahara: trackCover06Erebus,
+  neon_city: trackCover07Volta,
+  storm_sea: trackCover08Kessler,
+  volcano: trackCover09Cryos,
+  stratosphere: trackCover10Solaris,
 };
 
 export function getMapCardArt(map: Pick<MapDef, 'id' | 'theme'>): string {
