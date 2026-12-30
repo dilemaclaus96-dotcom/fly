@@ -81,10 +81,10 @@ export const STARSHIP_GLB_SPECS: Record<PlaneId, StarshipGlbSpec> = {
     rotationY: 0,
     spanHalf: 3.2,
     wingY: -0.08,
-    // #3: Crimson-White-Cyan Racer — twin vivid cyan flames dead-center inside recessed rear bores
+    // #3: Crimson-White-Cyan Racer — twin vivid cyan flames dead-center inside flush rear bores
     nozzlePositions: [
-      [-0.83, -0.21, 4.17],
-      [0.83, -0.21, 4.17],
+      [-0.83, -0.25, 4.17],
+      [0.83, -0.25, 4.17],
     ],
     nozzleRadius: 0.3,
     exhaustStyle: 'clean_flame',
@@ -482,17 +482,17 @@ function normalizeShipTemplate(rawScene: THREE.Group, def: PlaneDef, spec: Stars
           metalness: isMirrorGlass
             ? m.metalness
             : isTrueMetal
-            ? Math.min(0.88, Math.max(0.58, m.metalness))
-            : Math.min(m.metalness, 0.32),
+            ? Math.min(0.96, Math.max(0.62, m.metalness))
+            : Math.min(m.metalness, 0.34),
           roughness: isMirrorGlass
             ? m.roughness
             : isTrueMetal
-            ? Math.max(0.2, Math.min(0.38, m.roughness))
-            : Math.max(m.roughness, 0.28),
-          clearcoat: isMirrorGlass ? 1.0 : spec.isGlossyHull ? 0.65 : isTrueMetal ? 0.2 : 0.2,
-          clearcoatRoughness: isMirrorGlass ? 0.04 : spec.isGlossyHull ? 0.09 : isTrueMetal ? 0.22 : 0.24,
-          reflectivity: isMirrorGlass ? 0.94 : isTrueMetal ? 0.78 : spec.isGlossyHull ? 0.84 : 0.5,
-          envMapIntensity: isMirrorGlass ? 1.35 : isTrueMetal ? 0.9 : spec.isGlossyHull ? 0.88 : 0.6,
+            ? Math.max(0.14, Math.min(0.36, m.roughness))
+            : Math.max(m.roughness, 0.26),
+          clearcoat: isMirrorGlass ? 1.0 : spec.isGlossyHull ? 0.65 : isTrueMetal ? 0.34 : 0.2,
+          clearcoatRoughness: isMirrorGlass ? 0.04 : spec.isGlossyHull ? 0.09 : isTrueMetal ? 0.12 : 0.24,
+          reflectivity: isMirrorGlass ? 0.94 : isTrueMetal ? 0.92 : spec.isGlossyHull ? 0.84 : 0.5,
+          envMapIntensity: isMirrorGlass ? 1.25 : isTrueMetal ? 1.25 : spec.isGlossyHull ? 0.88 : 0.6,
           emissive: hasOwnEmissive ? m.emissive.clone() : new THREE.Color(0x000000),
           emissiveIntensity: hasOwnEmissive ? m.emissiveIntensity : 0,
           flatShading: false,
