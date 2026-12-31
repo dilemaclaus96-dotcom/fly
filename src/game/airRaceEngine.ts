@@ -134,6 +134,23 @@ import {
   stepGuidedFreeFlightState,
   yawPitchFromForward,
 } from './flightControlLogic';
+import {
+  computeRiskRunWaveHaul,
+  GameMode,
+  getLocalizedMissionContract,
+  getMissionContractByMapId,
+  getRiskRunWaveConfig,
+} from './missionModes';
+import {
+  createEnergyCoreMesh,
+  createHoloCardCapsuleMesh,
+  createLaserGateBarrierMesh,
+  createReactorRingMesh,
+  createRiskTwinPortalsNode,
+  HoloCardCapsuleNode,
+  MissionPropNode,
+  RiskTwinPortalsNode,
+} from './missionProps3d';
 
 export type AirEngineMode = 'hangar' | 'countdown' | 'playing' | 'paused' | 'podium' | 'finished';
 
@@ -216,6 +233,22 @@ export interface AirHudSnapshot {
   upcomingHint: UpcomingRouteHint | null;
   cargoGrabPrompt: 'none' | 'rival';
   cargoGrabDistM: number;
+  // 3 Modes, 10 Distinct Missions, Holo-Card Capsules & Risk Run
+  gameMode: GameMode;
+  missionContractId: string;
+  missionBadge: string;
+  missionObjectiveText: string;
+  cardsCollectedInFlight: number;
+  energyShieldActive: boolean;
+  bossName: string | null;
+  bossHpPct: number;
+  reactorTimerSec: number;
+  eliminationTimerSec: number;
+  riskRunWave: number;
+  riskRunMultiplier: number;
+  riskRunBankFlys: number;
+  riskRunBankCards: number;
+  riskRunForkActive: boolean;
 }
 
 export interface AirEngineCallbacks {
@@ -263,6 +296,7 @@ interface HomingMissile {
   mesh: THREE.Group;
   target: RivalUnit | null;
   targetDrone?: BuiltWorld['obstacles'][number] | null;
+  targetTurret?: BuiltWorld['turrets'][number] | null;
   vel: THREE.Vector3;
   life: number;
   smokeAccum: number;
@@ -624,7 +658,31 @@ export class AirRaceEngine {
   private missionCompleteAnnounced = false;
   private lockedTarget: RivalUnit | null = null;
   private lockedDrone: BuiltWorld['obstacles'][number] | null = null;
+  private lockedTurret: BuiltWorld['turrets'][number] | null = null;
   private lockedDistM = 0;
+
+  // 3 Modes, 10 Distinct Missions, Modules, Holo-Card Capsules & Risk Run
+  private gameMode: GameMode = 'missions';
+  private missionGroup = new THREE.Group();
+  private holoCapsules: HoloCardCapsuleNode[] = [];
+  private missionProps: MissionPropNode[] = [];
+  private riskTwinPortals: RiskTwinPortalsNode | null = null;
+  private cardsCollectedInFlight = 0;
+  private energyShieldReady = false;
+  private reviveInvulnTimer = 0;
+  private generatorsDestroyed = 0;
+  private coresCollected = 0;
+  private reactorTimerSec = 0;
+  private eliminationTimerSec = 0;
+  private laserGatesCleared = 0;
+  private bossRivalId: number | null = null;
+  private bossMaxHp = 0;
+  private bossDefeated = false;
+  private bossDamageDealt = 0;
+  private riskRunWave = 1;
+  private riskRunAccumulatedFlys = 0;
+  private riskRunAccumulatedCards = 0;
+  private riskRunForkActive = false;
 
   // Slow-mo kill cam & visual feedback
   private slowMoTimer = 0;
@@ -835,6 +893,7 @@ export class AirRaceEngine {
     this.scene.add(this.worldGroup);
     this.scene.add(this.cloudGroup);
     this.scene.add(this.fxGroup);
+    this.scene.add(this.missionGroup);
     this.scene.add(this.hangarPlatformGroup);
 
     this.worldTextures = {
@@ -1406,11 +1465,25 @@ export class AirRaceEngine {
       tier,
       PLANES.length
     );
+    const contract = getMissionContractByMapId(map.id);
+    const isBossMission =
+      this.gameMode === 'missions' &&
+      (contract.contractId === 'fugitive_hunt' || contract.contractId === 'boss_helios');
+    const riskWaveScale =
+      this.gameMode === 'risk_run' ? getRiskRunWaveConfig(this.riskRunWave).enemySpeedScale : 1;
+
     // Apply active Cargo Raider variation's aircraft model to the designated raider slot across all 15 variations!
     const raiderSlot = this.cargoRaiderVariation.rivalSlotIndex % 5;
     rivalModelIndices[raiderSlot] = this.cargoRaiderVariation.raiderPlaneIndex % PLANES.length;
+    if (isBossMission && contract.contractId === 'boss_helios') {
+      rivalModelIndices[0] = PLANES.length - 1; // Flagship #10 Helios!
+    }
+
+    this.bossRivalId = null;
+    this.bossMaxHp = 0;
 
     getLocalizedRivalCallsigns(this.lang).forEach((name, idx) => {
+      const isBossUnit = isBossMission && idx === 0;
       const refPlane = PLANES[rivalModelIndices[idx]];
       void buildAircraftRig;
       const rig = buildPlaneFromDef(
@@ -1419,24 +1492,42 @@ export class AirRaceEngine {
         this.aircraftTextures,
         this.isSoftwareGl
       );
-      rig.root.scale.setScalar(1.56);
+      rig.root.scale.setScalar(isBossUnit ? 1.92 : 1.56);
       this.scene.add(rig.root);
 
-      const baseSpeedKmh = computeRivalBaseSpeedKmh(
-        this.stats.topSpeedKmh,
-        this.planeDef.index,
-        tier,
-        idx
+      const baseSpeedKmh = Math.round(
+        computeRivalBaseSpeedKmh(
+          this.stats.topSpeedKmh,
+          this.planeDef.index,
+          tier,
+          idx
+        ) *
+          riskWaveScale *
+          (this.gameMode === 'free_flight' ? 0.86 : isBossUnit ? 1.03 : 1)
       );
-      const maxHp = 85 + effectiveTier * 20;
+      const maxHp = isBossUnit ? contract.bossHp : 85 + effectiveTier * 20;
+      const displayName = isBossUnit
+        ? contract.contractId === 'boss_helios'
+          ? this.lang === 'en'
+            ? 'HELIOS BOSS'
+            : 'БОСС ГЕЛИОС'
+          : this.lang === 'en'
+          ? 'FUGITIVE'
+          : 'БЕГЛЕЦ'
+        : name;
+
+      if (isBossUnit) {
+        this.bossRivalId = idx + 1;
+        this.bossMaxHp = maxHp;
+      }
 
       this.rivals.push({
         id: idx + 1,
         rankIndex: idx,
         planeId: refPlane.id,
-        name,
+        name: displayName,
         rig,
-        splineT: 0.0044 + (4 - idx) * 0.0005,
+        splineT: isBossUnit ? 0.022 : 0.0044 + (4 - idx) * 0.0005,
         offsetX: (idx % 2 === 0 ? -1 : 1) * (8 + idx * 2.4),
         offsetY: ((idx % 3) - 1) * 3.8,
         baseSpeedKmh,
@@ -1482,6 +1573,146 @@ export class AirRaceEngine {
     this.muzzleBursts = [];
   }
 
+  private clearMissionObjects(): void {
+    this.clearGroup(this.missionGroup);
+    this.holoCapsules = [];
+    this.missionProps = [];
+    this.riskTwinPortals = null;
+  }
+
+  private spawnMissionPropsForMode(): void {
+    this.clearMissionObjects();
+    const spline = this.world.spline;
+    const contract = getMissionContractByMapId(this.mapDef.id);
+
+    const placeAt = (t: number, offX: number, offY: number): { pos: THREE.Vector3; tangent: THREE.Vector3 } => {
+      const clampedT = THREE.MathUtils.clamp(t, 0.05, 0.96);
+      const p = spline.getPointAt(clampedT);
+      const tan = spline.getTangentAt(clampedT).normalize();
+      const r = new THREE.Vector3().crossVectors(tan, WORLD_UP);
+      if (r.lengthSq() < 1e-4) r.set(1, 0, 0);
+      r.normalize();
+      const u = new THREE.Vector3().crossVectors(r, tan).normalize();
+      p.addScaledVector(r, offX).addScaledVector(u, offY);
+      return { pos: p, tangent: tan };
+    };
+
+    // 1. Holographic Collectible Card Capsules (1 in Missions, 2 in Risk Run, 3 in Free Flight!)
+    const capsuleSlots: Array<[number, number, number]> =
+      this.gameMode === 'free_flight'
+        ? [
+            [0.26, -24, 9],
+            [0.54, 26, -7],
+            [0.80, -22, 11],
+          ]
+        : this.gameMode === 'risk_run'
+        ? [
+            [0.34, 22, 8],
+            [0.68, -24, -6],
+          ]
+        : [[0.58, this.mapDef.index % 2 === 0 ? 22 : -22, 8]];
+
+    capsuleSlots.forEach(([t, ox, oy], idx) => {
+      const { pos } = placeAt(t, ox, oy);
+      const accent = this.gameMode === 'risk_run' ? 0xff245c : idx % 2 === 0 ? 0x38e8ff : 0xc084fc;
+      const { group, innerCard, outerRing } = createHoloCardCapsuleMesh(accent);
+      group.position.copy(pos);
+      this.missionGroup.add(group);
+      this.holoCapsules.push({
+        id: idx + 1,
+        t,
+        pos: pos.clone(),
+        group,
+        innerCard,
+        outerRing,
+        collected: false,
+      });
+    });
+
+    // 2. Mission-Specific Distinct 3D Objectives (Missions Mode Only)
+    if (this.gameMode === 'missions') {
+      if (contract.contractId === 'reactor_drain') {
+        const ringTs = [0.16, 0.28, 0.40, 0.52, 0.64, 0.76, 0.87];
+        ringTs.forEach((t, idx) => {
+          const ox = (idx % 2 === 0 ? -1 : 1) * (10 + (idx % 3) * 4);
+          const oy = ((idx % 3) - 1) * 5;
+          const { pos, tangent } = placeAt(t, ox, oy);
+          const { group, spinner } = createReactorRingMesh();
+          group.position.copy(pos);
+          group.lookAt(pos.clone().add(tangent));
+          this.missionGroup.add(group);
+          this.missionProps.push({
+            id: 100 + idx,
+            kind: 'reactor_ring',
+            t,
+            offsetX: ox,
+            offsetY: oy,
+            pos: pos.clone(),
+            radius: 17.5,
+            group,
+            spinner,
+            resolved: false,
+          });
+        });
+      } else if (contract.contractId === 'core_evac') {
+        const coreSlots: Array<[number, number, number]> = [
+          [0.24, -18, 7],
+          [0.52, 19, -5],
+          [0.78, -16, 9],
+        ];
+        coreSlots.forEach(([t, ox, oy], idx) => {
+          const { pos } = placeAt(t, ox, oy);
+          const { group, spinner } = createEnergyCoreMesh();
+          group.position.copy(pos);
+          this.missionGroup.add(group);
+          this.missionProps.push({
+            id: 200 + idx,
+            kind: 'energy_core',
+            t,
+            offsetX: ox,
+            offsetY: oy,
+            pos: pos.clone(),
+            radius: 16.5,
+            group,
+            spinner,
+            resolved: false,
+          });
+        });
+      } else if (contract.contractId === 'laser_grid') {
+        const gateTs = [0.18, 0.31, 0.44, 0.57, 0.70, 0.83];
+        gateTs.forEach((t, idx) => {
+          const ox = (idx % 2 === 0 ? -1 : 1) * 8;
+          const oy = ((idx % 3) - 1) * 4;
+          const { pos, tangent } = placeAt(t, ox, oy);
+          const { group, spinner } = createLaserGateBarrierMesh();
+          group.position.copy(pos);
+          group.lookAt(pos.clone().add(tangent));
+          this.missionGroup.add(group);
+          this.missionProps.push({
+            id: 300 + idx,
+            kind: 'laser_gate',
+            t,
+            offsetX: ox,
+            offsetY: oy,
+            pos: pos.clone(),
+            radius: 13.5,
+            group,
+            spinner,
+            resolved: false,
+          });
+        });
+      }
+    }
+
+    // 3. Risk Run Twin Portal Fork at t = 0.94 (Green Left = Cash Out, Red Right = Push ×2!)
+    if (this.gameMode === 'risk_run') {
+      const { pos, tangent } = placeAt(0.955, 0, 0);
+      const portals = createRiskTwinPortalsNode(pos, tangent);
+      this.missionGroup.add(portals.group);
+      this.riskTwinPortals = portals;
+    }
+  }
+
   // PUBLIC API FOR REACT UI
   public configurePreview(
     map: MapDef,
@@ -1523,12 +1754,18 @@ export class AirRaceEngine {
     this.emitHud();
   }
 
-  public startRace(ammoReserve: number, missileStock: number): void {
+  public startRace(
+    ammoReserve: number,
+    missileStock: number,
+    gameMode: GameMode = 'missions'
+  ): void {
     this.clearCombatFx();
     this.podiumCeremony.hide();
     this.worldGroup.visible = true;
     this.cloudGroup.visible = true;
+    this.gameMode = gameMode;
     this.mode = 'countdown';
+    const contract = getMissionContractByMapId(this.mapDef.id);
     const searchParams =
       typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const isMissileTurretTest = searchParams?.get('testMissileTurret') === '1';
@@ -1555,7 +1792,7 @@ export class AirRaceEngine {
     this.barrelRollTimer = 0;
     this.speedKmh = this.stats.topSpeedKmh * 0.9;
     this.flowBonusKmh = 0;
-    this.nitroPct = 45;
+    this.nitroPct = 50;
     this.boosting = false;
     this.boostLatched = false;
     this.rivalFireGlobalCooldown = 0;
@@ -1564,11 +1801,12 @@ export class AirRaceEngine {
     this.hp = this.stats.maxHp;
     this.ammo = ammoReserve;
     this.startAmmo = ammoReserve;
+    const bonusModMissiles = this.stats.moduleBonuses?.extraStartingMissiles ?? 0;
     this.raceMissiles = this.stats.hasMissiles
-      ? Math.min(this.stats.missileCarryCap, missileStock)
+      ? Math.min(this.stats.missileCarryCap, missileStock + bonusModMissiles)
       : 0;
     this.startMissiles = this.raceMissiles;
-    this.tempPickedMissiles = 0;
+    this.tempPickedMissiles = bonusModMissiles;
     this.hangarMissilesFired = 0;
     this.missileCooldown = 0;
     this.kills = 0;
@@ -1585,14 +1823,45 @@ export class AirRaceEngine {
     this.missionCompleteAnnounced = false;
     this.lockedTarget = null;
     this.lockedDrone = null;
+    this.lockedTurret = null;
+    this.cardsCollectedInFlight = 0;
+    this.energyShieldReady = Boolean(this.stats.moduleBonuses?.firstHitShield);
+    this.reviveInvulnTimer = 0;
+    this.generatorsDestroyed = 0;
+    this.coresCollected = 0;
+    this.reactorTimerSec =
+      gameMode === 'missions' && contract.contractId === 'reactor_drain'
+        ? contract.reactorStartSec + (this.stats.moduleBonuses?.reactorTimeBonusSec ?? 0)
+        : 0;
+    this.eliminationTimerSec =
+      gameMode === 'missions' && contract.contractId === 'elimination'
+        ? contract.eliminationIntervalSec
+        : 0;
+    this.laserGatesCleared = 0;
+    this.bossDefeated = false;
+    this.bossDamageDealt = 0;
+    this.riskRunWave = 1;
+    this.riskRunAccumulatedFlys = 0;
+    this.riskRunAccumulatedCards = 0;
+    this.riskRunForkActive = false;
     this.slowMoTimer = 0;
     this.slowMoTargetRival = null;
     this.hitFlash = 'none';
     this.hitFlashTimer = 0;
     this.cameraTrauma = 0;
-    this.eventBanner = getEngineStrings(this.lang).countdownIntro;
-    this.eventTone = 'gold';
-    this.eventBannerTimer = 1.6;
+    const locContract = getLocalizedMissionContract(contract, this.lang);
+    this.eventBanner =
+      gameMode === 'free_flight'
+        ? this.lang === 'en'
+          ? 'FREE FLIGHT · HUNT HOLO-CARD CAPSULES!'
+          : 'СВОБОДНЫЙ ПОЛЁТ · ИЩИ ГОЛО-КАРТЫ!'
+        : gameMode === 'risk_run'
+        ? this.lang === 'en'
+          ? 'RISK RUN WAVE 1 · GREEN: CASH OUT / RED: ×2!'
+          : 'КУШ-ЗАБЕГ · ВОЛНА 1 · ЗЕЛЁНЫЙ: КУШ / КРАСНЫЙ: ×2!'
+        : `${locContract.badge} · ${locContract.title.toUpperCase()}`;
+    this.eventTone = gameMode === 'risk_run' ? 'rose' : 'gold';
+    this.eventBannerTimer = 2.2;
     this.keys.clear();
     this.touchSteer = { x: 0, y: 0, boost: false };
 
@@ -1603,6 +1872,7 @@ export class AirRaceEngine {
     );
     // Rebuild player aircraft showing EXACT loaded missile count for this race!
     this.spawnPlayerAircraft(this.planeDef, this.raceMissiles);
+    this.spawnMissionPropsForMode();
     this.spawnRivals(this.mapDef);
     this.obstacleHitCooldown = 0;
     this.firedSurpriseIds.clear();
@@ -1679,10 +1949,14 @@ export class AirRaceEngine {
     this.pendingCloseRivalHitId = null;
     this.stealWarnBannerCooldown = 0;
     const cn = this.world.cargoNode;
+    const allowCargo =
+      this.gameMode === 'missions' &&
+      getMissionContractByMapId(this.mapDef.id).enableCargoHeist;
     if (cn) {
-      cn.state = 'waiting';
+      cn.state = allowCargo ? 'waiting' : 'collected';
       cn.pullProgress = 0;
-      cn.crateGroup.visible = true;
+      cn.crateGroup.visible = allowCargo;
+      cn.pointerArrowGroup.visible = allowCargo;
       cn.crateGroup.scale.setScalar(CARGO_PLATFORM_CRATE_SCALE);
       cn.crateGroup.position.copy(cn.baseCrateWorldPos);
       cn.rivalAnchorPos.copy(cn.baseCrateWorldPos);
@@ -1732,6 +2006,7 @@ export class AirRaceEngine {
     if (mode === 'hangar') {
       this.releaseFlightPointerLock();
       this.clearCombatFx();
+      this.clearMissionObjects();
       this.podiumCeremony.hide();
       this.worldGroup.visible = true;
       this.cloudGroup.visible = true;
@@ -1929,6 +2204,106 @@ export class AirRaceEngine {
     this.velX += dir * agility.barrelEvadeBurst;
   }
 
+  /**
+   * Rewarded Ad Hook #3: Emergency Shield Revive — restores hull & resumes flight right where the pilot fell!
+   */
+  public reviveWithEmergencyShield(): void {
+    if (this.mode !== 'finished') return;
+    this.armor = Math.round(this.stats.maxArmor * 0.65);
+    this.hp = this.stats.maxHp;
+    this.reviveInvulnTimer = 3.2;
+    this.energyShieldReady = true;
+    this.hitFlash = 'armor';
+    this.hitFlashTimer = 0.45;
+    if (this.reactorTimerSec <= 3 && getMissionContractByMapId(this.mapDef.id).contractId === 'reactor_drain') {
+      this.reactorTimerSec = 10;
+    }
+    this.mode = 'playing';
+    this.worldGroup.visible = true;
+    this.cloudGroup.visible = true;
+    if (this.playerRig) this.playerRig.root.visible = true;
+    for (const r of this.rivals) {
+      if (r.state === 'alive') r.rig.root.visible = true;
+    }
+    this.audio.startEngine();
+    this.requestFlightPointerLock();
+    this.showBanner(
+      this.lang === 'en' ? 'EMERGENCY SHIELD ONLINE!' : 'АВАРИЙНЫЙ ЩИТ АКТИВИРОВАН!',
+      'cyan',
+      2.0
+    );
+    this.emitHud();
+  }
+
+  /**
+   * Risk Run («Куш-забег») Twin Portal Fork choice:
+   * - 'cashout': Green Portal — bank 100% of accumulated Flys & Holo-Cards safely!
+   * - 'continue': Red Portal — repair +35% armor, +1 missile, escalate to next wave ×2!
+   */
+  public chooseRiskRunDecision(choice: 'cashout' | 'continue'): void {
+    if (this.gameMode !== 'risk_run' || this.mode !== 'playing') return;
+    const haul = computeRiskRunWaveHaul(
+      this.riskRunAccumulatedFlys,
+      this.riskRunAccumulatedCards,
+      this.riskRunWave
+    );
+    this.riskRunAccumulatedFlys = haul.nextTotalFlys;
+    this.riskRunAccumulatedCards = haul.nextCardsCount;
+    this.riskRunForkActive = false;
+
+    if (choice === 'cashout') {
+      this.audio.playPurchaseFanfare();
+      this.finishRace(true, true, true);
+      return;
+    }
+
+    // Push luck to next wave!
+    this.riskRunWave += 1;
+    const nextCfg = getRiskRunWaveConfig(this.riskRunWave);
+    this.armor = Math.min(
+      this.stats.maxArmor,
+      this.armor + Math.round(this.stats.maxArmor * nextCfg.armorRepairOnContinuePct)
+    );
+    if (this.stats.hasMissiles) {
+      const mRes = tryCollectTrackMissile(this.raceMissiles, this.stats.missileCarryCap);
+      if (mRes.collected) {
+        this.raceMissiles = mRes.nextMissiles;
+        this.tempPickedMissiles++;
+        if (this.playerRig) {
+          this.playerRig.missileMeshes.forEach((m, i) => {
+            m.visible = i < this.raceMissiles;
+          });
+        }
+      }
+    }
+    this.reviveInvulnTimer = 2.0;
+    this.clearCombatFx();
+    this.resetFreeFlightStartPose();
+    this.spawnRivals(this.mapDef);
+    for (const g of this.world.gates) {
+      g.passed = false;
+      g.group.visible = true;
+    }
+    for (const o of this.world.obstacles) {
+      o.spec.resolved = false;
+      o.group.visible = true;
+    }
+    for (const t of this.world.turrets) {
+      t.alive = true;
+      t.group.visible = true;
+    }
+    this.spawnMissionPropsForMode();
+    this.audio.playAfterburnerIgnite();
+    this.showBanner(
+      this.lang === 'en'
+        ? `WAVE ${this.riskRunWave} · MULTIPLIER ×${nextCfg.multiplier}!`
+        : `ВОЛНА ${this.riskRunWave} · МНОЖИТЕЛЬ ×${nextCfg.multiplier}!`,
+      'rose',
+      2.2
+    );
+    this.emitHud();
+  }
+
   public fireMissileAction(): void {
     if (this.mode !== 'playing') return;
     const t = getEngineStrings(this.lang);
@@ -1945,15 +2320,25 @@ export class AirRaceEngine {
     // Planes 1-2 fire collected track missiles ×1; Planes 3-5 fire ×1; Planes 6-10 launch TWIN SALVO ×2!
     const effectiveSalvo = Math.max(1, this.stats.salvoSize);
     const launchCount = Math.min(effectiveSalvo, this.raceMissiles);
-    this.missileCooldown = launchCount >= 2 ? 0.85 : 0.7;
+    const cdMul = this.stats.moduleBonuses?.missileCooldownMul ?? 1;
+    this.missileCooldown = (launchCount >= 2 ? 0.85 : 0.7) * cdMul;
     this.audio.playMissileLaunch();
 
     const aliveTargets = this.findRankedLockTargets();
     const primaryTarget = this.lockedTarget || aliveTargets[0] || null;
     const secondaryTarget =
       aliveTargets.find((r) => r !== primaryTarget) || primaryTarget;
+    const fallbackTurret =
+      this.lockedTurret || this.findBestForwardTurret().turret;
     const fallbackDrone =
-      !primaryTarget ? this.lockedDrone || this.findBestForwardDrone().drone : null;
+      !primaryTarget && !fallbackTurret
+        ? this.lockedDrone || this.findBestForwardDrone().drone
+        : null;
+    // On Shield Breach (Map 3), prioritize locking turrets-generators when turret is in sights!
+    const prioritizeTurret =
+      this.gameMode === 'missions' &&
+      getMissionContractByMapId(this.mapDef.id).contractId === 'shield_breach' &&
+      Boolean(fallbackTurret);
 
     const lateralOffsets = launchCount >= 2 ? [-1.95, 1.95] : [0];
 
@@ -2039,19 +2424,29 @@ export class AirRaceEngine {
       this.cameraTrauma = Math.min(0.65, this.cameraTrauma + 0.14);
       this.fxGroup.add(rocket);
 
-      const target = s === 0 ? primaryTarget : secondaryTarget;
+      const target = prioritizeTurret ? null : s === 0 ? primaryTarget : secondaryTarget;
+      const targetTurret = prioritizeTurret
+        ? fallbackTurret
+        : target
+        ? null
+        : fallbackTurret;
       this.missiles.push({
         mesh: rocket,
         target,
-        targetDrone: target ? null : fallbackDrone,
+        targetTurret,
+        targetDrone: target || targetTurret ? null : fallbackDrone,
         vel: forward.multiplyScalar(335),
         life: 4.2,
         smokeAccum: 0,
       });
     }
 
-    const lockedLabel = primaryTarget
+    const lockedLabel = prioritizeTurret
+      ? t.turretLockLabel
+      : primaryTarget
       ? primaryTarget.name
+      : fallbackTurret
+      ? t.turretLockLabel
       : fallbackDrone
       ? t.droneLockLabel
       : null;
@@ -2091,6 +2486,18 @@ export class AirRaceEngine {
     if (this.mode !== 'playing' && this.mode !== 'countdown') return;
     if (e.repeat) return;
     if (this.mode !== 'playing') return;
+    if (this.riskRunForkActive) {
+      if (e.code === 'Digit1') {
+        e.preventDefault();
+        this.chooseRiskRunDecision('cashout');
+        return;
+      }
+      if (e.code === 'Digit2') {
+        e.preventDefault();
+        this.chooseRiskRunDecision('continue');
+        return;
+      }
+    }
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
       e.preventDefault();
       if (this.cargoGrabPrompt === 'rival') {
@@ -3307,7 +3714,16 @@ export class AirRaceEngine {
     ) {
       this.pendingCarrierHit = true;
     }
-    rival.hp -= dmg;
+    const isBoss = this.bossRivalId !== null && rival.id === this.bossRivalId;
+    const bossMul = this.stats.moduleBonuses?.bossDamageMul ?? 1;
+    const appliedDmg =
+      isBoss && fromMissile
+        ? Math.round(115 * bossMul)
+        : dmg;
+    rival.hp -= appliedDmg;
+    if (isBoss) {
+      this.bossDamageDealt += appliedDmg;
+    }
 
     let pan = 0;
     let distNorm = 0.35;
@@ -3330,6 +3746,23 @@ export class AirRaceEngine {
       this.kills++;
       this.takedownSeq++;
       this.takedownBadgeTimer = 1.65;
+      if (isBoss) {
+        this.bossDefeated = true;
+      }
+      // Module: Hunter Surge (+35% nitro & speed impulse on kill!)
+      const killNitro = this.stats.moduleBonuses?.killNitroBonus ?? 0;
+      if (killNitro > 0) {
+        this.nitroPct = Math.min(100, this.nitroPct + killNitro);
+        this.flowBonusKmh = Math.min(54, this.flowBonusKmh + 22);
+      }
+      // Map 6 Reactor Leak: downing an enemy recharges +4s!
+      if (
+        this.gameMode === 'missions' &&
+        getMissionContractByMapId(this.mapDef.id).contractId === 'reactor_drain' &&
+        this.reactorTimerSec > 0
+      ) {
+        this.reactorTimerSec = Math.min(35, this.reactorTimerSec + 4);
+      }
 
       const pos = rival.rig.root.position;
       this.spawnExplosion(pos, true);
@@ -3414,6 +3847,239 @@ export class AirRaceEngine {
       }
     }
     return { drone: best, distM: bestDist };
+  }
+
+  private findBestForwardTurret(): {
+    turret: BuiltWorld['turrets'][number] | null;
+    distM: number;
+  } {
+    if (!this.playerRig) return { turret: null, distM: 0 };
+    const pPos = this.playerRig.root.position;
+    const pFwd = _v4.set(0, 0, -1).applyQuaternion(this.playerRig.root.quaternion).normalize();
+
+    let best: BuiltWorld['turrets'][number] | null = null;
+    let bestScore = Infinity;
+    let bestDist = 0;
+
+    for (const turret of this.world.turrets) {
+      if (!turret.alive || !turret.group.visible) continue;
+      _v3.subVectors(turret.pos, pPos);
+      const dist = _v3.length();
+      if (dist < 18 || dist > 440) continue;
+      const dot = _v3.normalize().dot(pFwd);
+      if (dot < 0.78) continue;
+      const score = dist * (1.22 - dot);
+      if (score < bestScore) {
+        bestScore = score;
+        best = turret;
+        bestDist = Math.round(dist);
+      }
+    }
+    return { turret: best, distM: bestDist };
+  }
+
+  private updateMissionMechanics(dt: number, rawDt: number): boolean {
+    if (!this.playerRig || this.mode !== 'playing') return false;
+    const pPos = this.playerRig.root.position;
+    const magnetMul = this.stats.moduleBonuses?.pickupRadiusMul ?? 1;
+    const contract = getMissionContractByMapId(this.mapDef.id);
+
+    if (this.reviveInvulnTimer > 0) {
+      this.reviveInvulnTimer = Math.max(0, this.reviveInvulnTimer - rawDt);
+    }
+
+    // 1. Animate & Collect Holographic Card Capsules (Missions, Free Flight & Risk Run)
+    for (const cap of this.holoCapsules) {
+      if (cap.collected) continue;
+      cap.innerCard.rotation.y += rawDt * 2.2;
+      cap.outerRing.rotation.z += rawDt * 1.4;
+      cap.group.position.y = cap.pos.y + Math.sin(this.hangarClock * 2.6 + cap.id) * 1.5;
+
+      const pickupR = 16.5 * magnetMul;
+      if (pPos.distanceTo(cap.group.position) <= pickupR) {
+        cap.collected = true;
+        cap.group.visible = false;
+        this.cardsCollectedInFlight += 1;
+        this.nitroPct = Math.min(100, this.nitroPct + 18);
+        this.audio.playPurchaseFanfare();
+        this.showBanner(
+          this.lang === 'en'
+            ? `+1 HOLO-CARD FOUND! (${this.cardsCollectedInFlight})`
+            : `+1 ГОЛО-КАРТА НАЙДЕНА! (${this.cardsCollectedInFlight})`,
+          'gold',
+          1.7
+        );
+        this.emitHud();
+      }
+    }
+
+    // 2. Mission-Specific 3D Props & Timers
+    if (this.gameMode === 'missions') {
+      // Map 6: Reactor Drain Timer + Cyan Energy Rings
+      if (contract.contractId === 'reactor_drain') {
+        this.reactorTimerSec = Math.max(0, this.reactorTimerSec - dt);
+        if (this.reactorTimerSec <= 0) {
+          this.armor = 0;
+          this.hp = 0;
+          this.spawnExplosion(pPos, true);
+          this.audio.playExplosion(true);
+          this.showBanner(
+            this.lang === 'en' ? 'REACTOR MELTDOWN!' : 'РЕАКТОР РАЗРЯЖЕН!',
+            'rose',
+            2.0
+          );
+          this.finishRace(false, false);
+          return true;
+        }
+      }
+
+      // Map 8: Elimination Timer (every 12s last-place ship self-destructs!)
+      if (contract.contractId === 'elimination') {
+        this.eliminationTimerSec -= dt;
+        const aliveRivals = this.rivals.filter((r) => r.state === 'alive');
+        if (this.eliminationTimerSec <= 0 && aliveRivals.length > 0) {
+          this.eliminationTimerSec = contract.eliminationIntervalSec;
+          const placement = this.computePlacement();
+          const totalAlive = aliveRivals.length + 1;
+          if (placement >= totalAlive) {
+            this.armor = 0;
+            this.hp = 0;
+            this.spawnExplosion(pPos, true);
+            this.audio.playExplosion(true);
+            this.showBanner(
+              this.lang === 'en' ? 'ELIMINATED IN LAST PLACE!' : 'ВЫБЫЛ НА ПОСЛЕДНЕМ МЕСТЕ!',
+              'rose',
+              2.0
+            );
+            this.finishRace(false, false);
+            return true;
+          } else {
+            // Eliminate slowest alive rival!
+            const slowest = [...aliveRivals].sort((a, b) => a.splineT - b.splineT)[0];
+            if (slowest) {
+              slowest.hp = 0;
+              slowest.state = 'crashing';
+              slowest.crashTimer = 2.6;
+              slowest.crashVel.set((Math.random() - 0.5) * 20, -24, -30);
+              slowest.crashSpin.set(2.2, 1.4, 5.2);
+              this.spawnExplosion(slowest.rig.root.position, true);
+              this.audio.playExplosion(false);
+              this.showBanner(
+                this.lang === 'en'
+                  ? `ELIMINATED: ${slowest.name}!`
+                  : `ВЫБЫЛ: ${slowest.name}!`,
+                'gold',
+                1.6
+              );
+              this.emitHud();
+            }
+          }
+        }
+      }
+
+      for (const prop of this.missionProps) {
+        if (prop.resolved) continue;
+        if (prop.kind === 'reactor_ring') {
+          prop.spinner.rotation.z += rawDt * 1.6;
+          if (pPos.distanceTo(prop.pos) <= prop.radius * magnetMul) {
+            prop.resolved = true;
+            prop.group.visible = false;
+            this.reactorTimerSec = Math.min(35, this.reactorTimerSec + contract.reactorRingBonusSec);
+            this.nitroPct = Math.min(100, this.nitroPct + 16);
+            this.audio.playRingPass();
+            this.showBanner(
+              this.lang === 'en'
+                ? `+${contract.reactorRingBonusSec}s REACTOR CHARGE!`
+                : `+${contract.reactorRingBonusSec}с ЗАРЯД РЕАКТОРА!`,
+              'cyan',
+              1.15
+            );
+            this.emitHud();
+          }
+        } else if (prop.kind === 'energy_core') {
+          prop.spinner.rotation.y += rawDt * 2.1;
+          prop.spinner.rotation.x += rawDt * 1.1;
+          prop.group.position.y = prop.pos.y + Math.sin(this.hangarClock * 2.3 + prop.id) * 1.6;
+          if (pPos.distanceTo(prop.group.position) <= prop.radius * magnetMul) {
+            prop.resolved = true;
+            prop.group.visible = false;
+            this.coresCollected += 1;
+            this.nitroPct = Math.min(100, this.nitroPct + 22);
+            this.encounterBonusFlys += 40;
+            this.audio.playMissilePickup();
+            this.showBanner(
+              this.lang === 'en'
+                ? `QUANTUM CORE ${this.coresCollected}/${contract.coresRequired}!`
+                : `ЭНЕРГОЯДРО ${this.coresCollected}/${contract.coresRequired}!`,
+              'gold',
+              1.5
+            );
+            this.emitHud();
+          }
+        } else if (prop.kind === 'laser_gate') {
+          prop.spinner.rotation.z += rawDt * 1.75;
+          const crossed =
+            (this.prevPlayerT <= prop.t && this.playerT >= prop.t) ||
+            Math.abs(this.playerT - prop.t) <= 0.0045;
+          if (crossed) {
+            prop.resolved = true;
+            const dCenter = Math.hypot(this.offsetX - prop.offsetX, this.offsetY - prop.offsetY);
+            if (dCenter <= prop.radius) {
+              this.laserGatesCleared += 1;
+              this.cleanStuntsPassed += 1;
+              this.nitroPct = Math.min(100, this.nitroPct + 14);
+              this.audio.playLaserClear();
+              this.showBanner(
+                this.lang === 'en'
+                  ? `LASER GATE CLEARED (${this.laserGatesCleared}/${contract.laserGatesTarget})`
+                  : `ЛАЗЕРНЫЙ БАРЬЕР ПРОЙДЕН (${this.laserGatesCleared}/${contract.laserGatesTarget})`,
+                'cyan',
+                1.15
+              );
+              this.emitHud();
+            } else if (dCenter <= prop.radius + 9.5 && this.barrelRollTimer <= 0) {
+              this.obstacleHitsCount += 1;
+              if (this.applyPlayerCombatHit(24, pPos, false, prop.pos)) {
+                return true;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 3. Risk Run («Куш-забег») Twin Portal Fork
+    if (this.gameMode === 'risk_run' && this.riskTwinPortals) {
+      this.riskTwinPortals.greenRing.rotation.z += rawDt * 1.9;
+      this.riskTwinPortals.redRing.rotation.z -= rawDt * 2.4;
+
+      if (this.playerT >= 0.85 && !this.riskRunForkActive) {
+        this.riskRunForkActive = true;
+        this.showBanner(
+          this.lang === 'en'
+            ? 'PORTAL FORK! [1] GREEN: CASH OUT · [2] RED: PUSH ×2!'
+            : 'РАЗВИЛКА! [1] ЗЕЛЁНЫЙ: ЗАБРАТЬ КУШ · [2] КРАСНЫЙ: ДАЛЬШЕ ×2!',
+          'gold',
+          4.0
+        );
+        this.emitHud();
+      }
+
+      if (this.riskRunForkActive) {
+        const distGreen = pPos.distanceTo(this.riskTwinPortals.greenCenter);
+        const distRed = pPos.distanceTo(this.riskTwinPortals.redCenter);
+        if (distGreen <= 24) {
+          this.chooseRiskRunDecision('cashout');
+          return true;
+        }
+        if (distRed <= 24) {
+          this.chooseRiskRunDecision('continue');
+          return true;
+        }
+      }
+    }
+
+    return false;
   }
 
   private update(rawDt: number): void {
@@ -3594,7 +4260,8 @@ export class AirRaceEngine {
       }
     } else {
       this.boosting = false;
-      this.nitroPct = Math.min(100, this.nitroPct + 7.5 * dt);
+      const regenMul = this.stats.moduleBonuses?.nitroRegenMul ?? 1;
+      this.nitroPct = Math.min(100, this.nitroPct + 7.5 * regenMul * dt);
     }
 
     // 2. Speed & Skill Flow Bonus — ZERO offLineDrag penalty so players have true freedom to fly any route!
@@ -3850,7 +4517,17 @@ export class AirRaceEngine {
       hasReachedFreeFlightFinish(this.playerFreePos, this.finishWorldPos, this.playerT, 148)
     ) {
       this.playerT = 0.992;
+      if (this.gameMode === 'risk_run') {
+        // Default by horizontal side if player flew past fork without pressing [1]/[2]
+        this.chooseRiskRunDecision(this.offsetX > 6 ? 'continue' : 'cashout');
+        return;
+      }
       this.finishRace(true, true);
+      return;
+    }
+
+    // 3b. Active Mission Props, Holo-Card Capsules, Reactor/Elimination Timers & Risk Run Portals
+    if (this.updateMissionMechanics(dt, rawDt)) {
       return;
     }
 
@@ -4249,22 +4926,48 @@ export class AirRaceEngine {
     // 4. Missile Target Lock (Zero autocannon — missiles only on planes 3..10, can also lock patrol drones!)
     const prevLockKey = this.lockedTarget
       ? `r:${this.lockedTarget.id}`
+      : this.lockedTurret
+      ? `t:${this.lockedTurret.t}`
       : this.lockedDrone
       ? `d:${this.lockedDrone.spec.id}`
       : null;
     const canLock = this.stats.hasMissiles || this.raceMissiles > 0;
+    const isShieldBreach =
+      this.gameMode === 'missions' &&
+      getMissionContractByMapId(this.mapDef.id).contractId === 'shield_breach';
+    const turretRes = canLock ? this.findBestForwardTurret() : { turret: null, distM: 0 };
     const lockRes = canLock ? this.findBestLockTarget() : { rival: null, distM: 0 };
-    this.lockedTarget = lockRes.rival;
-    if (!this.lockedTarget && canLock) {
+    if (isShieldBreach && turretRes.turret) {
+      this.lockedTurret = turretRes.turret;
+      this.lockedTarget = null;
+      this.lockedDrone = null;
+      this.lockedDistM = turretRes.distM;
+    } else if (lockRes.rival) {
+      this.lockedTarget = lockRes.rival;
+      this.lockedTurret = null;
+      this.lockedDrone = null;
+      this.lockedDistM = lockRes.distM;
+    } else if (turretRes.turret) {
+      this.lockedTarget = null;
+      this.lockedTurret = turretRes.turret;
+      this.lockedDrone = null;
+      this.lockedDistM = turretRes.distM;
+    } else if (canLock) {
+      this.lockedTarget = null;
+      this.lockedTurret = null;
       const droneRes = this.findBestForwardDrone();
       this.lockedDrone = droneRes.drone;
       this.lockedDistM = droneRes.distM;
     } else {
+      this.lockedTarget = null;
+      this.lockedTurret = null;
       this.lockedDrone = null;
-      this.lockedDistM = canLock ? lockRes.distM : 0;
+      this.lockedDistM = 0;
     }
     const nextLockKey = this.lockedTarget
       ? `r:${this.lockedTarget.id}`
+      : this.lockedTurret
+      ? `t:${this.lockedTurret.t}`
       : this.lockedDrone
       ? `d:${this.lockedDrone.spec.id}`
       : null;
@@ -4387,11 +5090,12 @@ export class AirRaceEngine {
   private checkBonusRings(): void {
     if (!this.playerRig) return;
     const pPos = this.playerRig.root.position;
+    const magnetMul = this.stats.moduleBonuses?.pickupRadiusMul ?? 1;
     for (const g of this.world.gates) {
       if (g.passed) continue;
       // True 3D free-flight proximity pickup — players can grab or loop back for rockets from any angle!
       const dist = pPos.distanceTo(g.center);
-      if (dist <= g.radius * 1.9) {
+      if (dist <= g.radius * 1.9 * magnetMul) {
         g.passed = true;
         g.group.visible = false;
         if (g.kind === 'missile') {
@@ -4449,8 +5153,9 @@ export class AirRaceEngine {
 
       if (res.outcome === 'clean_pass') {
         this.cleanStuntsPassed++;
-        this.nitroPct = Math.min(100, this.nitroPct + (res.nitroBonus ?? 9));
-        const surge = res.speedImpulseKmh ?? 16;
+        const modNearNitro = this.stats.moduleBonuses?.nearMissNitroBonus ?? 0;
+        this.nitroPct = Math.min(100, this.nitroPct + (res.nitroBonus ?? 9) + modNearNitro * 0.65);
+        const surge = (res.speedImpulseKmh ?? 16) + (modNearNitro > 0 ? 12 : 0);
         this.flowBonusKmh = Math.min(48, this.flowBonusKmh + surge * 0.65);
         this.speedKmh = Math.min(this.stats.boostSpeedKmh + 26, this.speedKmh + surge);
         if (res.liftVelY) {
@@ -4554,8 +5259,9 @@ export class AirRaceEngine {
         this.emitHud();
       } else if (res.outcome === 'near_miss') {
         this.nearMissesCount++;
-        this.nitroPct = Math.min(100, this.nitroPct + (res.nitroBonus ?? 8));
-        const surge = res.speedImpulseKmh ?? 8;
+        const modNearNitro = this.stats.moduleBonuses?.nearMissNitroBonus ?? 0;
+        this.nitroPct = Math.min(100, this.nitroPct + (res.nitroBonus ?? 8) + modNearNitro);
+        const surge = (res.speedImpulseKmh ?? 8) + (modNearNitro > 0 ? 15 : 0);
         this.flowBonusKmh = Math.min(40, this.flowBonusKmh + Math.max(5, surge * 0.55));
         if (res.liftVelY) {
           this.velY = THREE.MathUtils.clamp(this.velY + res.liftVelY, -50, 52);
@@ -4893,6 +5599,7 @@ export class AirRaceEngine {
         const startGraceClear = this.elapsedSec >= 6.5 && this.playerT >= 0.1;
         r.fireCooldown -= dt;
         if (
+          this.gameMode !== 'free_flight' &&
           r.fireCooldown <= 0 &&
           this.rivalFireGlobalCooldown <= 0 &&
           pPos &&
@@ -5127,7 +5834,14 @@ export class AirRaceEngine {
     }
 
     // Telegraphed Enemy Homing Missile Attacks (Maps 1..10): chasing rivals OR forward AA defense turrets lock on!
-    if (!freezeAtStart && pPos && this.mode === 'playing' && this.elapsedSec >= 9.0 && this.playerT >= 0.14) {
+    if (
+      this.gameMode !== 'free_flight' &&
+      !freezeAtStart &&
+      pPos &&
+      this.mode === 'playing' &&
+      this.elapsedSec >= 9.0 &&
+      this.playerT >= 0.14
+    ) {
       const profile = getMapDifficultyProfile(this.mapDef.difficultyTier);
       const combat = computeCombatIntensityProfile(this.planeDef.index, this.mapDef.difficultyTier);
       if (profile.enemyRocketIntervalSec > 0) {
@@ -5326,7 +6040,7 @@ export class AirRaceEngine {
   }
 
   private updateTurrets(dt: number): void {
-    if (!this.playerRig || this.mode !== 'playing') return;
+    if (!this.playerRig || this.mode !== 'playing' || this.gameMode === 'free_flight') return;
     const pPos = this.playerRig.root.position;
     const profile = getMapDifficultyProfile(this.mapDef.difficultyTier);
     const combat = computeCombatIntensityProfile(this.planeDef.index, this.mapDef.difficultyTier);
@@ -5452,10 +6166,31 @@ export class AirRaceEngine {
     heavy: boolean,
     sourcePos?: THREE.Vector3
   ): boolean {
+    if (this.reviveInvulnTimer > 0) {
+      return false;
+    }
+    if (this.energyShieldReady) {
+      this.energyShieldReady = false;
+      this.hitFlash = 'armor';
+      this.hitFlashTimer = 0.35;
+      this.audio.playLaserClear();
+      this.showBanner(
+        this.lang === 'en' ? 'ENERGY SHIELD ABSORBED HIT!' : 'ЭНЕРГОЩИТ ПОГЛОТИЛ УДАР!',
+        'cyan',
+        1.45
+      );
+      this.emitHud();
+      return false;
+    }
     const prevArmor = this.armor;
     const isManeuvering = Math.hypot(this.velX, this.velY) >= 16 || this.barrelRollTimer > 0;
     const defense = getBoostCombatDefense(this.boosting, this.speedKmh, isManeuvering);
-    const effectiveDamage = rawDamage * defense.damageMultiplier;
+    const modDmgMul = this.stats.moduleBonuses?.enemyDamageMul ?? 1;
+    const riskDmgMul =
+      this.gameMode === 'risk_run'
+        ? getRiskRunWaveConfig(this.riskRunWave).enemyDamageScale
+        : 1;
+    const effectiveDamage = rawDamage * defense.damageMultiplier * modDmgMul * riskDmgMul;
     const res = applyIncomingDamage(this.armor, this.hp, effectiveDamage);
     this.armor = res.nextArmor;
     this.hp = res.nextHp;
@@ -5643,6 +6378,12 @@ export class AirRaceEngine {
         curDir.lerp(desired, Math.min(1, dt * 8.5)).normalize();
         m.vel.copy(curDir).multiplyScalar(365);
         m.mesh.lookAt(m.mesh.position.clone().add(curDir));
+      } else if (m.targetTurret && m.targetTurret.alive && m.targetTurret.group.visible) {
+        const desired = _v1.subVectors(m.targetTurret.pos, m.mesh.position).normalize();
+        const curDir = m.vel.clone().normalize();
+        curDir.lerp(desired, Math.min(1, dt * 8.2)).normalize();
+        m.vel.copy(curDir).multiplyScalar(365);
+        m.mesh.lookAt(m.mesh.position.clone().add(curDir));
       } else if (m.targetDrone && !m.targetDrone.spec.resolved && m.targetDrone.group.visible) {
         const desired = _v1.subVectors(m.targetDrone.group.position, m.mesh.position).normalize();
         const curDir = m.vel.clone().normalize();
@@ -5658,7 +6399,43 @@ export class AirRaceEngine {
         for (const r of this.rivals) {
           if (r.state !== 'alive') continue;
           if (m.mesh.position.distanceToSquared(r.rig.root.position) < 120) {
-            this.damageRival(r, 999, true); // Instant dramatic missile kill + Slow-Mo!
+            this.damageRival(r, 999, true); // Instant dramatic missile kill (or scaled Boss chunk) + Slow-Mo!
+            detonated = true;
+            break;
+          }
+        }
+      }
+      if (!detonated) {
+        for (const turret of this.world.turrets) {
+          if (!turret.alive || !turret.group.visible) continue;
+          if (m.mesh.position.distanceToSquared(turret.pos) < 165) {
+            turret.alive = false;
+            turret.group.visible = false;
+            this.kills++;
+            this.generatorsDestroyed++;
+            this.encounterBonusFlys += 25;
+            const killNitro = this.stats.moduleBonuses?.killNitroBonus ?? 0;
+            if (killNitro > 0) {
+              this.nitroPct = Math.min(100, this.nitroPct + killNitro);
+            }
+            if (
+              this.gameMode === 'missions' &&
+              getMissionContractByMapId(this.mapDef.id).contractId === 'reactor_drain' &&
+              this.reactorTimerSec > 0
+            ) {
+              this.reactorTimerSec = Math.min(35, this.reactorTimerSec + 4);
+            }
+            this.spawnExplosion(turret.pos, true);
+            this.audio.playExplosion(true);
+            const contract = getMissionContractByMapId(this.mapDef.id);
+            const bannerMsg =
+              this.gameMode === 'missions' && contract.contractId === 'shield_breach'
+                ? this.lang === 'en'
+                  ? `SHIELD GENERATOR DOWN (${this.generatorsDestroyed}/${contract.generatorsRequired})!`
+                  : `ГЕНЕРАТОР ЩИТА УНИЧТОЖЕН (${this.generatorsDestroyed}/${contract.generatorsRequired})!`
+                : getEngineStrings(this.lang).turretDestroyed;
+            this.showBanner(bannerMsg, 'gold', 1.6);
+            this.emitHud();
             detonated = true;
             break;
           }
@@ -5928,21 +6705,32 @@ export class AirRaceEngine {
     return 1 + ahead;
   }
 
-  private finishRace(survived: boolean, reachedFinish: boolean): void {
+  private finishRace(
+    survived: boolean,
+    reachedFinish: boolean,
+    riskRunCashedOut = false
+  ): void {
     this.releaseFlightPointerLock();
     this.audio.stopEngine();
     const placement = survived && reachedFinish ? this.computePlacement() : 6;
-    const isPodium = shouldShowPodiumCeremony(survived, reachedFinish, placement);
+    const isPodium =
+      this.gameMode === 'risk_run'
+        ? riskRunCashedOut
+        : shouldShowPodiumCeremony(survived, reachedFinish, placement);
     this.audio.playFinishFanfare(isPodium);
 
-    if (isPodium) {
-      this.enterPodiumCeremony(placement as PodiumRank);
+    if (isPodium && this.gameMode !== 'free_flight') {
+      this.enterPodiumCeremony((placement <= 3 ? placement : 1) as PodiumRank);
     } else {
       this.mode = 'finished';
     }
     this.emitHud();
 
-    const finalArmorPct = this.stats.maxArmor > 0 ? Math.round((this.armor / this.stats.maxArmor) * 100) : 0;
+    const finalArmorPct =
+      this.stats.maxArmor > 0 ? Math.round((this.armor / this.stats.maxArmor) * 100) : 0;
+    const finalHpPct =
+      this.stats.maxHp > 0 ? Math.round((this.hp / this.stats.maxHp) * 100) : 0;
+    const progressPct = Math.min(100, Math.max(0, Math.round((this.playerT / 0.992) * 100)));
     const missionEval = evaluateMissionProgress(this.mapDef.id, {
       survived,
       reachedFinish,
@@ -5962,9 +6750,16 @@ export class AirRaceEngine {
       this.audio.playMissionComplete();
     }
 
+    const waveCfg = getRiskRunWaveConfig(this.riskRunWave);
+    const liveRiskFlys =
+      this.gameMode === 'risk_run' && !riskRunCashedOut && this.riskRunAccumulatedFlys === 0
+        ? Math.round(waveCfg.baseFlys * (progressPct / 100))
+        : this.riskRunAccumulatedFlys;
+
     this.callbacks.onRaceFinished({
       mapId: this.mapDef.id,
       planeId: this.planeDef.id,
+      gameMode: this.gameMode,
       placement,
       finishTimeSec: Number(this.elapsedSec.toFixed(1)),
       survived,
@@ -5977,6 +6772,8 @@ export class AirRaceEngine {
       nearMisses: this.nearMissesCount,
       barrelRolls: this.barrelRollsCount,
       finalArmorPct,
+      finalHpPct,
+      progressPct,
       boostTimeSec: Number(this.boostTimeSec.toFixed(1)),
       obstacleHits: this.obstacleHitsCount,
       missilesCollected: this.missilesCollectedCount,
@@ -5984,8 +6781,21 @@ export class AirRaceEngine {
       missilesUsed: Math.min(this.startMissiles, this.hangarMissilesFired),
       cargoDelivered: Boolean(
         this.world.cargoNode &&
-          (this.world.cargoNode.state === 'towing' || this.world.cargoNode.state === 'collected')
+          (this.world.cargoNode.state === 'towing' ||
+            (this.world.cargoNode.state === 'collected' &&
+              getMissionContractByMapId(this.mapDef.id).enableCargoHeist))
       ),
+      cardsCollectedInFlight: this.cardsCollectedInFlight,
+      generatorsDestroyed: this.generatorsDestroyed,
+      coresCollected: this.coresCollected,
+      reactorRemainingSec: Number(this.reactorTimerSec.toFixed(1)),
+      bossDefeated: this.bossDefeated,
+      bossDamageDealt: this.bossDamageDealt,
+      laserGatesCleared: this.laserGatesCleared,
+      riskRunWave: this.riskRunWave,
+      riskRunCashedOut,
+      riskRunAccumulatedFlys: liveRiskFlys,
+      riskRunAccumulatedCards: this.riskRunAccumulatedCards,
     });
   }
 
@@ -6194,9 +7004,80 @@ export class AirRaceEngine {
 
     const hudTargetName = this.lockedTarget
       ? this.lockedTarget.name
+      : this.lockedTurret
+      ? getEngineStrings(this.lang).turretLockLabel
       : this.lockedDrone
       ? getEngineStrings(this.lang).droneLockLabel
       : null;
+
+    const contract = getMissionContractByMapId(this.mapDef.id);
+    const locContract = getLocalizedMissionContract(contract, this.lang);
+    const bossRival =
+      this.bossRivalId !== null ? this.rivals.find((r) => r.id === this.bossRivalId) ?? null : null;
+    const bossHpPct =
+      bossRival && this.bossMaxHp > 0
+        ? Math.max(0, Math.round((Math.max(0, bossRival.hp) / this.bossMaxHp) * 100))
+        : 0;
+    const riskCfg = getRiskRunWaveConfig(this.riskRunWave);
+    const en = this.lang === 'en';
+    let missionObjectiveText = '';
+    if (this.gameMode === 'free_flight') {
+      missionObjectiveText = en
+        ? `FREE FLIGHT · CARDS ${this.cardsCollectedInFlight}/3`
+        : `СВОБОДНЫЙ ПОЛЁТ · КАРТЫ ${this.cardsCollectedInFlight}/3`;
+    } else if (this.gameMode === 'risk_run') {
+      missionObjectiveText = en
+        ? `WAVE ${this.riskRunWave} · ×${riskCfg.multiplier} · BANK ${this.riskRunAccumulatedFlys} F`
+        : `ВОЛНА ${this.riskRunWave} · ×${riskCfg.multiplier} · КУШ ${this.riskRunAccumulatedFlys} F`;
+    } else {
+      switch (contract.contractId) {
+        case 'breakthrough':
+          missionObjectiveText = `${locContract.hudLabel}: #${placement}/6`;
+          break;
+        case 'contraband':
+          missionObjectiveText =
+            this.cargoInterception.carrier === 'player'
+              ? en
+                ? 'CARGO SECURED → PORTAL'
+                : 'ГРУЗ НА БОРТУ → В ПОРТАЛ'
+              : en
+              ? 'SEIZE CARGO CRATE'
+              : 'ЗАХВАТИ ГРУЗ';
+          break;
+        case 'shield_breach':
+          missionObjectiveText = `${locContract.hudLabel}: ${this.generatorsDestroyed}/${contract.generatorsRequired}`;
+          break;
+        case 'meteor_storm':
+          missionObjectiveText = `${locContract.hudLabel}: ${this.cleanStuntsPassed + this.nearMissesCount}/3`;
+          break;
+        case 'fugitive_hunt':
+          missionObjectiveText = this.bossDefeated
+            ? en
+              ? 'FUGITIVE DOWN!'
+              : 'БЕГЛЕЦ СБИТ!'
+            : `${locContract.hudLabel}: ${bossHpPct}%`;
+          break;
+        case 'reactor_drain':
+          missionObjectiveText = `${locContract.hudLabel}: ${this.reactorTimerSec.toFixed(1)}s`;
+          break;
+        case 'core_evac':
+          missionObjectiveText = `${locContract.hudLabel}: ${this.coresCollected}/${contract.coresRequired}`;
+          break;
+        case 'elimination':
+          missionObjectiveText = `${locContract.hudLabel}: ${Math.ceil(this.eliminationTimerSec)}s · #${placement}`;
+          break;
+        case 'laser_grid':
+          missionObjectiveText = `${locContract.hudLabel}: ${this.laserGatesCleared}/${contract.laserGatesTarget}`;
+          break;
+        case 'boss_helios':
+          missionObjectiveText = this.bossDefeated
+            ? en
+              ? 'HELIOS DEFEATED!'
+              : 'ГЕЛИОС ПОВЕРЖЕН!'
+            : `${locContract.hudLabel}: ${bossHpPct}%`;
+          break;
+      }
+    }
 
     this.callbacks.onHudUpdate({
       mode: this.mode,
@@ -6219,7 +7100,7 @@ export class AirRaceEngine {
       lockedTargetName: hudTargetName,
       lockedTargetDistM: this.lockedDistM,
       placement,
-      totalRacers: this.rivals.length + 1,
+      totalRacers: this.rivals.filter((r) => r.state === 'alive').length + 1,
       kills: this.kills,
       ringsPassed: this.ringsPassed,
       coinsCollected: this.ringsPassed,
@@ -6248,6 +7129,30 @@ export class AirRaceEngine {
       upcomingHint: this.computeUpcomingRouteHint(),
       cargoGrabPrompt: this.mode === 'playing' ? this.cargoGrabPrompt : 'none',
       cargoGrabDistM: this.cargoGrabDistM,
+      gameMode: this.gameMode,
+      missionContractId: contract.contractId,
+      missionBadge:
+        this.gameMode === 'free_flight'
+          ? en
+            ? 'FREE FLIGHT'
+            : 'СВОБОДНЫЙ ПОЛЁТ'
+          : this.gameMode === 'risk_run'
+          ? en
+            ? `RISK RUN · W${this.riskRunWave}`
+            : `КУШ-ЗАБЕГ · В${this.riskRunWave}`
+          : locContract.badge,
+      missionObjectiveText,
+      cardsCollectedInFlight: this.cardsCollectedInFlight,
+      energyShieldActive: this.energyShieldReady || this.reviveInvulnTimer > 0,
+      bossName: bossRival && bossRival.state === 'alive' ? bossRival.name : null,
+      bossHpPct,
+      reactorTimerSec: Number(this.reactorTimerSec.toFixed(1)),
+      eliminationTimerSec: Number(this.eliminationTimerSec.toFixed(1)),
+      riskRunWave: this.riskRunWave,
+      riskRunMultiplier: riskCfg.multiplier,
+      riskRunBankFlys: this.riskRunAccumulatedFlys,
+      riskRunBankCards: this.riskRunAccumulatedCards,
+      riskRunForkActive: this.riskRunForkActive,
     });
   }
 
@@ -6277,6 +7182,7 @@ export class AirRaceEngine {
     this.shipElectricShockArcs.dispose();
     this.scene.remove(this.shipElectricShockArcs.group);
     this.clearCombatFx();
+    this.clearMissionObjects();
     this.clearGroup(this.worldGroup);
     this.clearGroup(this.cloudGroup);
     if (this.map9Rain) {

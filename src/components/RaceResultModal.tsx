@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  CheckCircle2,
   Flame,
   Home,
+  Layers,
   Lock,
   Plane,
   Play,
@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Shield,
   Sparkles,
+  Star,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -23,9 +24,14 @@ import {
   getNumberLocale,
   getUiStrings,
 } from '../game/airI18n';
+import {
+  CARD_RARITY_META,
+  CardDropItem,
+  getCollectibleCardById,
+  getLocalizedCardText,
+} from '../game/cardSystem';
+import { getLocalizedMissionContract, getMissionContractByMapId } from '../game/missionModes';
 import { FlysCoin } from './FlysCoin';
-import { getAlienById, getAlienPortraitDataUri, getLocalizedAlien, RARITY_META } from '../game/alienAtlas';
-import { getCargoMissionByMapId, getCargoTypeDef } from '../game/cargoCatalog';
 
 interface RaceResultModalProps {
   kind: 'paused' | 'result';
@@ -39,16 +45,119 @@ interface RaceResultModalProps {
   adRewardPending?: boolean;
   adActionBusy?: boolean;
   rewardDoubled?: boolean;
+  extraBonusCard?: CardDropItem | null;
+  riskRescued?: boolean;
   soundEnabled?: boolean;
   musicEnabled?: boolean;
   onToggleSound?: (enabled: boolean) => void;
   onToggleMusic?: (enabled: boolean) => void;
   onDoubleRewardAd?: () => void;
+  onEmergencyReviveAd?: () => void;
+  onRescueRiskHaulAd?: () => void;
+  onOpenStore?: () => void;
+  onOpenCardAlbum?: () => void;
   onOpenHangarStep?: (step: 'planes' | 'tuning') => void;
   onResume: () => void;
   onRetry: () => void;
   onReturnHangar: () => void;
 }
+
+const HoloDropCard: React.FC<{
+  drop: CardDropItem;
+  lang: AppLang;
+  index: number;
+}> = ({ drop, lang, index }) => {
+  const [revealed, setRevealed] = useState(index === 0);
+  const card = getCollectibleCardById(drop.cardId);
+  if (!card) return null;
+  const meta = CARD_RARITY_META[card.rarity];
+  const txt = getLocalizedCardText(card, lang);
+  const en = lang === 'en';
+
+  if (!revealed) {
+    return (
+      <button
+        type="button"
+        onClick={() => setRevealed(true)}
+        className="group relative flex h-[176px] w-[144px] cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 bg-gradient-to-b from-[#111933] to-[#080d1d] p-3 text-center transition duration-200 hover:-translate-y-1 hover:scale-[1.03]"
+        style={{
+          borderColor: meta.borderHex,
+          boxShadow: `0 0 24px ${meta.glowHex}`,
+        }}
+      >
+        <Sparkles className="h-7 w-7 animate-pulse" style={{ color: meta.textHex }} />
+        <span className="font-racing text-xs font-extrabold uppercase tracking-[0.1em] text-white">
+          {en ? 'TAP TO FLIP' : 'ОТКРЫТЬ КАРТУ'}
+        </span>
+        <span
+          className="font-mono-num rounded-md px-2 py-0.5 text-[9px] font-black uppercase"
+          style={{ backgroundColor: meta.badgeBgCss, color: meta.textHex }}
+        >
+          {txt.rarityLabel}
+        </span>
+      </button>
+    );
+  }
+
+  return (
+    <div
+      data-revealed-card={card.id}
+      className="relative flex h-[176px] w-[144px] flex-col overflow-hidden rounded-2xl border-2 bg-[#0b1122] transition duration-300"
+      style={{
+        borderColor: meta.borderHex,
+        boxShadow: `0 0 28px ${meta.glowHex}`,
+      }}
+    >
+      <div className="h-[3px] w-full" style={{ backgroundColor: meta.borderHex }} />
+      <div className="relative h-[78px] w-full overflow-hidden bg-[#070b15]">
+        {card.imageSrc ? (
+          <img src={card.imageSrc} alt={txt.title} className="h-full w-full object-cover" />
+        ) : (
+          <div
+            className="flex h-full w-full items-center justify-center"
+            style={{
+              background: `radial-gradient(circle at 50% 45%, ${card.accentHex}44, #070b15 76%)`,
+            }}
+          >
+            <Layers className="h-8 w-8" style={{ color: card.accentHex }} />
+          </div>
+        )}
+        <span
+          className="font-mono-num absolute top-1 left-1 rounded px-1.5 py-0.5 text-[8px] font-black uppercase"
+          style={{ backgroundColor: 'rgba(6,10,20,0.86)', color: meta.textHex }}
+        >
+          {txt.rarityLabel}
+        </span>
+        <span
+          className={`font-mono-num absolute top-1 right-1 rounded px-1.5 py-0.5 text-[8px] font-black uppercase ${
+            drop.isNew ? 'bg-emerald-500/90 text-[#051a12]' : 'bg-fuchsia-500/85 text-white'
+          }`}
+        >
+          {drop.isNew ? (en ? 'NEW' : 'НОВАЯ') : `+${drop.shardsGained}`}
+        </span>
+      </div>
+      <div className="flex flex-1 flex-col justify-between p-2 text-left">
+        <div>
+          <div className="font-racing line-clamp-2 text-[11px] font-extrabold uppercase leading-tight text-white">
+            {txt.title}
+          </div>
+          <div className="mt-0.5 truncate text-[9px] font-semibold text-cyan-300/90">
+            {txt.subtitle}
+          </div>
+        </div>
+        <div className="text-[9px] font-bold uppercase text-zinc-400">
+          {card.kind === 'blueprint'
+            ? en
+              ? 'SHIP BLUEPRINT'
+              : 'ЧЕРТЁЖ КОРАБЛЯ'
+            : en
+            ? 'TACTICAL MODULE'
+            : 'БОЕВОЙ МОДУЛЬ'}
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export const RaceResultModal: React.FC<RaceResultModalProps> = ({
   kind,
@@ -62,11 +171,15 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
   adRewardPending = false,
   adActionBusy = false,
   rewardDoubled = false,
+  extraBonusCard = null,
+  riskRescued = false,
   soundEnabled = true,
-  musicEnabled = true,
   onToggleSound,
-  onToggleMusic,
   onDoubleRewardAd,
+  onEmergencyReviveAd,
+  onRescueRiskHaulAd,
+  onOpenStore,
+  onOpenCardAlbum,
   onOpenHangarStep,
   onResume,
   onRetry,
@@ -76,12 +189,8 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
   const locMap = getLocalizedMap(map, lang);
   const numLocale = getNumberLocale(lang);
   const isRu = lang === 'ru';
-
-  const mission = getCargoMissionByMapId(map.id);
-  const cargoDef = getCargoTypeDef(mission.cargoType);
-  const levelCreature = getAlienById(mission.creatureId);
-  const locCreature = levelCreature ? getLocalizedAlien(levelCreature, lang) : null;
-  const rarityMeta = levelCreature ? RARITY_META[levelCreature.rarity] : null;
+  const contract = getMissionContractByMapId(map.id);
+  const locContract = getLocalizedMissionContract(contract, lang);
 
   const unlockedMapName = payout?.newlyUnlockedMapId
     ? getLocalizedMap(getMapById(payout.newlyUnlockedMapId), lang).name
@@ -164,109 +273,110 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
 
   const survived = finishInput?.survived ?? false;
   const reachedFinish = finishInput?.reachedFinish ?? false;
-  const placement = finishInput?.placement ?? 6;
-  // Portal Victory: strictly crossing the Swirling Cosmic Warp Portal FIRST (no 1st/2nd/3rd podium!)
-  const isPortalVictory = survived && reachedFinish && placement === 1;
+  const gameMode = payout?.gameMode ?? finishInput?.gameMode ?? 'missions';
+  const stars = payout?.stars ?? 0;
+  const isVictory =
+    gameMode === 'risk_run'
+      ? Boolean(payout?.riskRunCashedOut)
+      : gameMode === 'free_flight'
+      ? survived && reachedFinish
+      : survived && reachedFinish && (stars >= 1 || Boolean(payout?.missionCompleted));
+
   const totalFlys = payout?.totalFlys ?? 0;
   const displayFlys = rewardDoubled ? totalFlys * 2 : totalFlys;
-  const cargoName = isRu ? cargoDef.nameRu : cargoDef.nameEn;
+  const allDrops: CardDropItem[] = [
+    ...(payout?.cardDrops ?? []),
+    ...(extraBonusCard ? [extraBonusCard] : []),
+  ];
 
-  if (isPortalVictory) {
+  // =========================================================================
+  // VICTORY / CASH-OUT / FREE FLIGHT COMPLETE SCREEN
+  // =========================================================================
+  if (isVictory) {
     return (
       <div
         data-result-outcome="victory"
-        data-giant-creature-card={levelCreature?.id ?? ''}
-        className="fixed inset-0 z-40 flex flex-col items-center justify-between overflow-y-auto bg-gradient-to-b from-[#040a1a]/62 via-[#07152e]/48 to-[#030712]/82 px-4 py-5 backdrop-blur-[1.5px] sm:py-7"
+        className="fixed inset-0 z-40 flex flex-col items-center justify-between overflow-y-auto bg-gradient-to-b from-[#040a1a]/70 via-[#07152e]/58 to-[#030712]/88 px-4 py-5 backdrop-blur-[2px] sm:py-7"
       >
-        {/* Celebratory Portal Victory Header */}
+        {/* Header + 3-Star Rating */}
         <div className="flex flex-col items-center text-center">
-          <div className="inline-flex items-center gap-2 border border-cyan-300/45 bg-[#081a35]/80 px-4 py-1 text-[10px] font-extrabold uppercase tracking-[0.24em] text-cyan-200 shadow-[0_0_24px_rgba(56,189,248,0.35)]">
+          <div className="inline-flex items-center gap-2 rounded-full border border-cyan-300/45 bg-[#081a35]/85 px-4 py-1 text-[10px] font-extrabold uppercase tracking-[0.2em] text-cyan-200">
             <Sparkles className="h-3.5 w-3.5 text-[#fde047]" />
-            <span>{locMap.name} · {planeName}</span>
+            <span>
+              {locMap.name} · {gameMode === 'risk_run'
+                ? isRu
+                  ? `КУШ-ЗАБЕГ · ВОЛНА ${payout?.riskRunWave ?? 1}`
+                  : `RISK RUN · WAVE ${payout?.riskRunWave ?? 1}`
+                : gameMode === 'free_flight'
+                ? isRu
+                  ? 'СВОБОДНЫЙ ПОЛЁТ'
+                  : 'FREE FLIGHT'
+                : locContract.title}
+            </span>
           </div>
-          <h2 className="font-racing mt-2.5 bg-gradient-to-r from-[#fef08a] via-[#38bdf8] to-[#c084fc] bg-clip-text text-3xl font-extrabold uppercase leading-none tracking-tight text-transparent drop-shadow-[0_4px_26px_rgba(56,189,248,0.45)] sm:text-5xl">
-            {isRu ? 'ПОРТАЛ ПРОЙДЕН · ПОБЕДА!' : 'PORTAL BREACHED · VICTORY!'}
+
+          <h2 className="font-racing mt-2.5 bg-gradient-to-r from-[#fef08a] via-[#38bdf8] to-[#c084fc] bg-clip-text text-3xl font-extrabold uppercase leading-none tracking-tight text-transparent sm:text-5xl">
+            {gameMode === 'risk_run'
+              ? isRu
+                ? 'КУШ ЗАБРАН!'
+                : 'JACKPOT BANKED!'
+              : gameMode === 'free_flight'
+              ? isRu
+                ? 'ПОЛЁТ ЗАВЕРШЁН!'
+                : 'FLIGHT COMPLETE!'
+              : isRu
+              ? 'МИССИЯ ВЫПОЛНЕНА!'
+              : 'MISSION COMPLETE!'}
           </h2>
-          <p className="mt-1.5 text-xs font-medium tracking-wide text-sky-100/90 sm:text-sm">
-            {isRu
-              ? 'Ты первым прошёл через космический портал и открыл карту существа!'
-              : 'You breached the cosmic warp portal first and claimed this creature card!'}
-          </p>
+
+          {gameMode !== 'free_flight' && (
+            <div className="mt-3 flex items-center gap-2">
+              {[1, 2, 3].map((s) => (
+                <Star
+                  key={s}
+                  className={`h-8 w-8 transition ${
+                    s <= stars
+                      ? 'fill-[#fde047] text-[#fde047] drop-shadow-[0_0_14px_rgba(253,224,71,0.75)]'
+                      : 'text-white/20'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* GIANT GLOWING FULL-COLOR CREATURE CARD FLOATING IN DEEP SAPPHIRE SPACE */}
-        {levelCreature && locCreature && rarityMeta && (
-          <div className="my-3 flex flex-col items-center">
-            <div
-              className="relative w-[300px] overflow-hidden rounded-2xl border-2 bg-[#071224]/92 p-3.5 shadow-[0_0_65px_rgba(56,189,248,0.45),0_24px_60px_rgba(0,0,0,0.85)] transition-transform duration-300 hover:scale-[1.02] sm:w-[372px]"
-              style={{
-                borderColor: rarityMeta.borderCss,
-                boxShadow: `0 0 64px ${rarityMeta.borderCss}66, 0 28px 75px rgba(0,0,0,0.88)`,
-              }}
-            >
-              {/* Top Card Header */}
-              <div className="mb-2 flex items-center justify-between gap-2 px-1">
-                <span
-                  className="rounded-sm border px-2 py-0.5 text-[10px] font-black uppercase tracking-[0.14em]"
-                  style={{
-                    borderColor: rarityMeta.borderCss,
-                    color: rarityMeta.textCss,
-                    backgroundColor: 'rgba(10, 22, 42, 0.85)',
-                  }}
-                >
-                  {isRu ? rarityMeta.labelRu : rarityMeta.labelEn}
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-sm border border-emerald-400/55 bg-emerald-500/20 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.12em] text-emerald-200">
-                  <CheckCircle2 className="h-3 w-3" />
-                  <span>{isRu ? 'ОТКРЫТО' : 'UNLOCKED'}</span>
-                </span>
-              </div>
-
-              {/* Giant Full-Color Creature Portrait */}
-              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-white/20 bg-[#050b18]">
-                <img
-                  src={getAlienPortraitDataUri(levelCreature)}
-                  alt={locCreature.name}
-                  className="h-full w-full object-cover"
-                />
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#060f1f]/90 via-transparent to-cyan-300/10" />
-                {locCreature.habitat && locCreature.habitat.trim().length > 0 && (
-                  <div className="absolute right-2.5 bottom-2.5 rounded-sm border border-white/25 bg-[#071022]/82 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-cyan-200">
-                    {locCreature.habitat}
-                  </div>
-                )}
-              </div>
-
-              {/* Creature Name & Lore */}
-              <div className="mt-3 px-1 text-center">
-                <h3 className="font-racing text-xl font-extrabold uppercase tracking-tight text-white sm:text-2xl">
-                  {locCreature.name}
-                </h3>
-                <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-sky-100/80">
-                  {locCreature.lore}
-                </p>
-              </div>
+        {/* Holographic Collectible Card Flip Showcase */}
+        {allDrops.length > 0 && (
+          <div className="my-3 flex flex-col items-center gap-2.5">
+            <div className="font-racing text-xs font-extrabold uppercase tracking-[0.14em] text-cyan-200">
+              {isRu
+                ? `ПОЛУЧЕНЫ ГОЛО-КАРТЫ (${allDrops.length}) — НАЖМИ, ЧТОБЫ ОТКРЫТЬ`
+                : `HOLO-CARDS EARNED (${allDrops.length}) — TAP TO REVEAL`}
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {allDrops.map((drop, idx) => (
+                <HoloDropCard key={`${drop.cardId}-${idx}`} drop={drop} lang={lang} index={idx} />
+              ))}
             </div>
           </div>
         )}
 
-        {/* Bottom Reward & Action Dock */}
-        <div className="w-full max-w-[680px]">
-          <div className="hud-chamfer border border-cyan-300/28 bg-[#0b1324]/88 shadow-[0_24px_70px_rgba(0,0,0,0.82)]">
+        {/* Bottom Reward & Actions Dock */}
+        <div className="w-full max-w-[700px]">
+          <div className="hud-chamfer border border-cyan-300/28 bg-[#0b1324]/92 shadow-[0_24px_70px_rgba(0,0,0,0.84)]">
             <div className="h-[3px] w-full bg-gradient-to-r from-[#38bdf8] via-[#fde047] to-[#a855f7]" />
             <div className="p-4">
-              {/* Unlocks Strip if any */}
               {(unlockedMapName || unlockedPlaneNames.length > 0) && (
                 <div className="mb-3 flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold">
                   {unlockedMapName && (
-                    <span className="rounded-xs border border-sky-400/45 bg-sky-500/20 px-2.5 py-0.5 text-sky-100">
+                    <span className="rounded-md border border-sky-400/55 bg-sky-500/22 px-3 py-1 text-sky-100">
                       {ui.unlockedTrackBanner(unlockedMapName)}
                     </span>
                   )}
                   {unlockedPlaneNames.map((pn) => (
                     <span
                       key={pn}
-                      className="rounded-xs border border-[#f5c249]/55 bg-[#f5c249]/20 px-2.5 py-0.5 text-[#fde047]"
+                      className="rounded-md border border-[#f5c249]/65 bg-[#f5c249]/22 px-3 py-1 text-[#fde047]"
                     >
                       {ui.unlockedPlaneBanner(pn)}
                     </span>
@@ -274,27 +384,28 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1.05fr_1.25fr] sm:items-center">
-                {/* Value-Scaled Coins Reward Box */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1.05fr_1.3fr] sm:items-center">
                 <div className="hud-chamfer-sm border border-[#f5c249]/55 bg-[#241d11]/90 px-4 py-3">
                   <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.12em] text-[#f5c249]">
                     <span>{rewardDoubled ? ui.rewardDoubledLabel : ui.rewardLabel}</span>
-                    <span className="text-sky-200/85">{cargoName}</span>
+                    <span className="text-sky-200/85">
+                      {finishInput ? `${finishInput.finishTimeSec.toFixed(1)}s` : ''}
+                    </span>
                   </div>
                   <div className="font-mono-num mt-1.5 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 text-2xl font-extrabold leading-none text-[#fde047] sm:text-3xl">
                       <span>+{displayFlys.toLocaleString(numLocale)}</span>
                       <FlysCoin size="sm" />
                     </div>
-                    {payout && (payout.cargoCreditsBonus ?? 0) > 0 && (
+                    {(payout?.moduleBonusFlys ?? 0) > 0 && (
                       <span className="text-[10px] font-bold uppercase text-emerald-300">
-                        +{payout.cargoCreditsBonus} {isRu ? 'груз' : 'cargo'}
+                        +{payout?.moduleBonusFlys} {isRu ? 'модуль' : 'module'}
                       </span>
                     )}
                   </div>
                 </div>
 
-                {/* Action Buttons */}
+                {/* Rewarded Ad Hook #1: ×2 Flys + 1 Bonus Card */}
                 <div className="flex flex-col gap-2">
                   {totalFlys > 0 && onDoubleRewardAd && (
                     <button
@@ -302,26 +413,30 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
                       data-double-reward-ad="true"
                       disabled={rewardDoubled || adRewardPending}
                       onClick={onDoubleRewardAd}
-                      className="btn-chamfer font-racing flex w-full cursor-pointer items-center justify-center gap-2 border border-[#fde047] bg-gradient-to-r from-[#f59e0b] via-[#fbbf24] to-[#fde047] px-4 py-2 text-xs font-extrabold uppercase tracking-[0.08em] text-[#1c1304] shadow-[0_0_20px_rgba(251,191,36,0.35)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:border-emerald-400/40 disabled:bg-none disabled:bg-emerald-500/15 disabled:text-emerald-300 disabled:shadow-none"
+                      className="btn-chamfer font-racing flex w-full cursor-pointer items-center justify-center gap-2 border border-[#fde047] bg-gradient-to-r from-[#f59e0b] via-[#fbbf24] to-[#fde047] px-4 py-2 text-xs font-extrabold uppercase tracking-[0.07em] text-[#1c1304] shadow-[0_0_20px_rgba(251,191,36,0.38)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:border-emerald-400/40 disabled:bg-none disabled:bg-emerald-500/15 disabled:text-emerald-300 disabled:shadow-none"
                     >
                       <PlayCircle className="h-4 w-4" />
                       <span>
                         {rewardDoubled
-                          ? ui.doubledBtn(totalFlys)
+                          ? isRu
+                            ? `УДВОЕНО + 1 КАРТА ПОЛУЧЕНА`
+                            : `DOUBLED + 1 CARD CLAIMED`
                           : adRewardPending
                           ? ui.loadingAdBtn
-                          : ui.doubleAdBtn(totalFlys)}
+                          : isRu
+                          ? `×2 FLYS (+${totalFlys}) + 1 КАРТА · 1 ВИДЕО`
+                          : `×2 FLYS (+${totalFlys}) + 1 CARD · 1 AD`}
                       </span>
                     </button>
                   )}
 
-                  <div className="grid grid-cols-[1.25fr_1fr] gap-2">
+                  <div className="grid grid-cols-[1.2fr_1fr_auto] gap-2">
                     <button
                       type="button"
                       data-start="true"
                       disabled={adActionBusy}
                       onClick={onRetry}
-                      className="btn-chamfer font-racing flex cursor-pointer items-center justify-center gap-2 bg-[#f05a28] px-4 py-2.5 text-xs font-bold uppercase tracking-[0.12em] text-white transition hover:bg-[#ff703d] disabled:cursor-not-allowed disabled:opacity-55"
+                      className="btn-chamfer font-racing flex cursor-pointer items-center justify-center gap-2 bg-[#f05a28] px-4 py-2.5 text-xs font-bold uppercase tracking-[0.1em] text-white transition hover:bg-[#ff703d] disabled:cursor-not-allowed disabled:opacity-55"
                     >
                       <Flame className="h-4 w-4" />
                       <span>{ui.rematchBtn}</span>
@@ -331,11 +446,21 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
                       type="button"
                       disabled={adActionBusy}
                       onClick={onReturnHangar}
-                      className="btn-chamfer flex cursor-pointer items-center justify-center gap-2 border border-white/18 bg-[#182235] px-3 py-2.5 text-xs font-bold uppercase tracking-[0.08em] text-[#f6f3ee] hover:border-white/40 disabled:cursor-not-allowed disabled:opacity-55"
+                      className="btn-chamfer flex cursor-pointer items-center justify-center gap-1.5 border border-white/18 bg-[#182235] px-3 py-2.5 text-xs font-bold uppercase tracking-[0.08em] text-[#f6f3ee] hover:border-white/40 disabled:cursor-not-allowed disabled:opacity-55"
                     >
                       <Home className="h-3.5 w-3.5 text-sky-400" />
                       <span>{ui.hangarBtn}</span>
                     </button>
+
+                    {onOpenCardAlbum && (
+                      <button
+                        type="button"
+                        onClick={onOpenCardAlbum}
+                        className="btn-chamfer flex cursor-pointer items-center justify-center gap-1.5 border border-cyan-400/45 bg-cyan-500/18 px-3 py-2.5 text-xs font-bold uppercase text-cyan-200 hover:bg-cyan-500/30"
+                      >
+                        <Layers className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -345,7 +470,7 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
               <span>{ui.balanceLabel}</span>
               <span className="inline-flex items-center gap-1.5 font-bold text-[#fde047]">
                 <FlysCoin size="xs" />
-                <span>{flysBalance.toLocaleString(numLocale)} {ui.creditsShort}</span>
+                <span>{flysBalance.toLocaleString(numLocale)} Flys</span>
               </span>
             </div>
           </div>
@@ -355,110 +480,140 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
   }
 
   // =========================================================================
-  // ATMOSPHERIC COSMIC DEFEAT SCREEN (Not 1st through portal OR destroyed):
-  // Deep sapphire cosmos behind a GIANT GREYED-OUT (monochrome) Creature Card,
-  // NO aircraft visible, sad minor-key space audio, encouraging retry message!
+  // DEFEAT / CRASH SCREEN — With Emergency Shield Revive (#3) & Smart Advice (#4)
   // =========================================================================
+  const showEmergencyRevive = Boolean(payout?.canEmergencyRevive && onEmergencyReviveAd);
+  const showRescueRisk = Boolean(payout?.canRescueRiskHaul && !riskRescued && onRescueRiskHaulAd);
+
   return (
     <div
       data-result-outcome="defeat"
-      data-giant-creature-card={levelCreature?.id ?? ''}
-      className="fixed inset-0 z-40 flex flex-col items-center justify-between overflow-y-auto bg-gradient-to-b from-[#030712]/74 via-[#060c1c]/62 to-[#02050e]/88 px-4 py-5 backdrop-blur-[2px] sm:py-7"
+      className="fixed inset-0 z-40 flex flex-col items-center justify-between overflow-y-auto bg-gradient-to-b from-[#060914]/82 via-[#090f20]/76 to-[#03060f]/92 px-4 py-6 backdrop-blur-[2px]"
     >
-      {/* Emotional Somber Header */}
       <div className="flex flex-col items-center text-center">
-        <div className="inline-flex items-center gap-2 border border-slate-400/25 bg-[#0b1222]/80 px-4 py-1 text-[10px] font-bold uppercase tracking-[0.22em] text-slate-300/85">
+        <div className="inline-flex items-center gap-2 rounded-full border border-rose-400/35 bg-[#1b0c16]/85 px-4 py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-rose-200">
           <span>{locMap.name}</span>
           <span>·</span>
-          <span>{!survived ? (isRu ? 'КОРАБЛЬ ПОТЕРЯН' : 'HULL DESTROYED') : (isRu ? 'СОПЕРНИК ПРОШЁЛ РАНЬШЕ' : 'PORTAL CLAIMED BY RIVAL')}</span>
+          <span>
+            {!survived
+              ? isRu
+                ? `КОРАБЛЬ ПОДБИТ (${finishInput?.progressPct ?? 0}%)`
+                : `HULL DESTROYED (${finishInput?.progressPct ?? 0}%)`
+              : isRu
+              ? 'МИССИЯ НЕ ВЫПОЛНЕНА'
+              : 'MISSION INCOMPLETE'}
+          </span>
         </div>
-        <h2 className="font-racing mt-3 text-3xl font-extrabold uppercase leading-none tracking-tight text-slate-100 drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)] sm:text-5xl">
-          {isRu ? 'Увы, не в этот раз' : 'Not this time'}
+
+        <h2 className="font-racing mt-3 text-3xl font-extrabold uppercase leading-none tracking-tight text-slate-100 sm:text-5xl">
+          {gameMode === 'risk_run'
+            ? isRu
+              ? 'РИСК НЕ ОПРАВДАЛСЯ!'
+              : 'RISK RUN LOST!'
+            : isRu
+            ? 'ПОЧТИ ПРОРВАЛСЯ!'
+            : 'SO CLOSE!'}
         </h2>
         <p className="mt-2 max-w-md text-xs font-medium leading-relaxed text-slate-300/90 sm:text-sm">
-          {isRu
-            ? 'Постарайся ещё раз — попробуй снова выиграть и открыть эту карту!'
-            : 'Give it another shot — breach the portal first to unlock this card!'}
+          {gameMode === 'risk_run'
+            ? isRu
+              ? `Потеряно 50% незафиксированного куша (${payout?.riskRunLostFlys ?? 0} Flys). Можешь спасти весь куш за 1 видео!`
+              : `Lost 50% of unbanked haul (${payout?.riskRunLostFlys ?? 0} Flys). Watch 1 ad to rescue your full haul!`
+            : isRu
+            ? 'Броня и полный запас ракет резко повышают шанс пройти эту карту!'
+            : 'Reinforced armor and full missiles dramatically increase your win chance!'}
         </p>
       </div>
 
-      {/* GIANT MONOCHROME / GREYED-OUT CREATURE CARD FLOATING IN DEEP SAPPHIRE SPACE */}
-      {levelCreature && locCreature && rarityMeta && (
-        <div className="my-3 flex flex-col items-center">
-          <div
-            data-creature-card-locked="true"
-            className="relative w-[300px] overflow-hidden rounded-2xl border-2 border-slate-400/40 bg-[#0b101b]/90 p-3.5 shadow-[0_0_54px_rgba(148,163,184,0.18),0_28px_75px_rgba(0,0,0,0.92)] grayscale sm:w-[372px]"
+      {/* Rewarded Ad Hook #3: Emergency Shield Revive OR Risk Run Haul Rescue */}
+      <div className="my-4 flex w-full max-w-[580px] flex-col gap-3">
+        {showEmergencyRevive && (
+          <button
+            type="button"
+            data-emergency-revive-ad="true"
+            disabled={adRewardPending}
+            onClick={onEmergencyReviveAd}
+            className="btn-chamfer font-racing flex w-full cursor-pointer items-center justify-center gap-2.5 border-2 border-cyan-300 bg-gradient-to-r from-[#0284c7] via-[#06b6d4] to-[#0ea5e9] px-5 py-3.5 text-xs font-extrabold uppercase tracking-[0.1em] text-white shadow-[0_0_30px_rgba(56,189,248,0.48)] transition hover:brightness-110 disabled:opacity-55"
           >
-            {/* Top Card Header */}
-            <div className="mb-2 flex items-center justify-between gap-2 px-1">
-              <span className="rounded-sm border border-slate-400/40 bg-slate-800/75 px-2 py-0.5 text-[10px] font-black uppercase tracking-[0.14em] text-slate-300">
-                {isRu ? rarityMeta.labelRu : rarityMeta.labelEn}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-sm border border-slate-400/35 bg-slate-900/85 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-300">
-                <Lock className="h-3 w-3" />
-                <span>{isRu ? 'НЕ ОТКРЫТА' : 'LOCKED'}</span>
-              </span>
-            </div>
+            <Shield className="h-5 w-5" />
+            <span>
+              {adRewardPending
+                ? ui.loadingAdBtn
+                : isRu
+                ? 'АВАРИЙНЫЙ ЩИТ — ПРОДОЛЖИТЬ ПОЛЁТ (1 ВИДЕО)'
+                : 'EMERGENCY SHIELD — CONTINUE FLIGHT (1 AD)'}
+            </span>
+          </button>
+        )}
 
-            {/* Giant Greyed-Out Creature Artwork */}
-            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-white/15 bg-[#070a12]">
-              <img
-                src={getAlienPortraitDataUri(levelCreature)}
-                alt={locCreature.name}
-                className="h-full w-full object-cover opacity-80 brightness-75 contrast-95"
-              />
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#070b14]/92 via-slate-900/25 to-slate-200/5" />
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full border border-slate-300/35 bg-[#050811]/72 text-slate-200/85 shadow-[0_0_24px_rgba(0,0,0,0.7)]">
-                  <Lock className="h-5 w-5" />
-                </div>
+        {showRescueRisk && (
+          <button
+            type="button"
+            data-rescue-risk-ad="true"
+            disabled={adRewardPending}
+            onClick={onRescueRiskHaulAd}
+            className="btn-chamfer font-racing flex w-full cursor-pointer items-center justify-center gap-2.5 border-2 border-amber-300 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 px-5 py-3.5 text-xs font-extrabold uppercase tracking-[0.09em] text-white shadow-[0_0_30px_rgba(249,115,22,0.45)] transition hover:brightness-110 disabled:opacity-55"
+          >
+            <PlayCircle className="h-5 w-5" />
+            <span>
+              {adRewardPending
+                ? ui.loadingAdBtn
+                : isRu
+                ? `СПАСТИ КУШ: +${payout?.riskRunLostFlys ?? 0} FLYS И КАРТЫ (1 ВИДЕО)`
+                : `RESCUE HAUL: +${payout?.riskRunLostFlys ?? 0} FLYS & CARDS (1 AD)`}
+            </span>
+          </button>
+        )}
+
+        {/* Rewarded Ad Hook #4: Smart Recommendation with explicit +win% boost */}
+        {recommendation && onOpenHangarStep && (
+          <div className="rounded-2xl border border-sky-400/35 bg-[#0e1729]/92 p-4 shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-extrabold uppercase text-sky-200">
+                {recommendation.targetHangarStep === 'planes' ? (
+                  <Plane className="h-4 w-4 text-sky-300" />
+                ) : recommendation.suggestArmor ? (
+                  <Shield className="h-4 w-4 text-sky-300" />
+                ) : (
+                  <Rocket className="h-4 w-4 text-rose-400" />
+                )}
+                <span>{recommendation.title}</span>
               </div>
+              <span className="font-mono-num rounded-md border border-emerald-400/50 bg-emerald-500/20 px-2 py-0.5 text-[10px] font-black text-emerald-300">
+                +{recommendation.estimatedWinBoostPct}% {isRu ? 'ШАНС' : 'WIN'}
+              </span>
             </div>
-
-            {/* Creature Name & Muted Hint */}
-            <div className="mt-3 px-1 text-center">
-              <h3 className="font-racing text-xl font-extrabold uppercase tracking-tight text-slate-200 sm:text-2xl">
-                {locCreature.name}
-              </h3>
-              <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
-                {isRu
-                  ? 'Пройди космический портал первым, чтобы получить эту карту в коллекцию'
-                  : 'Reach the cosmic portal first to add this card to your collection'}
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Clean Somber Action Dock */}
-      <div className="w-full max-w-[560px]">
-        <div className="hud-chamfer border border-slate-400/22 bg-[#0b101d]/90 shadow-[0_24px_70px_rgba(0,0,0,0.85)]">
-          <div className="h-[2px] w-full bg-gradient-to-r from-slate-600 via-slate-300/70 to-slate-600" />
-          <div className="p-4">
-            {/* Subtle optional upgrade button if hull was destroyed */}
-            {!survived && recommendation && onOpenHangarStep && (
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-slate-500/30 bg-slate-900/60 px-3 py-2 text-xs text-slate-300">
-                <span className="flex items-center gap-2 font-medium">
-                  {recommendation.targetHangarStep === 'planes' ? (
-                    <Plane className="h-3.5 w-3.5 text-sky-300" />
-                  ) : recommendation.suggestArmor ? (
-                    <Shield className="h-3.5 w-3.5 text-sky-300" />
-                  ) : (
-                    <Rocket className="h-3.5 w-3.5 text-sky-300" />
-                  )}
-                  <span className="truncate">{recommendation.title}</span>
-                </span>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+              {recommendation.message}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                data-crash-cta="primary"
+                onClick={() => onOpenHangarStep(recommendation.targetHangarStep)}
+                className="btn-chamfer font-racing cursor-pointer border border-sky-400/65 bg-sky-500/22 px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.07em] text-sky-100 transition hover:bg-sky-500/35"
+              >
+                {recommendation.ctaLabel}
+              </button>
+              {onOpenStore && (
                 <button
                   type="button"
-                  data-crash-cta="primary"
-                  onClick={() => onOpenHangarStep(recommendation.targetHangarStep)}
-                  className="btn-chamfer font-racing cursor-pointer border border-sky-400/45 bg-sky-500/15 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-sky-200 transition hover:bg-sky-500/25"
+                  onClick={onOpenStore}
+                  className="btn-chamfer font-racing inline-flex cursor-pointer items-center gap-1.5 border border-amber-400/55 bg-amber-500/18 px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.07em] text-amber-200 transition hover:bg-amber-500/30"
                 >
-                  {recommendation.ctaLabel}
+                  <PlayCircle className="h-3.5 w-3.5" />
+                  <span>{isRu ? '+450 FLYS ЗА 1 ВИДЕО' : '+450 FLYS FOR 1 AD'}</span>
                 </button>
-              </div>
-            )}
+              )}
+            </div>
+          </div>
+        )}
+      </div>
 
+      {/* Bottom Retry / Hangar Dock */}
+      <div className="w-full max-w-[580px]">
+        <div className="hud-chamfer border border-slate-400/22 bg-[#0b101d]/92 shadow-[0_24px_70px_rgba(0,0,0,0.85)]">
+          <div className="p-4">
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1.35fr_1fr]">
               <button
                 type="button"
@@ -494,7 +649,7 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
             </span>
             <span className="inline-flex items-center gap-1.5 font-bold text-[#fde047]">
               <FlysCoin size="xs" />
-              <span>{flysBalance.toLocaleString(numLocale)} {ui.creditsShort}</span>
+              <span>{flysBalance.toLocaleString(numLocale)} Flys</span>
             </span>
           </div>
         </div>

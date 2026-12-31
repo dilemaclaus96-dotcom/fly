@@ -2,11 +2,15 @@ import React, { useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Cpu,
+  Flame,
   Globe,
   Lock,
+  PlayCircle,
   Plus,
   Rocket,
   Settings,
+  Star,
   Volume2,
   VolumeX,
   X,
@@ -34,7 +38,19 @@ import {
   getUiStrings,
 } from '../game/airI18n';
 import { playInterfaceSound } from '../game/airAudio';
-import { ALIEN_CREATURES } from '../game/alienAtlas';
+import {
+  COLLECTIBLE_CARDS,
+  getCollectibleCardById,
+  getLocalizedCardText,
+  getShipBlueprintProgress,
+  MAX_EQUIPPED_MODULES,
+} from '../game/cardSystem';
+import {
+  GAME_MODE_META,
+  GameMode,
+  getLocalizedMissionContract,
+  getMissionContractByMapId,
+} from '../game/missionModes';
 import { FlysCoin } from './FlysCoin';
 
 export type MenuStep = 'planes' | 'maps' | 'tuning';
@@ -51,10 +67,13 @@ interface AirTitleScreenProps {
   onSelectPlane: (id: PlaneId) => void;
   onBuyPlane: (id: PlaneId) => void;
   onSelectMap: (id: MapId) => void;
+  onSelectMode: (mode: GameMode) => void;
   onBuyMissiles: () => void;
+  onFreeMissileReloadAd?: () => void;
+  adMissilePending?: boolean;
   onUpgradeArmor: () => void;
   onOpenStore: () => void;
-  onOpenAtlas?: () => void;
+  onOpenAtlas?: (initialTab?: 'blueprints' | 'modules') => void;
   onStartRace: () => void;
   onChangeLang: (lang: AppLang) => void;
   soundEnabled: boolean;
@@ -295,7 +314,10 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
   onSelectPlane,
   onBuyPlane,
   onSelectMap,
+  onSelectMode,
   onBuyMissiles,
+  onFreeMissileReloadAd,
+  adMissilePending = false,
   onUpgradeArmor,
   onOpenStore,
   onOpenAtlas,
@@ -414,13 +436,13 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
             type="button"
             data-step="atlas"
             data-ui-sound="navigate"
-            onClick={onOpenAtlas}
+            onClick={() => onOpenAtlas?.('blueprints')}
             className="font-racing flex cursor-pointer items-center gap-2 rounded-lg border border-[#38a6ff]/60 bg-gradient-to-br from-[#007a9e]/82 via-[#0072d6]/80 to-[#0062ff]/88 px-3.5 py-1.5 text-xs font-bold uppercase tracking-[0.06em] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_2px_14px_rgba(0,118,255,0.3)] transition hover:border-[#6bc0ff]/80 hover:brightness-110"
           >
             <CardsDeckIcon className="h-4 w-4 text-white" />
             <span>{ui.stepAtlas}</span>
             <span className="font-mono-num text-[11px] font-bold text-white">
-              {(save.unlockedAliens?.length ?? 1)}/{ALIEN_CREATURES.length}
+              {(save.collectedCards?.length ?? 1)}/{COLLECTIBLE_CARDS.length}
             </span>
           </button>
         </nav>
@@ -588,22 +610,63 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
               </div>
             </div>
 
+            {/* 3-MODE SELECTOR: Миссии / Свободный полёт / Куш-забег */}
+            <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {(['missions', 'free_flight', 'risk_run'] as GameMode[]).map((modeId) => {
+                const meta = GAME_MODE_META[modeId];
+                const activeMode = (save.selectedMode ?? 'missions') === modeId;
+                const en = lang === 'en';
+                return (
+                  <button
+                    key={modeId}
+                    type="button"
+                    data-game-mode={modeId}
+                    onClick={() => onSelectMode(modeId)}
+                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition ${
+                      activeMode
+                        ? 'border-white/75 bg-white/[0.11] shadow-[0_0_22px_rgba(255,255,255,0.14)]'
+                        : 'border-white/12 bg-[#131724]/85 opacity-80 hover:opacity-100 hover:border-white/30'
+                    }`}
+                    style={
+                      activeMode
+                        ? { borderColor: meta.accentHex, boxShadow: `0 0 22px ${meta.accentHex}38` }
+                        : undefined
+                    }
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: meta.accentHex }}
+                        />
+                        <span className="font-racing truncate text-xs font-extrabold uppercase tracking-[0.06em] text-white">
+                          {en ? meta.titleEn : meta.titleRu}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-[10px] text-zinc-300">
+                        {en ? meta.shortEn : meta.shortRu}
+                      </p>
+                    </div>
+                    {modeId === 'risk_run' && save.riskRunBestWave > 0 && (
+                      <span className="font-mono-num shrink-0 rounded-md border border-rose-400/45 bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold text-rose-200">
+                        W{save.riskRunBestWave}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
               {chapterMaps.map((map) => {
                 const active = map.id === selectedMap.id;
                 const unlocked = isMapUnlocked(save, map.id);
                 const missionDone = Boolean(save.completedMissions?.[map.id]);
-                const medal = save.mapMedals?.[map.id] ?? 'none';
+                const mapStarCount = save.mapStars?.[map.id] ?? 0;
                 const artSrc = getMapCardArt(map);
                 const locMap = getLocalizedMap(map, lang);
-                const medalBadge =
-                  medal === 'gold'
-                    ? { label: ui.medalGold, cls: 'border-[#fde047]/70 bg-[#f5c249]/25 text-[#fef08a]' }
-                    : medal === 'silver'
-                    ? { label: ui.medalSilver, cls: 'border-zinc-300/60 bg-zinc-400/20 text-zinc-100' }
-                    : medal === 'bronze'
-                    ? { label: ui.medalBronze, cls: 'border-amber-500/60 bg-amber-600/20 text-amber-200' }
-                    : null;
+                const contract = getMissionContractByMapId(map.id);
+                const locContract = getLocalizedMissionContract(contract, lang);
 
                 return (
                   <div key={map.id} className={active ? 'plane-active-blue' : ''}>
@@ -636,19 +699,31 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                         />
                         <div className="absolute inset-0 bg-gradient-to-t from-[#14161f] via-transparent to-black/35" />
 
-                        {medalBadge ? (
-                          <span
-                            className={`font-mono-num absolute top-1.5 right-1.5 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9px] font-bold uppercase ${medalBadge.cls}`}
-                          >
-                            {medalBadge.label}
+                        <span
+                          className="font-mono-num absolute top-1.5 left-1.5 rounded-md border border-white/15 bg-black/75 px-1.5 py-0.5 text-[8px] font-black uppercase"
+                          style={{ color: contract.accentHex }}
+                        >
+                          {locContract.badge}
+                        </span>
+
+                        {mapStarCount > 0 ? (
+                          <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded-md border border-amber-400/50 bg-[#12141c]/90 px-1.5 py-0.5">
+                            {[1, 2, 3].map((s) => (
+                              <Star
+                                key={s}
+                                className={`h-2.5 w-2.5 ${
+                                  s <= mapStarCount
+                                    ? 'fill-[#fde047] text-[#fde047]'
+                                    : 'text-white/20'
+                                }`}
+                              />
+                            ))}
                           </span>
                         ) : (
                           <span
                             className={`font-mono-num absolute top-1.5 right-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
                               !unlocked
                                 ? 'bg-black/75 text-amber-300'
-                                : missionDone
-                                ? 'bg-emerald-950/90 text-emerald-300'
                                 : active
                                 ? 'bg-orange-500 text-white shadow-[0_0_10px_rgba(249,115,22,0.6)]'
                                 : 'bg-[#12141c]/88 text-zinc-200'
@@ -656,8 +731,6 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                           >
                             {!unlocked ? (
                               <Lock className="h-3 w-3" />
-                            ) : missionDone ? (
-                              <span>{ui.missionDone}</span>
                             ) : active ? (
                               selectedBadgeText
                             ) : (
@@ -675,13 +748,13 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                         )}
                       </div>
 
-                      <div className="flex flex-col gap-1 px-2.5 py-2.5">
+                      <div className="flex flex-col gap-0.5 px-2.5 py-2">
                         <span className="font-racing truncate text-xs font-bold uppercase tracking-[0.03em] text-white">
-                          {locMap.name}
+                          {map.index}. {locMap.name}
                         </span>
                         <div className="flex items-center justify-between gap-2 text-[10px]">
-                          <span className="truncate font-medium text-zinc-400">
-                            {ui.firstPlaceReward.replace(/:\s*$/, '')}
+                          <span className="truncate font-medium text-cyan-200/85">
+                            {locContract.title}
                           </span>
                           <span className="font-mono-num inline-flex shrink-0 items-center gap-1 font-semibold text-[#fde047]">
                             <span>{map.podiumFlys[0]}</span>
@@ -821,17 +894,18 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                         data-buy-plane="true"
                         onClick={() => {
                           onBuyPlane(selectedPlane.id);
-                          onSelectPlane(save.selectedPlaneId);
-                          setStep('maps');
+                          onOpenAtlas?.('blueprints');
                         }}
                         className="font-racing flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-400/14 px-4 text-xs font-bold uppercase tracking-[0.06em] text-amber-100 shadow-[0_4px_16px_rgba(0,0,0,0.4)] transition hover:border-amber-300/75 hover:bg-amber-400/22"
                       >
                         <Lock className="h-3.5 w-3.5 text-amber-300" />
                         <span>
-                          {ui.missionLockedPlaneBtn(
-                            completedMissionsCount,
-                            selectedPlane.unlockMissionsRequired ?? 0
-                          )}
+                          {(() => {
+                            const bp = getShipBlueprintProgress(save.collectedCards, selectedPlane.id);
+                            return lang === 'en'
+                              ? `Blueprints ${bp.owned}/${bp.required}`
+                              : `Чертежи ${bp.owned}/${bp.required}`;
+                          })()}
                         </span>
                         <ChevronRight className="h-3.5 w-3.5" />
                       </button>
@@ -885,7 +959,12 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                             {!owned && (
                               <span className="font-mono-num absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded-md border border-amber-400/25 bg-[#12141c]/86 px-1 py-0.5 text-[9px] font-bold text-amber-300">
                                 <Lock className="h-2.5 w-2.5" />
-                                <span>{reqMissions}</span>
+                                <span>
+                                  {(() => {
+                                    const bp = getShipBlueprintProgress(save.collectedCards, plane.id);
+                                    return `${bp.owned}/${bp.required}`;
+                                  })()}
+                                </span>
                               </span>
                             )}
                           </div>
@@ -998,8 +1077,8 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                   </div>
                 </div>
 
-                {/* 2-Card Pre-Flight Tuning Grid: Armor + Missile Reserve */}
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {/* 3-Card Pre-Flight Tuning Grid: Armor + Missile Reserve (with Free Ad Reload) + Tactical Modules */}
+                <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
                   {/* 1. ARMOR PLATING UPGRADE */}
                   <div className="relative flex flex-col justify-between gap-2.5 rounded-xl border border-white/12 bg-[#14161f]/90 p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
                     <div className="flex items-start justify-between gap-3">
@@ -1031,7 +1110,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                           <span>{ui.maxBadge}</span>
                         ) : (
                           <>
-                            <span>+18 · {armorCost}</span>
+                            <span>+20 · {armorCost}</span>
                             <FlysCoin size="xs" />
                           </>
                         )}
@@ -1087,24 +1166,44 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          data-buy-missiles="true"
-                          disabled={stockFull}
-                          onClick={onBuyMissiles}
-                          className="font-mono-num inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-sky-300/70 bg-gradient-to-b from-sky-400 via-sky-500 to-sky-700 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-[0_4px_14px_rgba(56,189,248,0.34),inset_0_1px_0_rgba(255,255,255,0.42)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:border-emerald-400/35 disabled:bg-none disabled:bg-emerald-500/12 disabled:text-emerald-300 disabled:shadow-none"
-                        >
-                          {stockFull ? (
-                            <span>{ui.fullBadge}</span>
-                          ) : (
-                            <>
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          {!stockFull && onFreeMissileReloadAd && (
+                            <button
+                              type="button"
+                              data-free-missile-reload-ad="true"
+                              disabled={adMissilePending}
+                              onClick={onFreeMissileReloadAd}
+                              className="font-racing inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-amber-300/75 bg-gradient-to-b from-amber-400 via-orange-500 to-rose-600 px-2.5 py-1.5 text-[10px] font-extrabold uppercase text-white shadow-[0_4px_12px_rgba(249,115,22,0.34)] transition hover:brightness-110 disabled:opacity-50"
+                            >
+                              <PlayCircle className="h-3.5 w-3.5" />
                               <span>
-                                +{MISSILE_PACK_QTY} · {MISSILE_PACK_COST_FLYS}
+                                {adMissilePending
+                                  ? '...'
+                                  : lang === 'en'
+                                  ? 'FULL · 1 AD'
+                                  : 'ПОЛНЫЙ · 1 ВИДЕО'}
                               </span>
-                              <FlysCoin size="xs" />
-                            </>
+                            </button>
                           )}
-                        </button>
+                          <button
+                            type="button"
+                            data-buy-missiles="true"
+                            disabled={stockFull}
+                            onClick={onBuyMissiles}
+                            className="font-mono-num inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-sky-300/70 bg-gradient-to-b from-sky-400 via-sky-500 to-sky-700 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-[0_4px_14px_rgba(56,189,248,0.34),inset_0_1px_0_rgba(255,255,255,0.42)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:border-emerald-400/35 disabled:bg-none disabled:bg-emerald-500/12 disabled:text-emerald-300 disabled:shadow-none"
+                          >
+                            {stockFull ? (
+                              <span>{ui.fullBadge}</span>
+                            ) : (
+                              <>
+                                <span>
+                                  +{MISSILE_PACK_QTY} · {MISSILE_PACK_COST_FLYS}
+                                </span>
+                                <FlysCoin size="xs" />
+                              </>
+                            )}
+                          </button>
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-2">
@@ -1147,6 +1246,64 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                       </div>
                     </div>
                   )}
+
+                  {/* 3. ACTIVE TACTICAL MODULES & GAME MODE CARD */}
+                  <div className="relative flex flex-col justify-between gap-2.5 rounded-xl border border-white/12 bg-[#14161f]/90 p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-fuchsia-400/35 bg-fuchsia-500/14 text-fuchsia-300">
+                          <Cpu className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <div className="flex items-baseline gap-2">
+                            <span className="font-racing text-xs font-bold uppercase tracking-[0.05em] text-white">
+                              {lang === 'en' ? 'Tactical Modules' : 'Боевые модули'}
+                            </span>
+                            <span className="font-mono-num text-xs font-bold text-fuchsia-300">
+                              {(save.equippedModules?.length ?? 0)}/{MAX_EQUIPPED_MODULES}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-zinc-400">
+                            {(() => {
+                              const m = GAME_MODE_META[save.selectedMode ?? 'missions'];
+                              return `${lang === 'en' ? 'Mode' : 'Режим'}: ${lang === 'en' ? m.titleEn : m.titleRu}`;
+                            })()}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenAtlas?.('modules')}
+                        className="font-racing inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-fuchsia-400/55 bg-fuchsia-500/20 px-3 py-1.5 text-[11px] font-extrabold uppercase text-fuchsia-100 transition hover:bg-fuchsia-500/35"
+                      >
+                        <Flame className="h-3.5 w-3.5" />
+                        <span>{lang === 'en' ? 'MODULES' : 'МОДУЛИ'}</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {[0, 1].map((slotIdx) => {
+                        const cid = save.equippedModules?.[slotIdx];
+                        const card = cid ? getCollectibleCardById(cid) : undefined;
+                        const txt = card ? getLocalizedCardText(card, lang) : null;
+                        return (
+                          <button
+                            key={slotIdx}
+                            type="button"
+                            onClick={() => onOpenAtlas?.('modules')}
+                            className={`cursor-pointer truncate rounded-lg border px-2 py-1 text-left text-[10px] font-bold transition ${
+                              txt
+                                ? 'border-cyan-400/45 bg-cyan-500/14 text-cyan-100 hover:border-cyan-300'
+                                : 'border-dashed border-white/15 bg-white/[0.03] text-zinc-500 hover:text-zinc-300'
+                            }`}
+                          >
+                            {txt ? txt.title : lang === 'en' ? `+ Slot ${slotIdx + 1}` : `+ Слот ${slotIdx + 1}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
               </div>
             </section>

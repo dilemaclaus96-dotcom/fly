@@ -143,16 +143,16 @@ test('catalog defines 10 planes (first 3 free, 4-10 mission-only) and 10 mission
   assert.ok(topArmor - starterArmor <= 50, `Expected base armor spread <= 50, got ${topArmor - starterArmor}`);
   assert.deepEqual(
     PLANES.map((p) => p.baseMissileCapacity),
-    [1, 1, 2, 2, 4, 2, 4, 4, 2, 4],
-    'Exact missile loadouts per plane (#1-#2 single centerline under-fuselage, #3..#10 under-wing)'
+    [1, 2, 2, 4, 4, 4, 4, 4, 2, 4],
+    'Exact missile loadouts per plane'
   );
   assert.deepEqual(
     PLANES.map((p) => p.maxMissileCapacity),
-    [1, 1, 2, 2, 4, 2, 4, 4, 2, 4]
+    [1, 2, 2, 4, 4, 4, 4, 4, 2, 4]
   );
 
-  assert.equal(PLANES[8].name, 'Страйкер');
-  assert.equal(PLANES[8].modelCode, 'GS-09');
+  assert.equal(PLANES[8].name, 'Эклипс');
+  assert.equal(PLANES[8].modelCode, 'EC-09');
 
   const uniqueThemes = new Set(MAPS.map((m) => m.theme));
   assert.equal(uniqueThemes.size, 10);
@@ -165,7 +165,7 @@ test('catalog defines 10 planes (first 3 free, 4-10 mission-only) and 10 mission
 
   for (let i = 0; i < MAPS.length; i++) {
     assert.equal(MAPS[i].index, i + 1);
-    assert.equal(MAPS[i].isFree, i < 3);
+    assert.equal(MAPS[i].isFree, i === 0);
     assert.ok(MAPS[i].difficultyLabel.length > 0);
     assert.ok(MAPS[i].difficultyTier >= 1 && MAPS[i].difficultyTier <= 10);
     assert.ok(MAPS[i].mission.target >= 1);
@@ -258,7 +258,7 @@ test('first 3 aircraft start owned, planes #4-#10 cannot be bought with Flys and
 test('missile stock caps at native bay on Plane #3 and unlocks buying up to 10 starting from Plane #4', () => {
   assert.equal(MAX_MISSILE_STOCK, 10);
   assert.equal(getMaxMissileStockForPlane('strizh_1'), 1);
-  assert.equal(getMaxMissileStockForPlane('korsar_2'), 1);
+  assert.equal(getMaxMissileStockForPlane('korsar_2'), 2);
   assert.equal(getMaxMissileStockForPlane('typhoon_s'), 2);
   assert.equal(getMaxMissileStockForPlane('yastreb_m'), 10);
 
@@ -308,7 +308,12 @@ test('podium awards bonus Flys and collected Flys coins always reward players ev
   assert.equal(win.payout.coinFlys, 8 * FLYS_PER_COIN);
   assert.equal(
     win.payout.totalFlys,
-    win.payout.podiumFlys + win.payout.killFlys + win.payout.coinFlys + win.payout.missionBonusFlys
+    win.payout.podiumFlys +
+      win.payout.killFlys +
+      win.payout.coinFlys +
+      win.payout.missionBonusFlys +
+      win.payout.starBonusFlys +
+      win.payout.moduleBonusFlys
   );
   assert.equal(win.save.missileStock, save.missileStock - 2);
   assert.equal(win.payout.isNewRecord, true);
@@ -332,7 +337,11 @@ test('podium awards bonus Flys and collected Flys coins always reward players ev
   assert.equal(fifth.payout.coinFlys, 12 * FLYS_PER_COIN);
   assert.equal(
     fifth.payout.totalFlys,
-    fifth.payout.finishFlys + 12 * FLYS_PER_COIN + fifth.payout.missionBonusFlys
+    fifth.payout.finishFlys +
+      12 * FLYS_PER_COIN +
+      fifth.payout.missionBonusFlys +
+      fifth.payout.starBonusFlys +
+      fifth.payout.moduleBonusFlys
   );
 });
 
@@ -618,42 +627,40 @@ test('maps 2..10 schedule unexpected mid-flight weather/turbulence moments withi
 
 test('first 3 tracks open immediately and tracks 4..10 unlock sequentially via mission completion', () => {
   const save = createDefaultSave();
-  assert.equal(FREE_MAP_IDS.length, 3);
-  assert.deepEqual(FREE_MAP_IDS, ['canyon', 'emerald_bay', 'alpine']);
+  assert.equal(FREE_MAP_IDS.length, 1);
+  assert.deepEqual(FREE_MAP_IDS, ['canyon']);
   assert.deepEqual(save.ownedMaps, FREE_MAP_IDS);
 
   assert.equal(isMapUnlocked(save, 'canyon'), true);
-  assert.equal(isMapUnlocked(save, 'emerald_bay'), true);
-  assert.equal(isMapUnlocked(save, 'alpine'), true);
-  assert.equal(isMapUnlocked(save, 'glacier'), false);
-  assert.equal(buyMapWithFlys(save, 'glacier').ok, false);
+  assert.equal(isMapUnlocked(save, 'emerald_bay'), false);
+  assert.equal(buyMapWithFlys(save, 'emerald_bay').ok, false);
 
-  // Completing Track 3 (alpine) unlocks Track 4 (glacier)
-  const alpineMap = MAPS[2];
+  // Completing Track 1 (canyon) unlocks Track 2 (emerald_bay)
+  const firstMap = MAPS[0];
   const res = evaluateRaceFinish(save, {
-    mapId: alpineMap.id,
+    mapId: firstMap.id,
     planeId: 'typhoon_s',
     placement: 1,
-    finishTimeSec: 50,
+    finishTimeSec: 46,
     survived: true,
     reachedFinish: true,
-    kills: 3,
-    ringsPassed: 15,
-    coinsCollected: 15,
-    stuntsPassed: 10,
-    nearMisses: 6,
-    barrelRolls: 6,
+    kills: 2,
+    ringsPassed: 12,
+    coinsCollected: 12,
+    stuntsPassed: 8,
+    nearMisses: 5,
+    barrelRolls: 4,
     finalArmorPct: 90,
     ammoUsed: 0,
     missilesUsed: 0,
   });
   assert.equal(res.payout.missionNewlyCompleted, true);
-  assert.equal(res.payout.newlyUnlockedMapId, 'glacier');
-  assert.equal(isMapUnlocked(res.save, 'glacier'), true);
-  assert.equal(isMapUnlocked(res.save, 'sunset_city'), false);
-  const selected = buyMapWithFlys(res.save, 'glacier');
+  assert.equal(res.payout.newlyUnlockedMapId, 'emerald_bay');
+  assert.equal(isMapUnlocked(res.save, 'emerald_bay'), true);
+  assert.equal(isMapUnlocked(res.save, 'alpine'), false);
+  const selected = buyMapWithFlys(res.save, 'emerald_bay');
   assert.equal(selected.ok, true);
-  assert.equal(selected.save.selectedMapId, 'glacier');
+  assert.equal(selected.save.selectedMapId, 'emerald_bay');
 });
 
 test('evaluateMissionProgress checks all 10 mission objective types accurately', () => {
@@ -1202,8 +1209,8 @@ test('tightened combat pressure wears down armor, creates close-call danger, and
 test('getCrashRecommendation advises armor, missiles, and new aircraft according to pilot state in RU and EN', () => {
   const base = createDefaultSave();
 
-  // Starter plane -> recommends new plane + armor
-  const oldPlaneAdviceRu = getCrashRecommendation(base, 'strizh_1', 'canyon', 'ru');
+  // Starter plane on Map 3+ -> recommends switching to 3rd starter Kestrel + armor
+  const oldPlaneAdviceRu = getCrashRecommendation(base, 'strizh_1', 'alpine', 'ru');
   assert.equal(oldPlaneAdviceRu.suggestNewPlane, true);
   assert.equal(oldPlaneAdviceRu.suggestArmor, true);
   assert.equal(oldPlaneAdviceRu.targetHangarStep, 'planes');
@@ -1969,12 +1976,12 @@ test('all 8 interactive set-piece obstacle mechanics compute climb crests, tunne
   assert.equal(wallHit.outcome, 'hit');
   assert.ok(wallHit.damage > 0 && wallHit.pushX < 0);
 
-  // 9. encounterFlys adds cleanly to Flys payout without inflating coin mission progress
+  // 9. encounterFlys adds cleanly to Flys payout without inflating legacy coin mission count
   const save = createDefaultSave();
   const paid = evaluateRaceFinish(save, {
     mapId: 'canyon',
     planeId: 'typhoon_s',
-    placement: 1,
+    placement: 5,
     finishTimeSec: 46,
     survived: true,
     reachedFinish: true,
@@ -1986,7 +1993,7 @@ test('all 8 interactive set-piece obstacle mechanics compute climb crests, tunne
     missilesUsed: 0,
   });
   assert.equal(paid.payout.coinFlys, 3 * FLYS_PER_COIN + 55);
-  assert.equal(paid.payout.missionCompleted, false, 'Canyon collect_coins=5 must NOT count encounterFlys as rings/coins');
+  assert.equal(paid.payout.missionCompleted, false, 'Canyon 5th place with 3 coins must NOT complete mission via encounterFlys');
 });
 
 test('full 30-map x 3-skill balance sweep verifies survivability, completion pacing, stunts, and escalated Ch1->Ch3 tension', () => {

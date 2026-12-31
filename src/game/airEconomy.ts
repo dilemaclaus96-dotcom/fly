@@ -7,11 +7,29 @@ import {
   PLANES,
   PlaneId,
 } from './airCatalog';
-
 import { AppLang, detectDefaultLang } from './airI18n';
 import { ALIEN_CREATURES, ATLAS_MILESTONES, getAlienById } from './alienAtlas';
 import { CargoMedal, getCargoMissionByMapId } from './cargoCatalog';
 import { evaluateCargoDelivery, pickBetterMedal } from './cargoHeistLogic';
+import {
+  AD_CAPSULE_COOLDOWN_MS,
+  CardDropItem,
+  CardRarity,
+  COLLECTIBLE_CARDS,
+  computeModuleBonuses,
+  getCollectibleCardById,
+  getShipBlueprintProgress,
+  MAX_EQUIPPED_MODULES,
+  ModuleCombatBonuses,
+  rollCardDrops,
+} from './cardSystem';
+import {
+  computeRiskRunCrashOutcome,
+  evaluateMissionContractStars,
+  GameMode,
+  getMissionContractByMapId,
+  getRiskRunWaveConfig,
+} from './missionModes';
 
 export const SAVE_KEY = 'sky_afterburner_v2_flys';
 export const MAX_ARMOR_LEVEL = 5;
@@ -20,24 +38,24 @@ export const MAX_MISSILE_STOCK = 10;
 export const AMMO_PACK_QTY = 150;
 export const AMMO_PACK_COST_FLYS = 65;
 export const MISSILE_PACK_QTY = 2;
-export const MISSILE_PACK_COST_FLYS = 120;
-export const KILL_BONUS_FLYS = 40;
+export const MISSILE_PACK_COST_FLYS = 115;
+export const KILL_BONUS_FLYS = 45;
 export const FLYS_PER_COIN = 10;
 export const MAX_MAP_MISSILE_PICKUPS = 4;
+export const MIDGAME_AD_MIN_INTERVAL_MS = 150_000; // >= 2.5 minutes between forced midgame ads
+export const EMERGENCY_REVIVE_MIN_PROGRESS_PCT = 65;
 export const FREE_MAP_IDS: MapId[] = MAPS.filter((m) => m.isFree).map((m) => m.id);
 export const FREE_PLANE_IDS: PlaneId[] = PLANES.filter((p) => p.isFree).map((p) => p.id);
 
 /**
- * Temporary testing toggle: opens all 10 aircraft and all 30 maps immediately.
- * Flip back to `false` after playtesting to restore normal mission progression cleanly.
+ * Progression active: starts with 3 starter spacecraft (#1 Vega, #2 Orion, #3 Kestrel)
+ * and Map 1 (Terra Prime) unlocked. Maps 2..10 unlock via missions (1★+), and Ships #4..#10
+ * unlock via Ship Blueprint Cards (plus mission progression drops).
  */
-export const UNLOCK_ALL_FOR_TESTING = true;
+export const UNLOCK_ALL_FOR_TESTING = false;
 
-/**
- * Computes collectible in-flight missile pickup count per track (strictly <= 4).
- * Scales cleanly with track difficulty tier & course length; track pickups are
- * single-race temporary ammo only and NEVER accumulate into persistent Hangar reserve.
- */
+const ARMOR_UPGRADE_BASE_COSTS = [150, 275, 440, 680, 980];
+
 export function computeMapMissilePickupCount(
   courseLengthMeters: number,
   difficultyTier: number
@@ -48,12 +66,6 @@ export function computeMapMissilePickupCount(
   return MAX_MAP_MISSILE_PICKUPS;
 }
 
-/**
- * Enforces strict in-flight missile rack capacity:
- * - Track pickups never overfill past `carryCap` (2 or 4 depending on aircraft).
- * - If rack is already full (missiles not fired yet), collection is declined so rack stays capped.
- * - After firing a salvo (`currentMissiles < carryCap`), track pickups refill open hardpoints +1 at a time.
- */
 export function tryCollectTrackMissile(
   currentMissiles: number,
   carryCap: number
@@ -72,13 +84,23 @@ export interface PilotSave {
   ownedMaps: MapId[];
   selectedPlaneId: PlaneId;
   selectedMapId: MapId;
+  selectedMode: GameMode;
   ammo: number;
   missileStock: number;
   armorLevels: Partial<Record<PlaneId, number>>; // 0..5 per plane
   missileRackBonus: Partial<Record<PlaneId, number>>;
   mapWins: Partial<Record<MapId, number>>;
   completedMissions: Partial<Record<MapId, boolean>>;
+  mapStars: Partial<Record<MapId, 1 | 2 | 3>>;
   mapMedals?: Partial<Record<MapId, CargoMedal>>;
+  // 50-Card Holographic Blueprint & Tactical Module system
+  collectedCards: string[];
+  synthesisShards: number;
+  equippedModules: string[]; // up to 2 module card IDs
+  adCapsuleNextAtMs: number;
+  riskRunBestWave: number;
+  lastRewardedAdAtMs: number;
+  // Galactic Atlas compatibility
   unlockedAliens?: string[];
   scannedAliens?: string[];
   equippedLivery?: string | null;
@@ -105,6 +127,7 @@ export interface ComputedCombatStats {
   maxArmor: number;
   maxHp: number;
   armorLevel: number;
+  moduleBonuses: ModuleCombatBonuses;
 }
 
 export interface DamageResult {
@@ -118,6 +141,7 @@ export interface DamageResult {
 export interface RaceFinishInput {
   mapId: MapId;
   planeId: PlaneId;
+  gameMode?: GameMode;
   placement: number; // 1..6
   finishTimeSec: number;
   survived: boolean;
@@ -130,16 +154,31 @@ export interface RaceFinishInput {
   nearMisses?: number;
   barrelRolls?: number;
   finalArmorPct?: number;
+  finalHpPct?: number;
   boostTimeSec?: number;
   obstacleHits?: number;
   missilesCollected?: number;
   ammoUsed: number;
   missilesUsed: number;
-  // Cargo Heist & Alien Scan fields (optional for backwards-compatible tests)
+  progressPct?: number;
+  // Cargo Heist & Alien Scan fields
   cargoDelivered?: boolean;
   cargoIntegrity?: number;
   stealsSuffered?: number;
   alienScannedId?: string | null;
+  // 10 Distinct Missions + Holo-Capsules + Risk Run telemetry
+  cardsCollectedInFlight?: number;
+  generatorsDestroyed?: number;
+  coresCollected?: number;
+  reactorRemainingSec?: number;
+  bossDefeated?: boolean;
+  bossDamageDealt?: number;
+  laserGatesCleared?: number;
+  riskRunWave?: number;
+  riskRunCashedOut?: boolean;
+  riskRunAccumulatedFlys?: number;
+  riskRunAccumulatedCards?: number;
+  riskRunRescuedByAd?: boolean;
 }
 
 export interface MissionEvaluation {
@@ -149,18 +188,24 @@ export interface MissionEvaluation {
 }
 
 export interface RacePayout {
-  podiumFlys: number; // Podium 1st-3rd prize (0 on 4th-6th or crash)
-  finishFlys: number; // Completion reward for reaching the finish line in 4th-6th
+  podiumFlys: number;
+  finishFlys: number;
   killFlys: number;
-  coinFlys: number; // ALWAYS kept from Flys coins collected along the route!
-  ringFlys: number; // alias of coinFlys
+  coinFlys: number;
+  ringFlys: number;
   missionBonusFlys: number;
+  starBonusFlys: number;
+  moduleBonusFlys: number;
   missionCompleted: boolean;
   missionNewlyCompleted: boolean;
   missionCurrent: number;
   missionTarget: number;
+  stars: 0 | 1 | 2 | 3;
+  prevBestStars: 0 | 1 | 2 | 3;
   newlyUnlockedMapId: MapId | null;
   newlyUnlockedPlaneIds: PlaneId[];
+  cardDrops: CardDropItem[];
+  shardsGained: number;
   totalFlys: number;
   isNewRecord: boolean;
   // Cargo Heist & Atlas additions
@@ -168,23 +213,39 @@ export interface RacePayout {
   cargoCreditsBonus?: number;
   secretObjectiveCompleted?: boolean;
   newlyUnlockedAlienId?: string | null;
+  // Risk Run & Emergency Revive helpers
+  gameMode: GameMode;
+  riskRunWave?: number;
+  riskRunCashedOut?: boolean;
+  riskRunLostFlys?: number;
+  riskRunLostCards?: number;
+  canEmergencyRevive?: boolean;
+  canRescueRiskHaul?: boolean;
 }
 
 export function createDefaultSave(): PilotSave {
   return {
-    flys: 280,
+    flys: 260,
     ownedPlanes: UNLOCK_ALL_FOR_TESTING ? PLANES.map((p) => p.id) : [...FREE_PLANE_IDS],
     ownedMaps: UNLOCK_ALL_FOR_TESTING ? MAPS.map((m) => m.id) : [...FREE_MAP_IDS],
     selectedPlaneId: 'strizh_1',
     selectedMapId: 'canyon',
+    selectedMode: 'missions',
     ammo: 999,
     missileStock: 4,
     armorLevels: {},
     missileRackBonus: {},
     mapWins: {},
     completedMissions: {},
+    mapStars: {},
     mapMedals: {},
-    unlockedAliens: ['alien_01_lumen_moth'], // 1 starter Atlas entry so players immediately see holographic showcase
+    collectedCards: ['mod_energy_shield'],
+    synthesisShards: 0,
+    equippedModules: ['mod_energy_shield'],
+    adCapsuleNextAtMs: 0,
+    riskRunBestWave: 0,
+    lastRewardedAdAtMs: 0,
+    unlockedAliens: ['alien_01_lumen_moth'],
     scannedAliens: [],
     equippedLivery: null,
     equippedTrail: null,
@@ -209,20 +270,68 @@ export function loadPilotSave(): PilotSave {
     if (!parsed || typeof parsed !== 'object') return def;
 
     const completedMissions: Partial<Record<MapId, boolean>> = {};
-    if (parsed.completedMissions && typeof parsed.completedMissions === 'object' && !Array.isArray(parsed.completedMissions)) {
+    if (
+      parsed.completedMissions &&
+      typeof parsed.completedMissions === 'object' &&
+      !Array.isArray(parsed.completedMissions)
+    ) {
       for (const m of MAPS) {
         if ((parsed.completedMissions as Record<string, unknown>)[m.id] === true) {
           completedMissions[m.id] = true;
         }
       }
     }
-    const completedCount = Object.values(completedMissions).filter(Boolean).length;
+
+    const mapStars: Partial<Record<MapId, 1 | 2 | 3>> = {};
+    if (parsed.mapStars && typeof parsed.mapStars === 'object' && !Array.isArray(parsed.mapStars)) {
+      for (const m of MAPS) {
+        const s = (parsed.mapStars as Record<string, unknown>)[m.id];
+        if (s === 1 || s === 2 || s === 3) {
+          mapStars[m.id] = s;
+          completedMissions[m.id] = true;
+        }
+      }
+    }
+    for (const m of MAPS) {
+      if (completedMissions[m.id] && !mapStars[m.id]) {
+        mapStars[m.id] = 1;
+      }
+    }
+
+    const validCardIds = new Set(COLLECTIBLE_CARDS.map((c) => c.id));
+    const collectedCardSet = new Set<string>(def.collectedCards);
+    if (Array.isArray(parsed.collectedCards)) {
+      for (const cid of parsed.collectedCards) {
+        if (typeof cid === 'string' && validCardIds.has(cid)) {
+          collectedCardSet.add(cid);
+        }
+      }
+    }
+    const collectedCards = Array.from(collectedCardSet);
+
+    const equippedModules: string[] = [];
+    if (Array.isArray(parsed.equippedModules)) {
+      for (const mid of parsed.equippedModules) {
+        const card = typeof mid === 'string' ? getCollectibleCardById(mid) : undefined;
+        if (
+          card &&
+          card.kind === 'module' &&
+          collectedCardSet.has(card.id) &&
+          !equippedModules.includes(card.id)
+        ) {
+          equippedModules.push(card.id);
+          if (equippedModules.length >= MAX_EQUIPPED_MODULES) break;
+        }
+      }
+    } else if (collectedCardSet.has('mod_energy_shield')) {
+      equippedModules.push('mod_energy_shield');
+    }
 
     const owned = new Set<PlaneId>(
       UNLOCK_ALL_FOR_TESTING ? PLANES.map((p) => p.id) : FREE_PLANE_IDS
     );
     for (const p of PLANES) {
-      if (!p.isFree && (p.unlockMissionsRequired ?? 0) > 0 && completedCount >= (p.unlockMissionsRequired ?? 0)) {
+      if (!p.isFree && getShipBlueprintProgress(collectedCards, p.id).complete) {
         owned.add(p.id);
       }
     }
@@ -251,6 +360,12 @@ export function loadPilotSave(): PilotSave {
       parsed.selectedMapId && ownedMaps.has(parsed.selectedMapId as MapId)
         ? (parsed.selectedMapId as MapId)
         : def.selectedMapId;
+    const selMode: GameMode =
+      parsed.selectedMode === 'missions' ||
+      parsed.selectedMode === 'free_flight' ||
+      parsed.selectedMode === 'risk_run'
+        ? parsed.selectedMode
+        : 'missions';
 
     const safeInt = (val: unknown, fallback: number, min = 0, max = Number.MAX_SAFE_INTEGER) =>
       typeof val === 'number' && Number.isFinite(val)
@@ -267,12 +382,20 @@ export function loadPilotSave(): PilotSave {
       ownedMaps: Array.from(ownedMaps),
       selectedPlaneId: selPlane,
       selectedMapId: selMap,
+      selectedMode: selMode,
       ammo: safeInt(parsed.ammo, def.ammo, 0, MAX_AMMO_CAP),
       missileStock: safeInt(parsed.missileStock, def.missileStock, 0, MAX_MISSILE_STOCK),
       armorLevels: safeObj(parsed.armorLevels),
       missileRackBonus: safeObj(parsed.missileRackBonus),
       mapWins: safeObj(parsed.mapWins),
       completedMissions,
+      mapStars,
+      collectedCards,
+      synthesisShards: safeInt(parsed.synthesisShards, def.synthesisShards),
+      equippedModules,
+      adCapsuleNextAtMs: safeInt(parsed.adCapsuleNextAtMs, 0),
+      riskRunBestWave: safeInt(parsed.riskRunBestWave, 0),
+      lastRewardedAdAtMs: safeInt(parsed.lastRewardedAdAtMs, 0),
       mapMedals: (() => {
         const clean: Partial<Record<MapId, CargoMedal>> = {};
         if (parsed.mapMedals && typeof parsed.mapMedals === 'object' && !Array.isArray(parsed.mapMedals)) {
@@ -313,9 +436,9 @@ export function loadPilotSave(): PilotSave {
         const clean: Partial<Record<string, number>> = {};
         if (parsed.adPackProgress && typeof parsed.adPackProgress === 'object' && !Array.isArray(parsed.adPackProgress)) {
           for (const pack of FLYS_STORE_PACKS) {
-            const raw = (parsed.adPackProgress as Record<string, unknown>)[pack.id];
-            if (typeof raw === 'number' && Number.isFinite(raw)) {
-              const clamped = Math.max(0, Math.min(pack.adsRequired - 1, Math.floor(raw)));
+            const rawVal = (parsed.adPackProgress as Record<string, unknown>)[pack.id];
+            if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+              const clamped = Math.max(0, Math.min(pack.adsRequired - 1, Math.floor(rawVal)));
               if (clamped > 0) clean[pack.id] = clamped;
             }
           }
@@ -334,26 +457,7 @@ export function loadPilotSave(): PilotSave {
 export function savePilotSave(save: PilotSave): void {
   if (typeof window === 'undefined') return;
   try {
-    // While UNLOCK_ALL_FOR_TESTING is active, only persist genuinely earned planes/maps
-    // so flipping the toggle back to false cleanly re-locks un-earned content.
-    const toStore: PilotSave = UNLOCK_ALL_FOR_TESTING
-      ? {
-          ...save,
-          ownedPlanes: PLANES.filter(
-            (p) =>
-              p.isFree ||
-              ((p.unlockMissionsRequired ?? 0) > 0 &&
-                getCompletedMissionCount(save) >= (p.unlockMissionsRequired ?? 0))
-          ).map((p) => p.id),
-          ownedMaps: MAPS.filter((m, idx) => {
-            if (m.isFree || m.index <= 3) return true;
-            if (save.completedMissions?.[m.id]) return true;
-            const prev = idx > 0 ? MAPS[idx - 1] : null;
-            return Boolean(prev && save.completedMissions?.[prev.id]);
-          }).map((m) => m.id),
-        }
-      : save;
-    window.localStorage.setItem(SAVE_KEY, JSON.stringify(toStore));
+    window.localStorage.setItem(SAVE_KEY, JSON.stringify(save));
   } catch {
     // ignore storage quota errors
   }
@@ -362,40 +466,47 @@ export function savePilotSave(save: PilotSave): void {
 export function getMaxMissileStockForPlane(planeId: PlaneId): number {
   const p = getPlaneById(planeId);
   if (!p.hasMissiles) return 0;
-  // Reserve expansion up to 10 missiles unlocks starting from the 4th aircraft («Ястреб»)
   return p.index >= 4 ? MAX_MISSILE_STOCK : p.baseMissileCapacity;
 }
 
 export function computePlaneCombatStats(planeId: PlaneId, save: PilotSave): ComputedCombatStats {
   const p = getPlaneById(planeId);
   const armorLv = Math.min(MAX_ARMOR_LEVEL, Math.max(0, save.armorLevels[planeId] || 0));
-  const missileCarryCap = p.hasMissiles ? p.baseMissileCapacity : 0;
+  const moduleBonuses = computeModuleBonuses(save.equippedModules);
+  const baseCarryCap = p.hasMissiles ? p.baseMissileCapacity : 0;
+  const missileCarryCap =
+    baseCarryCap > 0 ? Math.min(MAX_MISSILE_STOCK, baseCarryCap + moduleBonuses.extraStartingMissiles) : 0;
+  const rawArmor = p.baseArmor + armorLv * 20;
+  const maxArmor = Math.round(rawArmor * (1 + moduleBonuses.armorBonusPct));
+  const topSpeedKmh = Math.round(p.baseSpeedKmh * (1 + moduleBonuses.speedBonusPct));
+  const boostSpeedKmh = Math.round(p.boostSpeedKmh * (1 + moduleBonuses.speedBonusPct));
 
   return {
-    topSpeedKmh: p.baseSpeedKmh,
-    boostSpeedKmh: p.boostSpeedKmh,
+    topSpeedKmh,
+    boostSpeedKmh,
     handling: p.handling,
     fireRatePerSec: p.fireRatePerSec,
     bulletDamage: p.bulletDamage,
     hasMissiles: p.hasMissiles,
     salvoSize: p.salvoSize,
     missileCarryCap,
-    maxArmor: p.baseArmor + armorLv * 18,
+    maxArmor,
     maxHp: p.baseHp,
     armorLevel: armorLv,
+    moduleBonuses,
   };
 }
 
 export function getArmorUpgradeCostFlys(planeId: PlaneId, currentLevel: number): number {
   const p = getPlaneById(planeId);
-  const tierFactor = 1 + (p.index - 1) * 0.12;
-  return Math.round((115 + currentLevel * 100) * tierFactor);
+  const idx = Math.max(0, Math.min(ARMOR_UPGRADE_BASE_COSTS.length - 1, Math.floor(currentLevel)));
+  const tierFactor = 1 + (p.index - 1) * 0.08;
+  return Math.round((ARMOR_UPGRADE_BASE_COSTS[idx] * tierFactor) / 5) * 5;
 }
 
 /**
  * Combat damage model (100% Armor-First):
  * While Armor > 0, Armor absorbs 100% of incoming damage (zero HP bleed!).
- * Only once Armor reaches 0 does overflow and subsequent damage hit HP.
  */
 export function applyIncomingDamage(
   currentArmor: number,
@@ -440,6 +551,14 @@ export function getCompletedMissionCount(save: Pick<PilotSave, 'completedMission
   return count;
 }
 
+export function getTotalMissionStars(save: Pick<PilotSave, 'mapStars'>): number {
+  let sum = 0;
+  for (const m of MAPS) {
+    sum += save.mapStars?.[m.id] ?? 0;
+  }
+  return sum;
+}
+
 export function isMapUnlocked(
   save: Pick<PilotSave, 'completedMissions' | 'ownedMaps'>,
   mapId: MapId
@@ -448,24 +567,29 @@ export function isMapUnlocked(
   if (idx < 0) return false;
   if (UNLOCK_ALL_FOR_TESTING) return true;
   const map = MAPS[idx];
-  if (map.isFree || map.index <= 3) return true;
+  if (map.isFree || map.index === 1) return true;
   if (save.completedMissions?.[mapId]) return true;
+  if (save.ownedMaps?.includes(mapId)) return true;
   const prev = MAPS[idx - 1];
   return Boolean(prev && save.completedMissions?.[prev.id]);
 }
 
 export function isPlaneUnlockedByMissions(
-  save: Pick<PilotSave, 'completedMissions' | 'ownedPlanes'>,
+  save: Pick<PilotSave, 'completedMissions' | 'ownedPlanes'> & Partial<Pick<PilotSave, 'collectedCards'>>,
   planeId: PlaneId
 ): boolean {
   if (UNLOCK_ALL_FOR_TESTING) return true;
   const p = getPlaneById(planeId);
   if (p.isFree || save.ownedPlanes.includes(planeId)) return true;
-  const req = p.unlockMissionsRequired ?? 0;
-  return req <= 0 || getCompletedMissionCount(save) >= req;
+  if (save.collectedCards && getShipBlueprintProgress(save.collectedCards, planeId).complete) {
+    return true;
+  }
+  return false;
 }
 
-export function getNextLockedPlane(save: Pick<PilotSave, 'completedMissions' | 'ownedPlanes'>) {
+export function getNextLockedPlane(
+  save: Pick<PilotSave, 'completedMissions' | 'ownedPlanes'> & Partial<Pick<PilotSave, 'collectedCards'>>
+) {
   return PLANES.find((p) => !isPlaneUnlockedByMissions(save, p.id)) ?? null;
 }
 
@@ -553,16 +677,14 @@ export function buyPlaneWithFlys(
       : [...save.ownedPlanes, planeId];
     return { ok: true, save: { ...save, ownedPlanes: nextOwned, selectedPlaneId: planeId } };
   }
-  const p = getPlaneById(planeId);
-  const req = p.unlockMissionsRequired ?? 1;
-  const done = getCompletedMissionCount(save);
+  const prog = getShipBlueprintProgress(save.collectedCards, planeId);
   return {
     ok: false,
     save,
     reason:
       lang === 'en'
-        ? `Complete ${req} missions to unlock (${done}/${req})`
-        : `Выполните ${req} миссий для открытия (${done}/${req})`,
+        ? `Collect ${prog.required} blueprint cards (${prog.owned}/${prog.required})`
+        : `Соберите ${prog.required} чертежа корабля (${prog.owned}/${prog.required})`,
   };
 }
 
@@ -588,8 +710,8 @@ export function buyMapWithFlys(
     save,
     reason:
       lang === 'en'
-        ? `Complete Track ${prevIdx} mission first`
-        : `Сначала выполните миссию трассы ${prevIdx}`,
+        ? `Earn at least 1★ on Track ${prevIdx} first`
+        : `Пройдите трассу ${prevIdx} хотя бы на ★`,
   };
 }
 
@@ -637,7 +759,7 @@ export function buyMissilePack(
         cap < MAX_MISSILE_STOCK
           ? lang === 'en'
             ? `Stock full (${cap}/${cap}). Up to 10 missiles from 4th «Altair»`
-            : `Запас полон (${cap}/${cap}). До 10 ракет с 4-го самолёта «Альтаир»`
+            : `Запас полон (${cap}/${cap}). До 10 ракет с 4-го «Альтаир»`
           : lang === 'en'
           ? `Missile stock full (${MAX_MISSILE_STOCK}/${MAX_MISSILE_STOCK})`
           : `Запас ракет полон (${MAX_MISSILE_STOCK}/${MAX_MISSILE_STOCK})`,
@@ -656,13 +778,41 @@ export function buyMissilePack(
   };
 }
 
+/**
+ * Rewarded Ad Hook #2: Free Full Missile Reload in Hangar/Tuning for 1 voluntary ad!
+ */
+export function grantFreeMissileReloadAd(
+  save: PilotSave,
+  planeId: PlaneId = save.selectedPlaneId,
+  nowMs = Date.now()
+): { save: PilotSave; granted: number } {
+  const cap = Math.max(getMaxMissileStockForPlane(planeId), getPlaneById(planeId).baseMissileCapacity);
+  const nextStock = Math.max(save.missileStock, Math.min(MAX_MISSILE_STOCK, cap));
+  const granted = Math.max(0, nextStock - save.missileStock);
+  return {
+    granted,
+    save: {
+      ...save,
+      missileStock: nextStock,
+      lastRewardedAdAtMs: nowMs,
+    },
+  };
+}
+
 export function upgradePlaneArmor(
   save: PilotSave,
   planeId: PlaneId,
   lang: AppLang = save.lang ?? 'ru'
 ): { save: PilotSave; ok: boolean; reason?: string } {
-  if (!save.ownedPlanes.includes(planeId)) {
-    return { ok: false, save, reason: lang === 'en' ? 'Unlock this aircraft via missions first' : 'Сначала откройте этот самолёт миссиями' };
+  if (!isPlaneUnlockedByMissions(save, planeId)) {
+    return {
+      ok: false,
+      save,
+      reason:
+        lang === 'en'
+          ? 'Unlock this aircraft via blueprint cards first'
+          : 'Сначала откройте этот корабль чертежами',
+    };
   }
   const lv = save.armorLevels[planeId] || 0;
   if (lv >= MAX_ARMOR_LEVEL) {
@@ -685,6 +835,255 @@ export function upgradePlaneArmor(
   };
 }
 
+export function toggleEquipModuleCard(
+  save: PilotSave,
+  cardId: string,
+  lang: AppLang = save.lang ?? 'ru'
+): { save: PilotSave; ok: boolean; equipped: boolean; reason?: string } {
+  const card = getCollectibleCardById(cardId);
+  if (!card || card.kind !== 'module') {
+    return { ok: false, save, equipped: false, reason: lang === 'en' ? 'Not a module card' : 'Это не модуль' };
+  }
+  if (!save.collectedCards.includes(cardId)) {
+    return {
+      ok: false,
+      save,
+      equipped: false,
+      reason: lang === 'en' ? 'Unlock this module card first' : 'Сначала найдите эту карту модуля',
+    };
+  }
+  const current = [...(save.equippedModules ?? [])];
+  const idx = current.indexOf(cardId);
+  if (idx >= 0) {
+    current.splice(idx, 1);
+    return { ok: true, equipped: false, save: { ...save, equippedModules: current } };
+  }
+  if (current.length >= MAX_EQUIPPED_MODULES) {
+    // Replace oldest equipped slot cleanly so swapping takes 1 click
+    current.shift();
+  }
+  current.push(cardId);
+  return { ok: true, equipped: true, save: { ...save, equippedModules: current } };
+}
+
+export function craftCollectibleCard(
+  save: PilotSave,
+  cardId: string,
+  lang: AppLang = save.lang ?? 'ru'
+): { save: PilotSave; ok: boolean; unlockedPlaneId: PlaneId | null; reason?: string } {
+  const card = getCollectibleCardById(cardId);
+  if (!card) {
+    return { ok: false, save, unlockedPlaneId: null, reason: lang === 'en' ? 'Card not found' : 'Карта не найдена' };
+  }
+  if (save.collectedCards.includes(cardId)) {
+    return { ok: false, save, unlockedPlaneId: null, reason: lang === 'en' ? 'Already collected' : 'Уже в коллекции' };
+  }
+  if (save.synthesisShards < card.craftCost) {
+    return {
+      ok: false,
+      save,
+      unlockedPlaneId: null,
+      reason:
+        lang === 'en'
+          ? `Need ${card.craftCost} Synthesis Shards`
+          : `Нужно ${card.craftCost} осколков синтеза`,
+    };
+  }
+
+  const nextCollected = [...save.collectedCards, cardId];
+  const nextOwnedPlanes = new Set<PlaneId>(save.ownedPlanes);
+  let unlockedPlaneId: PlaneId | null = null;
+  if (card.shipId && !nextOwnedPlanes.has(card.shipId)) {
+    if (getShipBlueprintProgress(nextCollected, card.shipId).complete) {
+      nextOwnedPlanes.add(card.shipId);
+      unlockedPlaneId = card.shipId;
+    }
+  }
+
+  return {
+    ok: true,
+    unlockedPlaneId,
+    save: {
+      ...save,
+      synthesisShards: save.synthesisShards - card.craftCost,
+      collectedCards: nextCollected,
+      ownedPlanes: Array.from(nextOwnedPlanes),
+    },
+  };
+}
+
+/**
+ * Rewarded Ad Hook #5: Cooldown-gated Blueprint Capsule (2 guaranteed cards, 10m cooldown)
+ */
+export function getAdCapsuleRemainingMs(save: PilotSave, nowMs = Date.now()): number {
+  return Math.max(0, (save.adCapsuleNextAtMs ?? 0) - nowMs);
+}
+
+export function openAdBlueprintCapsule(
+  save: PilotSave,
+  nowMs = Date.now(),
+  seed?: number
+): {
+  save: PilotSave;
+  ok: boolean;
+  drops: CardDropItem[];
+  shardsGained: number;
+  newlyUnlockedPlaneIds: PlaneId[];
+  cooldownRemainingMs: number;
+} {
+  const rem = getAdCapsuleRemainingMs(save, nowMs);
+  if (rem > 0) {
+    return {
+      ok: false,
+      save,
+      drops: [],
+      shardsGained: 0,
+      newlyUnlockedPlaneIds: [],
+      cooldownRemainingMs: rem,
+    };
+  }
+
+  const highestUnlockedMapIdx = Math.max(
+    1,
+    ...save.ownedMaps.map((id) => getMapById(id).index)
+  );
+  const rolled = rollCardDrops({
+    collectedCards: save.collectedCards,
+    ownedPlanes: save.ownedPlanes,
+    count: 2,
+    mapIndex: highestUnlockedMapIdx,
+    preferBlueprint: true,
+    seed,
+  });
+
+  const nextOwnedPlanes = Array.from(
+    new Set<PlaneId>([...save.ownedPlanes, ...rolled.newlyUnlockedPlaneIds])
+  );
+  return {
+    ok: true,
+    drops: rolled.drops,
+    shardsGained: rolled.totalShardsGained,
+    newlyUnlockedPlaneIds: rolled.newlyUnlockedPlaneIds,
+    cooldownRemainingMs: 0,
+    save: {
+      ...save,
+      collectedCards: rolled.nextCollected,
+      synthesisShards: save.synthesisShards + rolled.totalShardsGained,
+      ownedPlanes: nextOwnedPlanes,
+      adCapsuleNextAtMs: nowMs + AD_CAPSULE_COOLDOWN_MS,
+      lastRewardedAdAtMs: nowMs,
+    },
+  };
+}
+
+/**
+ * Rewarded Ad Hook #1: Victory ×2 Flys + 1 Bonus Collectible Card!
+ */
+export function grantDoubleRewardAndBonusCard(
+  save: PilotSave,
+  bonusFlys: number,
+  mapIndex: number,
+  nowMs = Date.now(),
+  seed?: number
+): {
+  save: PilotSave;
+  flysGranted: number;
+  bonusCard: CardDropItem | null;
+  shardsGained: number;
+  newlyUnlockedPlaneIds: PlaneId[];
+} {
+  const grant = Math.max(0, Math.round(bonusFlys));
+  const rolled = rollCardDrops({
+    collectedCards: save.collectedCards,
+    ownedPlanes: save.ownedPlanes,
+    count: 1,
+    mapIndex,
+    seed,
+  });
+  const nextOwnedPlanes = Array.from(
+    new Set<PlaneId>([...save.ownedPlanes, ...rolled.newlyUnlockedPlaneIds])
+  );
+
+  return {
+    flysGranted: grant,
+    bonusCard: rolled.drops[0] ?? null,
+    shardsGained: rolled.totalShardsGained,
+    newlyUnlockedPlaneIds: rolled.newlyUnlockedPlaneIds,
+    save: {
+      ...save,
+      flys: save.flys + grant,
+      collectedCards: rolled.nextCollected,
+      synthesisShards: save.synthesisShards + rolled.totalShardsGained,
+      ownedPlanes: nextOwnedPlanes,
+      lastRewardedAdAtMs: nowMs,
+    },
+  };
+}
+
+/**
+ * Rewarded Ad Hook #3: Rescue Risk-Run lost haul (restores the 50% lost Flys & cards)
+ */
+export function rescueRiskRunHaulAd(
+  save: PilotSave,
+  lostFlys: number,
+  lostCardsCount: number,
+  mapIndex: number,
+  nowMs = Date.now(),
+  seed?: number
+): {
+  save: PilotSave;
+  restoredFlys: number;
+  restoredDrops: CardDropItem[];
+  shardsGained: number;
+  newlyUnlockedPlaneIds: PlaneId[];
+} {
+  const restoredFlys = Math.max(0, Math.round(lostFlys));
+  const rolled = rollCardDrops({
+    collectedCards: save.collectedCards,
+    ownedPlanes: save.ownedPlanes,
+    count: Math.max(0, lostCardsCount),
+    mapIndex: Math.max(mapIndex, 4),
+    minRarity: lostCardsCount >= 2 ? 'epic' : 'rare',
+    seed,
+  });
+  const nextOwnedPlanes = Array.from(
+    new Set<PlaneId>([...save.ownedPlanes, ...rolled.newlyUnlockedPlaneIds])
+  );
+
+  return {
+    restoredFlys,
+    restoredDrops: rolled.drops,
+    shardsGained: rolled.totalShardsGained,
+    newlyUnlockedPlaneIds: rolled.newlyUnlockedPlaneIds,
+    save: {
+      ...save,
+      flys: save.flys + restoredFlys,
+      collectedCards: rolled.nextCollected,
+      synthesisShards: save.synthesisShards + rolled.totalShardsGained,
+      ownedPlanes: nextOwnedPlanes,
+      lastRewardedAdAtMs: nowMs,
+    },
+  };
+}
+
+/**
+ * Anti-annoyance Midgame Ad Guard:
+ * - ZERO forced ads on Maps 1 and 2 (smooth onboarding!).
+ * - Minimum 150s (2.5 min) cooldown between forced midgame ads.
+ * - ALWAYS skipped for 150s after any voluntary Rewarded Ad so generous players are never double-hit!
+ */
+export function shouldShowMidgameAd(
+  save: Pick<PilotSave, 'lastRewardedAdAtMs'>,
+  mapIndex: number,
+  nowMs: number,
+  lastMidgameAtMs: number
+): boolean {
+  if (mapIndex <= 2) return false;
+  if (nowMs - (save.lastRewardedAdAtMs ?? 0) < MIDGAME_AD_MIN_INTERVAL_MS) return false;
+  if (nowMs - lastMidgameAtMs < MIDGAME_AD_MIN_INTERVAL_MS) return false;
+  return true;
+}
+
 export interface AdPackWatchResult {
   save: PilotSave;
   ok: boolean;
@@ -702,7 +1101,7 @@ export function getAdPackProgress(save: PilotSave, packId: string): number {
   return Math.max(0, Math.min(pack.adsRequired - 1, Math.floor(raw)));
 }
 
-export function purchaseFlysPack(save: PilotSave, packId: string): AdPackWatchResult {
+export function purchaseFlysPack(save: PilotSave, packId: string, nowMs = Date.now()): AdPackWatchResult {
   const pack = FLYS_STORE_PACKS.find((f) => f.id === packId);
   if (!pack) {
     return {
@@ -734,6 +1133,7 @@ export function purchaseFlysPack(save: PilotSave, packId: string): AdPackWatchRe
         adPackProgress: nextProgress,
         flys: save.flys + pack.flysGrant,
         missileStock: Math.min(MAX_MISSILE_STOCK, save.missileStock + missilesGranted),
+        lastRewardedAdAtMs: nowMs,
       },
     };
   }
@@ -749,16 +1149,18 @@ export function purchaseFlysPack(save: PilotSave, packId: string): AdPackWatchRe
     save: {
       ...save,
       adPackProgress: nextProgress,
+      lastRewardedAdAtMs: nowMs,
     },
   };
 }
 
-export function grantAdBonusFlys(save: PilotSave, bonusFlys: number): PilotSave {
+export function grantAdBonusFlys(save: PilotSave, bonusFlys: number, nowMs = Date.now()): PilotSave {
   const grant = Math.max(0, Math.round(bonusFlys));
   if (grant <= 0) return save;
   return {
     ...save,
     flys: save.flys + grant,
+    lastRewardedAdAtMs: nowMs,
   };
 }
 
@@ -767,17 +1169,113 @@ export function evaluateRaceFinish(
   input: RaceFinishInput
 ): { save: PilotSave; payout: RacePayout } {
   const map = getMapById(input.mapId);
+  const gameMode: GameMode = input.gameMode ?? 'missions';
+  const contract = getMissionContractByMapId(input.mapId);
+  const moduleBonuses = computeModuleBonuses(save.equippedModules);
+
+  // =========================================================================
+  // RISK RUN («КУШ-ЗАБЕГ») PAYOUT BRANCH
+  // =========================================================================
+  if (gameMode === 'risk_run') {
+    const wave = Math.max(1, Math.round(input.riskRunWave ?? 1));
+    const cashedOut = Boolean(input.riskRunCashedOut);
+    const waveCfg = getRiskRunWaveConfig(wave);
+    const rawAccumFlys = Math.max(
+      0,
+      Math.round(input.riskRunAccumulatedFlys ?? waveCfg.baseFlys * waveCfg.multiplier)
+    );
+    const rawAccumCards = Math.max(
+      0,
+      Math.round(input.riskRunAccumulatedCards ?? waveCfg.bonusCards) +
+        Math.max(0, input.cardsCollectedInFlight ?? 0)
+    );
+
+    const outcome = cashedOut
+      ? { keptFlys: rawAccumFlys, keptCards: rawAccumCards, lostFlys: 0, lostCards: 0 }
+      : computeRiskRunCrashOutcome(rawAccumFlys, rawAccumCards, Boolean(input.riskRunRescuedByAd));
+
+    const moduleBonusFlys = Math.round(outcome.keptFlys * Math.max(0, moduleBonuses.coinBonusMul - 1));
+    const totalFlys = outcome.keptFlys + moduleBonusFlys;
+
+    const rolled = rollCardDrops({
+      collectedCards: save.collectedCards,
+      ownedPlanes: save.ownedPlanes,
+      count: outcome.keptCards,
+      mapIndex: Math.min(10, Math.max(map.index, wave * 2)),
+      minRarity: waveCfg.minCardRarity,
+      seed: save.racesCompleted * 101 + wave * 37 + map.index * 13,
+    });
+
+    const nextOwnedPlanes = Array.from(
+      new Set<PlaneId>([...save.ownedPlanes, ...rolled.newlyUnlockedPlaneIds])
+    );
+    const baseMissilesAfter = Math.max(0, save.missileStock - Math.max(0, input.missilesUsed));
+    const nextSave: PilotSave = {
+      ...save,
+      flys: save.flys + totalFlys,
+      ownedPlanes: nextOwnedPlanes,
+      collectedCards: rolled.nextCollected,
+      synthesisShards: save.synthesisShards + rolled.totalShardsGained,
+      missileStock: Math.min(MAX_MISSILE_STOCK, baseMissilesAfter),
+      totalKills: save.totalKills + input.kills,
+      racesCompleted: save.racesCompleted + 1,
+      riskRunBestWave: Math.max(save.riskRunBestWave ?? 0, cashedOut ? wave : Math.max(0, wave - 1)),
+    };
+
+    return {
+      save: nextSave,
+      payout: {
+        podiumFlys: outcome.keptFlys,
+        finishFlys: 0,
+        killFlys: 0,
+        coinFlys: 0,
+        ringFlys: 0,
+        missionBonusFlys: 0,
+        starBonusFlys: 0,
+        moduleBonusFlys,
+        missionCompleted: cashedOut,
+        missionNewlyCompleted: false,
+        missionCurrent: wave,
+        missionTarget: wave,
+        stars: cashedOut ? (wave >= 3 ? 3 : wave >= 2 ? 2 : 1) : 0,
+        prevBestStars: 0,
+        newlyUnlockedMapId: null,
+        newlyUnlockedPlaneIds: rolled.newlyUnlockedPlaneIds,
+        cardDrops: rolled.drops,
+        shardsGained: rolled.totalShardsGained,
+        totalFlys,
+        isNewRecord: cashedOut && wave > (save.riskRunBestWave ?? 0),
+        gameMode: 'risk_run',
+        riskRunWave: wave,
+        riskRunCashedOut: cashedOut,
+        riskRunLostFlys: outcome.lostFlys,
+        riskRunLostCards: outcome.lostCards,
+        canEmergencyRevive: !cashedOut && !input.survived,
+        canRescueRiskHaul: !cashedOut && (outcome.lostFlys > 0 || outcome.lostCards > 0),
+      },
+    };
+  }
+
+  // =========================================================================
+  // FREE FLIGHT & CAMPAIGN MISSIONS PAYOUT
+  // =========================================================================
+  const isFreeFlight = gameMode === 'free_flight';
   const podiumFlys =
-    input.survived && input.reachedFinish && input.placement >= 1 && input.placement <= 3
+    !isFreeFlight &&
+    input.survived &&
+    input.reachedFinish &&
+    input.placement >= 1 &&
+    input.placement <= 3
       ? map.podiumFlys[input.placement - 1]
+      : isFreeFlight && input.survived && input.reachedFinish
+      ? Math.round(map.podiumFlys[2] * 0.85)
       : 0;
 
-  // Reward crossing the finish line even outside the podium (4th..6th) so kids always earn visible progress
   const finishRatio =
-    input.placement === 4 ? 0.6 : input.placement === 5 ? 0.45 : input.placement >= 6 ? 0.32 : 0;
+    input.placement === 4 ? 0.62 : input.placement === 5 ? 0.48 : input.placement >= 6 ? 0.35 : 0;
   const finishFlys =
-    input.survived && input.reachedFinish && input.placement >= 4
-      ? Math.max(25, Math.round((map.podiumFlys[2] * finishRatio) / 5) * 5)
+    !isFreeFlight && input.survived && input.reachedFinish && input.placement >= 4
+      ? Math.max(30, Math.round((map.podiumFlys[2] * finishRatio) / 5) * 5)
       : 0;
 
   const killFlys = input.kills * KILL_BONUS_FLYS;
@@ -785,7 +1283,26 @@ export function evaluateRaceFinish(
   const encounterFlys = Math.max(0, Math.round(input.encounterFlys ?? 0));
   const coinFlys = coins * FLYS_PER_COIN + encounterFlys;
 
-  const missionEval = evaluateMissionProgress(input.mapId, input);
+  const legacyMissionEval = evaluateMissionProgress(input.mapId, input);
+  const contractEval = evaluateMissionContractStars(input.mapId, {
+    survived: input.survived,
+    reachedFinish: input.reachedFinish,
+    placement: input.placement,
+    finishTimeSec: input.finishTimeSec,
+    kills: input.kills,
+    stuntsPassed: input.stuntsPassed ?? 0,
+    nearMisses: input.nearMisses ?? 0,
+    obstacleHits: input.obstacleHits ?? 0,
+    finalArmorPct: input.finalArmorPct ?? 0,
+    cargoDelivered: Boolean(input.cargoDelivered),
+    generatorsDestroyed: input.generatorsDestroyed ?? 0,
+    coresCollected: input.coresCollected ?? 0,
+    reactorRemainingSec: input.reactorRemainingSec ?? (input.survived ? 8 : 0),
+    bossDefeated: Boolean(input.bossDefeated),
+    bossDamageDealt: input.bossDamageDealt ?? 0,
+    laserGatesCleared: input.laserGatesCleared ?? (input.stuntsPassed ?? 0),
+  });
+
   const cargoMission = getCargoMissionByMapId(input.mapId);
   const cargoEval =
     typeof input.cargoDelivered === 'boolean'
@@ -804,33 +1321,103 @@ export function evaluateRaceFinish(
       : null;
 
   const effectiveMissionCompleted =
-    missionEval.completed || (cargoEval !== null && cargoEval.medal !== 'none');
+    !isFreeFlight &&
+    (contractEval.primaryCompleted ||
+      legacyMissionEval.completed ||
+      (cargoEval !== null && cargoEval.medal !== 'none'));
+
+  const earnedStars: 0 | 1 | 2 | 3 = isFreeFlight
+    ? 0
+    : contractEval.stars > 0
+    ? contractEval.stars
+    : effectiveMissionCompleted
+    ? 1
+    : 0;
+  const prevBestStars = (save.mapStars?.[input.mapId] ?? 0) as 0 | 1 | 2 | 3;
+
+  // Award incremental first-time Star bonuses (★ -> ★★ -> ★★★)
+  let starBonusFlys = 0;
+  if (!isFreeFlight && earnedStars > prevBestStars) {
+    for (let s = prevBestStars + 1; s <= earnedStars; s++) {
+      starBonusFlys += contract.firstClearStarBonusFlys[s - 1];
+    }
+  }
+
   const alreadyCompleted = Boolean(save.completedMissions?.[input.mapId]);
   const missionNewlyCompleted = effectiveMissionCompleted && !alreadyCompleted;
-  const missionBonusFlys = missionNewlyCompleted ? map.mission.bonusFlys : 0;
-  const cargoCreditsBonus = cargoEval ? cargoEval.totalCargoBonus : 0;
+  // Avoid double-paying legacy mission bonus on top of starBonusFlys (starBonusFlys already rewards 1★/2★/3★!)
+  const missionBonusFlys = missionNewlyCompleted && starBonusFlys === 0 ? map.mission.bonusFlys : 0;
+  const cargoCreditsBonus =
+    contract.enableCargoHeist && cargoEval ? Math.round(cargoEval.totalCargoBonus * 0.45) : 0;
 
-  const totalFlys =
-    podiumFlys + finishFlys + killFlys + coinFlys + missionBonusFlys + cargoCreditsBonus;
+  const baseSubtotal =
+    podiumFlys + finishFlys + killFlys + coinFlys + missionBonusFlys + starBonusFlys + cargoCreditsBonus;
+
+  // Apply equipped Tactical Module economy bonuses (Salvage Core +25%, Risk=Jackpot +55% if clean hull!)
+  let extraMult = Math.max(0, moduleBonuses.coinBonusMul - 1);
+  const cleanHull =
+    input.survived &&
+    input.reachedFinish &&
+    (input.finalHpPct === undefined ? true : input.finalHpPct >= 95);
+  if (cleanHull && moduleBonuses.noHullDamageBonusMul > 0) {
+    extraMult += moduleBonuses.noHullDamageBonusMul;
+  }
+  const moduleBonusFlys = Math.round(baseSubtotal * extraMult);
+  const totalFlys = baseSubtotal + moduleBonusFlys;
+
+  // Roll Collectible Holo-Cards:
+  // - In-flight collected Holo-Card Capsules (works in Missions AND Free Flight!)
+  // - Mission completion card drops (1..3 cards based on earned Stars; guaranteed blueprint progress on first clear!)
+  let totalCardsToRoll = Math.max(0, Math.round(input.cardsCollectedInFlight ?? 0));
+  let minRarity: CardRarity | undefined;
+  if (!isFreeFlight && earnedStars > 0) {
+    const baseStarCards = contract.cardDropCountByStar[earnedStars - 1];
+    totalCardsToRoll += missionNewlyCompleted || earnedStars > prevBestStars ? baseStarCards : 1;
+    if (earnedStars === 3) {
+      minRarity = contract.minCardRarity3Star;
+    } else if (earnedStars === 2 && map.index >= 4) {
+      minRarity = 'epic';
+    }
+  } else if (isFreeFlight && input.survived && input.reachedFinish && totalCardsToRoll === 0) {
+    // Guarantee at least 1 card if finishing a full Free Flight sector!
+    totalCardsToRoll = 1;
+  }
+
+  const cardRoll = rollCardDrops({
+    collectedCards: save.collectedCards,
+    ownedPlanes: save.ownedPlanes,
+    count: totalCardsToRoll,
+    mapIndex: map.index,
+    minRarity,
+    seed:
+      save.racesCompleted * 193 +
+      map.index * 53 +
+      input.placement * 17 +
+      earnedStars * 7 +
+      Math.round(input.finishTimeSec * 10),
+  });
 
   const prevBest = save.bestTimesSec[input.mapId];
   const isNewRecord =
     input.survived &&
     input.reachedFinish &&
     (prevBest === undefined || input.finishTimeSec < prevBest);
-
   const nextBest = isNewRecord ? input.finishTimeSec : prevBest;
 
   const nextCompletedMissions: Partial<Record<MapId, boolean>> = effectiveMissionCompleted
     ? { ...(save.completedMissions ?? {}), [input.mapId]: true }
     : { ...(save.completedMissions ?? {}) };
 
+  const nextMapStars: Partial<Record<MapId, 1 | 2 | 3>> = { ...(save.mapStars ?? {}) };
+  if (earnedStars > prevBestStars && earnedStars > 0) {
+    nextMapStars[input.mapId] = earnedStars as 1 | 2 | 3;
+  }
+
   const nextMapMedals: Partial<Record<MapId, CargoMedal>> = { ...(save.mapMedals ?? {}) };
   if (cargoEval && cargoEval.medal !== 'none') {
     nextMapMedals[input.mapId] = pickBetterMedal(nextMapMedals[input.mapId], cargoEval.medal);
   }
 
-  // Record newly scanned alien creature OR 1st-place Portal Victory creature card in the Galactic Atlas
   const unlockedAlienSet = new Set<string>(save.unlockedAliens ?? []);
   const scannedAlienSet = new Set<string>(save.scannedAliens ?? []);
   let newlyUnlockedAlienId: string | null = null;
@@ -841,16 +1428,19 @@ export function evaluateRaceFinish(
       newlyUnlockedAlienId = input.alienScannedId;
     }
   }
-  if (input.survived && input.reachedFinish && input.placement === 1 && getAlienById(cargoMission.creatureId)) {
+  if (
+    input.survived &&
+    input.reachedFinish &&
+    input.placement === 1 &&
+    getAlienById(cargoMission.creatureId)
+  ) {
     if (!unlockedAlienSet.has(cargoMission.creatureId)) {
       unlockedAlienSet.add(cargoMission.creatureId);
-      if (!newlyUnlockedAlienId) {
-        newlyUnlockedAlienId = cargoMission.creatureId;
-      }
+      if (!newlyUnlockedAlienId) newlyUnlockedAlienId = cargoMission.creatureId;
     }
   }
 
-  // Unlock next sequential track upon completing this track's mission (or Bronze cargo delivery)
+  // Unlock next sequential track on 1★+ completion!
   const nextOwnedMaps = new Set<MapId>(save.ownedMaps);
   let newlyUnlockedMapId: MapId | null = null;
   if (effectiveMissionCompleted) {
@@ -862,19 +1452,26 @@ export function evaluateRaceFinish(
     }
   }
 
-  // Auto-unlock aircraft strictly when total completed missions reaches requirement
-  const totalMissionsDone = Object.values(nextCompletedMissions).filter(Boolean).length;
-  const nextOwnedPlanes = new Set<PlaneId>(save.ownedPlanes);
-  const newlyUnlockedPlaneIds: PlaneId[] = [];
+  // Unlock aircraft strictly via completed Blueprint Card sets (ships #1-#3 start free!)
+  const nextOwnedPlanes = new Set<PlaneId>([...save.ownedPlanes, ...cardRoll.newlyUnlockedPlaneIds]);
+  const newlyUnlockedPlaneIds: PlaneId[] = [...cardRoll.newlyUnlockedPlaneIds];
   let bonusMissileReserve = 0;
+
   for (const p of PLANES) {
-    const req = p.unlockMissionsRequired ?? 0;
-    if (!nextOwnedPlanes.has(p.id) && (p.isFree || (req > 0 && totalMissionsDone >= req))) {
+    if (nextOwnedPlanes.has(p.id)) continue;
+    const bpDone = getShipBlueprintProgress(cardRoll.nextCollected, p.id).complete;
+    if (p.isFree || bpDone) {
       nextOwnedPlanes.add(p.id);
       newlyUnlockedPlaneIds.push(p.id);
       if (p.hasMissiles) {
         bonusMissileReserve = Math.max(bonusMissileReserve, p.baseMissileCapacity);
       }
+    }
+  }
+  for (const pid of cardRoll.newlyUnlockedPlaneIds) {
+    const p = getPlaneById(pid);
+    if (p.hasMissiles) {
+      bonusMissileReserve = Math.max(bonusMissileReserve, p.baseMissileCapacity);
     }
   }
 
@@ -884,10 +1481,13 @@ export function evaluateRaceFinish(
     flys: save.flys + totalFlys,
     ownedPlanes: Array.from(nextOwnedPlanes),
     ownedMaps: Array.from(nextOwnedMaps),
+    collectedCards: cardRoll.nextCollected,
+    synthesisShards: save.synthesisShards + cardRoll.totalShardsGained,
     missileStock: Math.min(MAX_MISSILE_STOCK, Math.max(baseMissilesAfter, bonusMissileReserve)),
     totalKills: save.totalKills + input.kills,
     racesCompleted: save.racesCompleted + 1,
     completedMissions: nextCompletedMissions,
+    mapStars: nextMapStars,
     mapMedals: nextMapMedals,
     unlockedAliens: Array.from(unlockedAlienSet),
     scannedAliens: Array.from(scannedAlienSet),
@@ -899,6 +1499,11 @@ export function evaluateRaceFinish(
       nextBest !== undefined ? { ...save.bestTimesSec, [input.mapId]: nextBest } : save.bestTimesSec,
   };
 
+  const canEmergencyRevive =
+    !input.survived &&
+    !isFreeFlight &&
+    (input.progressPct ?? 0) >= EMERGENCY_REVIVE_MIN_PROGRESS_PCT;
+
   return {
     save: nextSave,
     payout: {
@@ -908,26 +1513,30 @@ export function evaluateRaceFinish(
       coinFlys,
       ringFlys: coinFlys,
       missionBonusFlys,
+      starBonusFlys,
+      moduleBonusFlys,
       missionCompleted: effectiveMissionCompleted,
       missionNewlyCompleted,
-      missionCurrent: missionEval.current,
-      missionTarget: missionEval.target,
+      missionCurrent: contractEval.objectiveCurrent,
+      missionTarget: contractEval.objectiveTarget,
+      stars: earnedStars,
+      prevBestStars,
       newlyUnlockedMapId,
       newlyUnlockedPlaneIds,
+      cardDrops: cardRoll.drops,
+      shardsGained: cardRoll.totalShardsGained,
       totalFlys,
       isNewRecord,
       cargoMedal: cargoEval?.medal,
       cargoCreditsBonus,
       secretObjectiveCompleted: cargoEval?.secretObjectiveCompleted,
       newlyUnlockedAlienId,
+      gameMode,
+      canEmergencyRevive,
     },
   };
 }
 
-/**
- * Transparent direct decryption of a chosen Galactic Atlas creature card using Galactic Credits.
- * No random paid lootboxes — the player chooses exactly which species entry to unlock.
- */
 export function decryptAlienCard(
   save: PilotSave,
   creatureId: string,
@@ -1032,6 +1641,7 @@ export interface CrashRecommendation {
   suggestArmor: boolean;
   suggestMissiles: boolean;
   targetHangarStep: 'planes' | 'tuning';
+  estimatedWinBoostPct: number;
   title: string;
   message: string;
   ctaLabel: string;
@@ -1050,9 +1660,13 @@ export function getCrashRecommendation(
   const needsArmor = armorLevel < MAX_ARMOR_LEVEL;
   const missileCap = getMaxMissileStockForPlane(planeId);
   const needsMissiles = missileCap > 0 && save.missileStock < missileCap;
-  const isOldStarter = plane.index <= 2;
-  const isUnderTiered = plane.index <= 5 && map.difficultyTier >= plane.index + 3;
+  const isOldStarter = plane.index <= 2 && map.index >= 3;
+  const isUnderTiered = plane.index <= 5 && map.difficultyTier >= plane.index + 2;
   const en = lang === 'en';
+  const estBoost = Math.min(
+    55,
+    (needsArmor ? 24 + (MAX_ARMOR_LEVEL - armorLevel) * 4 : 0) + (needsMissiles ? 18 : 0)
+  );
 
   if (isOldStarter) {
     return {
@@ -1061,11 +1675,12 @@ export function getCrashRecommendation(
       suggestArmor: needsArmor,
       suggestMissiles: true,
       targetHangarStep: 'planes',
-      title: en ? 'SWITCH TO «TYPHOON» & UPGRADE ARMOR' : 'ВОЗЬМИТЕ «ТАЙФУН» И УСИЛЬТЕ БРОНЮ',
+      estimatedWinBoostPct: Math.max(30, estBoost),
+      title: en ? 'SWITCH TO «KESTREL» & UPGRADE ARMOR' : 'ВОЗЬМИТЕ «КРЕЧЕТ» И УСИЛЬТЕ БРОНЮ',
       message: en
-        ? 'Your 3rd free jet «Typhoon» carries homing missiles and flies much faster! Switch to it and upgrade hull armor to dominate tough tracks.'
-        : 'Бесплатный 3-й истребитель «Тайфун» быстрее и оснащён ракетами! Выберите его и усильте броню корпуса для победы.',
-      ctaLabel: en ? 'PICK AIRCRAFT' : 'ВЫБРАТЬ САМОЛЁТ',
+        ? 'Your free 3rd jet «Kestrel» flies faster and carries 2 missiles (+30% win chance)! Upgrade armor in Tuning to crush this mission.'
+        : 'Бесплатный 3-й корабль «Кречет» быстрее и несёт 2 ракеты (+30% к шансу победы)! Усильте броню в Тюнинге.',
+      ctaLabel: en ? 'PICK AIRCRAFT' : 'ВЫБРАТЬ КОРАБЛЬ',
       secondaryArmorLabel: needsArmor ? (en ? 'BUY ARMOR' : 'ДОКУПИТЬ БРОНЮ') : undefined,
     };
   }
@@ -1077,16 +1692,19 @@ export function getCrashRecommendation(
       suggestArmor: true,
       suggestMissiles: needsMissiles,
       targetHangarStep: 'tuning',
-      title: en ? 'REINFORCE ARMOR FOR THIS TRACK' : 'ДОКУПИТЕ БРОНЮ ДЛЯ ЭТОЙ ТРАССЫ',
+      estimatedWinBoostPct: Math.max(32, estBoost),
+      title: en
+        ? `REINFORCE ARMOR (+${Math.max(32, estBoost)}% WIN ODDS)`
+        : `УСИЛЬТЕ БРОНЮ (+${Math.max(32, estBoost)}% К ПОБЕДЕ)`,
       message: en
-        ? `This track hits hard. Upgrade hull armor${
-            needsMissiles ? ' and restock missiles' : ''
-          }, and complete more missions to unlock stronger jets.`
-        : `На этой трассе высокий урон. Усильте броню${
-            needsMissiles ? ' и докупите ракеты' : ''
-          }, а новые самолёты откроются за выполнение миссий!`,
-      ctaLabel: en ? 'BUY ARMOR & MISSILES' : 'ДОКУПИТЬ БРОНЮ',
-      secondaryArmorLabel: en ? 'AIRCRAFT' : 'САМОЛЁТЫ',
+        ? `Heavy fire on Track ${map.index}! Upgrade armor${
+            needsMissiles ? ' and reload full missiles (free for 1 video)' : ''
+          } to skyrocket survival.`
+        : `Сильный огонь на трассе ${map.index}! Прокачайте броню${
+            needsMissiles ? ' и пополните ракеты (можно за 1 видео)' : ''
+          } — это резко повысит шанс победы.`,
+      ctaLabel: en ? 'ARMOR & MISSILES' : 'БРОНЯ И РАКЕТЫ',
+      secondaryArmorLabel: en ? 'AIRCRAFT' : 'КОРАБЛИ',
     };
   }
 
@@ -1097,23 +1715,24 @@ export function getCrashRecommendation(
       suggestArmor: true,
       suggestMissiles: needsMissiles,
       targetHangarStep: 'tuning',
+      estimatedWinBoostPct: Math.max(25, estBoost),
       title: en
-        ? 'BUY ARMOR TO REACH THE FINISH'
-        : 'ДОКУПИТЕ БРОНЮ, ЧТОБЫ ДОЙТИ ДО ФИНИША',
+        ? `UPGRADE ARMOR (+${Math.max(25, estBoost)}% WIN CHANCE)`
+        : `КУПИТЕ БРОНЮ (+${Math.max(25, estBoost)}% К ШАНСУ ПОБЕДЫ)`,
       message: needsMissiles
         ? en
-          ? 'Your armor broke under heavy fire before the finish. Reinforce hull armor, restock missiles to boost win odds, and dodge with maneuvers + afterburner!'
-          : 'Броня закончилась под огнём к финишу. Докупите броню корпуса и ракеты (повышают шанс победы), а в полёте уклоняйтесь маневрами и форсажем!'
+          ? 'Armor Lv+1 and a full missile rack dramatically raise win odds! Reload missiles free for 1 video or grab Flys.'
+          : 'Броня + полный запас ракет резко повышают шанс пройти карту! Ракеты можно зарядить бесплатно за 1 видео.'
         : en
-        ? 'Your armor broke under heavy fire before the finish. Buy hull armor in Tuning and evade incoming attacks with maneuvers + afterburner!'
-        : 'Броня закончилась под огнём к финишу. Докупите броню корпуса в тюнинге и избегайте ударов маневрами с форсажем!',
+        ? 'Your armor broke before the portal. Upgrade armor in Tuning and equip Energy Shield!'
+        : 'Броня не выдержала до портала. Прокачайте броню в Тюнинге и поставьте модуль «Энергощит»!',
       ctaLabel: needsMissiles
         ? en
           ? 'ARMOR & MISSILES'
           : 'БРОНЯ И РАКЕТЫ'
         : en
         ? 'BUY ARMOR'
-        : 'ДОКУПИТЬ БРОНЮ',
+        : 'КУПИТЬ БРОНЮ',
     };
   }
 
@@ -1124,11 +1743,12 @@ export function getCrashRecommendation(
       suggestArmor: false,
       suggestMissiles: true,
       targetHangarStep: 'tuning',
-      title: en ? 'RESTOCK MISSILES & EVADE' : 'ДОКУПИТЕ РАКЕТЫ И МАНЕВРИРУЙТЕ',
+      estimatedWinBoostPct: 20,
+      title: en ? 'FULL MISSILES (+20% WIN CHANCE)' : 'ПОЛНЫЙ ЗАПАС РАКЕТ (+20% К ПОБЕДЕ)',
       message: en
-        ? 'Hull armor is maxed — restock missiles to improve your win odds and dodge fire using sharp turns, afterburner, and barrel roll [Q].'
-        : 'Броня максимальна — докупите ракеты для победы и чаще уклоняйтесь маневрами, форсажем и бочкой [Q]!',
-      ctaLabel: en ? 'BUY MISSILES' : 'ДОКУПИТЬ РАКЕТЫ',
+        ? 'Armor is maxed — reload full missiles in Tuning (free for 1 video) to blast turrets and bosses cleanly!'
+        : 'Броня максимальна — пополните ракеты в Тюнинге (можно бесплатно за 1 видео), чтобы сбивать турели и боссов!',
+      ctaLabel: en ? 'RELOAD MISSILES' : 'ЗАРЯДИТЬ РАКЕТЫ',
     };
   }
 
@@ -1138,16 +1758,16 @@ export function getCrashRecommendation(
     suggestArmor: false,
     suggestMissiles: false,
     targetHangarStep: plane.index < 10 ? 'planes' : 'tuning',
-    title: en ? 'DODGE WITH MANEUVERS & BOOST' : 'МАНЕВРИРУЙТЕ И ВКЛЮЧАЙТЕ ФОРСАЖ',
+    estimatedWinBoostPct: 15,
+    title: en ? 'DODGE WITH ROLL [Q] & MODULES' : 'БОЧКА [Q], ФОРСАЖ И МОДУЛИ',
     message:
       plane.index < 10
         ? en
-          ? 'Use sharp maneuvers, barrel roll [Q], and afterburner to evade hits — or unlock a faster aircraft!'
-          : 'Избегайте ударов активными маневрами, бочкой [Q] и форсажем, либо откройте более быстрый самолёт!'
+          ? 'Equip tactical modules in Cards, dodge incoming missiles with [Q], or unlock your next blueprint ship!'
+          : 'Поставьте тактические модули в Карточках, уклоняйтесь бочкой [Q] или откройте следующий корабль чертежами!'
         : en
-        ? 'Weave sharply, trigger barrel roll [Q], and engage afterburner to slip past missiles to the finish!'
-        : 'Уходите от огня резкими маневрами, бочкой [Q] и форсажем на финишном рывке!',
-    ctaLabel: plane.index < 10 ? (en ? 'NEW AIRCRAFT' : 'НОВЫЙ САМОЛЁТ') : en ? 'TUNING' : 'В ТЮНИНГ',
+        ? 'Weave sharply, trigger barrel roll [Q], and unleash full missiles on Boss Helios!'
+        : 'Уходите от огня бочкой [Q], держите форсаж и бейте ракетами по Гелиосу!',
+    ctaLabel: plane.index < 10 ? (en ? 'OPEN HANGAR' : 'В АНГАР') : en ? 'TUNING' : 'ТЮНИНГ',
   };
 }
-

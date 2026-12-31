@@ -18,6 +18,7 @@ interface AirFlightHudProps {
   onTriggerBoost: () => void;
   onFireMissile: () => void;
   onGrabCargo?: () => void;
+  onRiskDecision?: (choice: 'cashout' | 'continue') => void;
   onTriggerShield?: () => void;
   onTriggerDecoy?: () => void;
 }
@@ -80,6 +81,7 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
   onTriggerBoost,
   onFireMissile,
   onGrabCargo,
+  onRiskDecision,
 }) => {
   const ui = getUiStrings(lang);
   const [sensor, setSensor] = useState<TouchSensorState>({
@@ -398,6 +400,49 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
             </div>
           )}
 
+        {/* Compact Sapphire-Glass Mission Objective / Boss HP / Holo-Card Tracker */}
+        {hud.mode === 'playing' && !hud.slowMoActive && hud.missionObjectiveText && (
+          <div
+            data-hud-mission-pill="true"
+            className="pointer-events-none mx-auto hidden flex-col items-center gap-1 rounded-sm border border-cyan-400/30 bg-[#051024]/76 px-3.5 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md sm:flex"
+          >
+            <div className="flex items-center gap-2.5 text-[10px] font-bold uppercase tracking-[0.12em]">
+              <span className="text-cyan-300/90">{hud.missionBadge}</span>
+              <span className="h-2.5 w-px bg-white/15" />
+              <span className="font-mono-num text-white">{hud.missionObjectiveText}</span>
+              {hud.cardsCollectedInFlight > 0 && (
+                <>
+                  <span className="h-2.5 w-px bg-white/15" />
+                  <span className="font-mono-num text-amber-300">
+                    +{hud.cardsCollectedInFlight} {lang === 'en' ? 'CARD' : 'КАРТА'}
+                  </span>
+                </>
+              )}
+              {hud.energyShieldActive && (
+                <>
+                  <span className="h-2.5 w-px bg-white/15" />
+                  <span className="text-sky-300">
+                    {lang === 'en' ? 'SHIELD' : 'ЩИТ'}
+                  </span>
+                </>
+              )}
+            </div>
+            {hud.bossName && hud.bossHpPct > 0 && (
+              <div className="flex w-52 items-center gap-2">
+                <span className="font-racing text-[9px] font-extrabold uppercase tracking-wider text-rose-300">
+                  {hud.bossName}
+                </span>
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/12">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-rose-500 via-pink-500 to-amber-300 transition-all duration-150"
+                    style={{ width: `${hud.bossHpPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Top-Right Corner: Sleek Precision Missile Counter (matches speedometer glass, NO Pause button!) */}
         <div
           data-hud-top-right="true"
@@ -557,6 +602,44 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
       )}
 
       {/* Floating desktop mouse cursor ring intentionally removed for clean unobstructed flight */}
+
+      {/* RISK RUN («КУШ-ЗАБЕГ») TWIN PORTAL FORK CHOICE ([1] GREEN CASH OUT vs [2] RED ×2) */}
+      {hud.mode === 'playing' && !hud.slowMoActive && hud.riskRunForkActive && (
+        <div
+          data-hud-risk-fork="true"
+          className="pointer-events-auto fixed bottom-7 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 select-none"
+        >
+          <button
+            type="button"
+            tabIndex={-1}
+            data-risk-cashout="true"
+            onClick={blurClick(() => onRiskDecision?.('cashout'))}
+            className="flex cursor-pointer flex-col items-center rounded-xl border-2 border-emerald-400/85 bg-[#052019]/92 px-4 py-2.5 text-center shadow-[0_0_26px_rgba(16,185,129,0.45)] backdrop-blur-md transition hover:scale-105 active:scale-95"
+          >
+            <span className="font-mono-num text-[10px] font-black uppercase tracking-[0.16em] text-emerald-300">
+              [1] {lang === 'en' ? 'LEFT PORTAL' : 'ЛЕВЫЙ ПОРТАЛ'}
+            </span>
+            <span className="font-racing text-sm font-extrabold uppercase text-white">
+              {lang === 'en' ? 'CASH OUT SAFE' : 'ЗАБРАТЬ КУШ'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            data-risk-continue="true"
+            onClick={blurClick(() => onRiskDecision?.('continue'))}
+            className="flex cursor-pointer flex-col items-center rounded-xl border-2 border-[#ff245c]/90 bg-[#240612]/92 px-4 py-2.5 text-center shadow-[0_0_28px_rgba(255,36,92,0.52)] backdrop-blur-md transition hover:scale-105 active:scale-95"
+          >
+            <span className="font-mono-num text-[10px] font-black uppercase tracking-[0.16em] text-rose-300">
+              [2] {lang === 'en' ? 'RIGHT PORTAL' : 'ПРАВЫЙ ПОРТАЛ'}
+            </span>
+            <span className="font-racing text-sm font-extrabold uppercase text-white">
+              {lang === 'en' ? `PUSH ×2 (WAVE ${hud.riskRunWave + 1})` : `ДАЛЬШЕ ×2 (ВОЛНА ${hud.riskRunWave + 1})`}
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* GAME-DEV CARGO INTERCEPT PROMPT ([SHIFT] ПЕРЕХВАТИТЬ ГРУЗ) — Crimson-glass matching softened red arrow */}
       {hud.mode === 'playing' && !hud.slowMoActive && hud.cargoGrabPrompt === 'rival' && (

@@ -853,39 +853,6 @@ const PLANE_MISSILE_STYLES: Record<string, PlaneMissileStyleSpec> = {
     goldGlowTip: true,
     finStyle: 'royal_hyper',
   },
-  // Korsar-X (#2): Brushed slate orbital raider missile with glowing amber-gold guidance bands
-  korsar_2: {
-    bodyHex: 0x334155,
-    noseHex: 0x1e293b,
-    bandHex: 0xffb35c,
-    band2Hex: 0xf59e0b,
-    finHex: 0x1e293b,
-    finTrimHex: 0xffb35c,
-    metalness: 0.72,
-    roughness: 0.28,
-    radialSegs: 10,
-    radius: 0.078,
-    length: 1.96,
-    noseLen: 0.42,
-    xCruciform: true,
-    stealthChined: true,
-  },
-  // Iskra (#1): Sleek pearl-titanium orbital dart missile with cyan plasma seeker collar
-  strizh_1: {
-    bodyHex: 0xe2ecf8,
-    noseHex: 0x172538,
-    bandHex: 0x38e8ff,
-    band2Hex: 0x0ea5e9,
-    finHex: 0x1e3a5f,
-    finTrimHex: 0x38e8ff,
-    metalness: 0.64,
-    roughness: 0.24,
-    radialSegs: 10,
-    radius: 0.072,
-    length: 1.92,
-    noseLen: 0.42,
-    xCruciform: true,
-  },
 };
 
 function createSweptDeltaFinGeo(chordFront: number, chordRear: number, span: number, thick: number): THREE.ExtrudeGeometry {
