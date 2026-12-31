@@ -194,9 +194,17 @@ export function App() {
     (result: RaceFinishInput) => {
       hasFinishedRaceRef.current = true;
       notifyGameplayStop();
-      const evaluated = evaluateRaceFinish(saveRef.current, result);
+      const isTestDriveRun = Boolean(
+        testDrivePlaneRef.current &&
+          result.planeId === testDrivePlaneRef.current &&
+          !saveRef.current.ownedPlanes.includes(result.planeId)
+      );
+      const effectiveResult: RaceFinishInput = isTestDriveRun
+        ? { ...result, isTestDrive: true }
+        : result;
+      const evaluated = evaluateRaceFinish(saveRef.current, effectiveResult);
       commitSave(evaluated.save);
-      setLastFinish(result);
+      setLastFinish(effectiveResult);
       setLastPayout(evaluated.payout);
       setRewardDoubled(false);
       setExtraBonusCard(null);
@@ -1190,6 +1198,8 @@ export function App() {
           onDoubleRewardAd={handleDoubleRewardAd}
           onEmergencyReviveAd={handleEmergencyReviveAd}
           onRescueRiskHaulAd={handleRescueRiskHaulAd}
+          onFreeMissileReloadAd={handleFreeMissileReloadAd}
+          adMissilePending={adMissilePending}
           onTestDrivePlane={handleTestDrivePlane}
           onOpenStore={() => setStoreOpen(true)}
           onOpenCardAlbum={() => {

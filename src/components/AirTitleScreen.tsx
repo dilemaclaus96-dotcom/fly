@@ -238,6 +238,42 @@ const PlanetHeaderIcon: React.FC<{ className?: string }> = ({ className = 'h-4 w
   </svg>
 );
 
+/** Volumetric 3D glossy aerospace Hex-Core emblem for Combat Modules (replaces flat CPU icon). */
+const CombatModuleIcon: React.FC<{ className?: string }> = ({ className = 'h-5 w-5' }) => (
+  <svg viewBox="0 0 28 28" fill="none" className={className} aria-hidden="true">
+    <defs>
+      <linearGradient id="modHexOuterTitle" x1="4" y1="2" x2="24" y2="26" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#7dd3fc" />
+        <stop offset="50%" stopColor="#0284c7" />
+        <stop offset="100%" stopColor="#0c4a6e" />
+      </linearGradient>
+      <radialGradient id="modCoreGlowTitle" cx="50%" cy="42%" r="55%">
+        <stop offset="0%" stopColor="#ffffff" />
+        <stop offset="45%" stopColor="#38e8ff" />
+        <stop offset="100%" stopColor="#0369a1" />
+      </radialGradient>
+    </defs>
+    <path
+      d="M14 2L24.4 8V20L14 26L3.6 20V8L14 2Z"
+      fill="url(#modHexOuterTitle)"
+      stroke="#bae6fd"
+      strokeWidth="1.2"
+    />
+    <path
+      d="M14 5.2L21.6 9.6V18.4L14 22.8L6.4 18.4V9.6L14 5.2Z"
+      fill="#081426"
+      stroke="#38bdf8"
+      strokeOpacity="0.65"
+      strokeWidth="0.9"
+    />
+    <path
+      d="M14 8.2L18.8 11V17L14 19.8L9.2 17V11L14 8.2Z"
+      fill="url(#modCoreGlowTitle)"
+    />
+    <path d="M14 2.8L23.5 8.2L14 11.4L4.5 8.2L14 2.8Z" fill="#ffffff" fillOpacity="0.22" />
+  </svg>
+);
+
 /** Subdued game-dev currency capsule: soft rounded container with fully rounded inset + button so it never overpowers the primary orange CTA. */
 const CurrencyBalanceButton: React.FC<{
   amountText: string;
@@ -599,7 +635,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
               </button>
             </div>
 
-            {/* 3-MODE SELECTOR: Uniform Dark Sapphire-Blue Aerospace Style */}
+            {/* 3-MODE SELECTOR: Vibrant Orange Active Selection Matching Primary CTA */}
             <div className="mb-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               {(['missions', 'free_flight', 'risk_run'] as GameMode[]).map((modeId) => {
                 const meta = GAME_MODE_META[modeId];
@@ -613,8 +649,8 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                     onClick={() => onSelectMode(modeId)}
                     className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition duration-150 ${
                       activeMode
-                        ? 'border-[#3b82f6]/90 bg-gradient-to-br from-[#102552]/95 via-[#0d1d42]/95 to-[#09142e]/95 shadow-[0_0_22px_rgba(37,99,235,0.34),inset_0_1px_0_rgba(147,197,253,0.28)]'
-                        : 'border-[#1e3a6e]/45 bg-[#0b1326]/86 opacity-82 hover:opacity-100 hover:border-[#3b82f6]/55 hover:bg-[#0e1934]/92'
+                        ? 'border-orange-300/95 bg-gradient-to-b from-[#ff7a24] via-[#ea580c] to-[#b83705] shadow-[0_6px_22px_rgba(249,115,22,0.45),inset_0_1px_0_rgba(255,230,200,0.62)]'
+                        : 'border-white/12 bg-[#14161f]/90 opacity-85 hover:opacity-100 hover:border-orange-400/55 hover:bg-[#1d1714]/94'
                     }`}
                   >
                     <div className="min-w-0">
@@ -622,20 +658,30 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                         <span
                           className={`h-2 w-2 shrink-0 rounded-full transition ${
                             activeMode
-                              ? 'bg-[#38bdf8] shadow-[0_0_8px_rgba(56,189,248,0.85)]'
-                              : 'bg-[#3b82f6]/55'
+                              ? 'bg-white shadow-[0_0_10px_rgba(255,255,255,0.95)]'
+                              : 'bg-orange-400/65'
                           }`}
                         />
                         <span className="font-racing truncate text-xs font-extrabold uppercase tracking-[0.06em] text-white">
                           {en ? meta.titleEn : meta.titleRu}
                         </span>
                       </div>
-                      <p className="mt-0.5 truncate text-[10px] text-slate-300">
+                      <p
+                        className={`mt-0.5 truncate text-[10px] font-medium ${
+                          activeMode ? 'text-orange-50/95' : 'text-zinc-400'
+                        }`}
+                      >
                         {en ? meta.shortEn : meta.shortRu}
                       </p>
                     </div>
                     {modeId === 'risk_run' && save.riskRunBestWave > 0 && (
-                      <span className="font-mono-num shrink-0 rounded-md border border-sky-400/45 bg-sky-500/18 px-2 py-0.5 text-[10px] font-bold text-sky-200">
+                      <span
+                        className={`font-mono-num shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                          activeMode
+                            ? 'border-white/50 bg-black/25 text-white'
+                            : 'border-orange-400/45 bg-orange-500/18 text-orange-200'
+                        }`}
+                      >
                         W{save.riskRunBestWave}
                       </span>
                     )}
@@ -1265,8 +1311,8 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                             className="h-10 w-16 shrink-0 rounded-lg border border-white/20 object-cover shadow-[0_4px_14px_rgba(0,0,0,0.48)]"
                           />
                         ) : (
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/12 bg-white/[0.05] text-sky-300">
-                            <Cpu className="h-5 w-5" />
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-300/45 bg-gradient-to-b from-sky-500/25 via-sky-700/25 to-[#0b1324] shadow-[0_4px_12px_rgba(56,189,248,0.22),inset_0_1px_0_rgba(255,255,255,0.28)]">
+                            <CombatModuleIcon className="h-6 w-6" />
                           </div>
                         )}
                         <div className="min-w-0">

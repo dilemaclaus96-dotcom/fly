@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Check, Cpu, Lock, ShieldCheck, X } from 'lucide-react';
+import { Check, Lock, ShieldCheck, X } from 'lucide-react';
 import { PilotSave } from '../game/airEconomy';
 import { AppLang, getNumberLocale } from '../game/airI18n';
 import {
@@ -21,6 +21,42 @@ interface CardAlbumModalProps {
   onCraftCard: (cardId: string) => void;
   onOpenAdCapsule?: () => void;
 }
+
+/** Volumetric 3D glossy aerospace Hex-Reactor emblem for the Combat Modules modal header. */
+const CombatModuleEmblem: React.FC<{ className?: string }> = ({ className = 'h-7 w-7' }) => (
+  <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
+    <defs>
+      <linearGradient id="modHexOuter" x1="4" y1="2" x2="28" y2="30" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#bae6fd" />
+        <stop offset="45%" stopColor="#0ea5e9" />
+        <stop offset="100%" stopColor="#075985" />
+      </linearGradient>
+      <radialGradient id="modCoreGlow" cx="50%" cy="40%" r="55%">
+        <stop offset="0%" stopColor="#ffffff" />
+        <stop offset="45%" stopColor="#38e8ff" />
+        <stop offset="100%" stopColor="#0284c7" />
+      </radialGradient>
+    </defs>
+    <path
+      d="M16 2L28.1 9V23L16 30L3.9 23V9L16 2Z"
+      fill="url(#modHexOuter)"
+      stroke="#e0f2fe"
+      strokeWidth="1.25"
+    />
+    <path
+      d="M16 5.6L25 10.8V21.2L16 26.4L7 21.2V10.8L16 5.6Z"
+      fill="#071226"
+      stroke="#38bdf8"
+      strokeOpacity="0.7"
+      strokeWidth="1"
+    />
+    <path
+      d="M16 9.2L21.8 12.5V19.5L16 22.8L10.2 19.5V12.5L16 9.2Z"
+      fill="url(#modCoreGlow)"
+    />
+    <path d="M16 2.8L27.2 9.2L16 13.2L4.8 9.2L16 2.8Z" fill="#ffffff" fillOpacity="0.25" />
+  </svg>
+);
 
 export const CardAlbumModal: React.FC<CardAlbumModalProps> = ({
   save,
@@ -52,8 +88,8 @@ export const CardAlbumModal: React.FC<CardAlbumModalProps> = ({
         {/* Clean Dark Header Matching Hangar */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#14161f]/96 px-5 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/14 bg-white/[0.06] text-sky-300">
-              <Cpu className="h-5 w-5" />
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-sky-300/55 bg-gradient-to-b from-sky-400/28 via-sky-600/25 to-[#091224] shadow-[0_6px_18px_rgba(56,189,248,0.28),inset_0_1px_0_rgba(255,255,255,0.4)]">
+              <CombatModuleEmblem className="h-7 w-7 drop-shadow-[0_2px_6px_rgba(56,189,248,0.5)]" />
             </div>
             <div>
               <h2 className="font-racing text-lg font-extrabold uppercase tracking-[0.08em] text-white">
@@ -151,19 +187,19 @@ export const CardAlbumModal: React.FC<CardAlbumModalProps> = ({
                     <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#14161f] via-transparent to-black/20" />
 
                     {equipped && (
-                      <span className="font-mono-num absolute top-2.5 left-2.5 rounded-md border border-lime-200/80 bg-gradient-to-b from-[#65f97c] to-[#22c55e] px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#032210] shadow-[0_2px_10px_rgba(74,222,128,0.45)]">
+                      <span className="font-racing absolute top-2.5 left-2.5 rounded-lg border border-lime-200/90 bg-gradient-to-b from-[#65f97c] via-[#22c55e] to-[#15803d] px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-[0.05em] text-[#032210] shadow-[0_4px_14px_rgba(74,222,128,0.55),inset_0_1px_0_rgba(255,255,255,0.75)]">
                         {en ? 'ACTIVE' : 'АКТИВЕН'}
                       </span>
                     )}
 
                     {!owned && (
-                      <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-md border border-white/15 bg-black/75 px-2 py-0.5 text-[10px] font-bold text-zinc-200">
-                        <Lock className="h-3 w-3 text-zinc-300" />
+                      <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-lg border border-white/25 bg-gradient-to-b from-[#232838]/95 to-[#0e111a]/95 px-2.5 py-1 text-[11px] font-extrabold tracking-[0.04em] text-zinc-100 shadow-[0_4px_12px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.2)]">
+                        <Lock className="h-3 w-3 text-amber-300" />
                         <span>{en ? 'LOCKED' : 'ЗАКРЫТ'}</span>
                       </span>
                     )}
 
-                    <span className="font-mono-num absolute top-2.5 right-2.5 rounded-md border border-white/15 bg-[#0b0d14]/90 px-2 py-0.5 text-[10px] font-bold text-sky-200">
+                    <span className="font-racing absolute top-2.5 right-2.5 rounded-lg border border-sky-200/75 bg-gradient-to-b from-[#0ea5e9]/95 via-[#0369a1]/95 to-[#0c2d48]/95 px-3 py-1 text-[11px] font-extrabold tracking-[0.03em] text-white shadow-[0_4px_16px_rgba(0,0,0,0.72),0_0_14px_rgba(56,189,248,0.35),inset_0_1px_0_rgba(255,255,255,0.55)]">
                       {txt.subtitle}
                     </span>
                   </div>

@@ -919,6 +919,11 @@ export function simulateMissionContractRun(opts: {
         break;
       }
     }
+    // Module: Nano-Repair restores armor mid-flight (+2/sec + kill repairs)
+    if (mods.armorRegenPerSec > 0 || mods.killArmorRepair > 0) {
+      const stepHeal = mods.armorRegenPerSec * 2.2 + (missilesUsedDefensively > 0 && h % 3 === 1 ? mods.killArmorRepair * 0.55 : 0);
+      armor = Math.min(stats.maxArmor, armor + stepHeal);
+    }
   }
 
   // Compute placement from plane speed, boost usage, kills, and run variance
@@ -1087,7 +1092,7 @@ export function run1000BalanceSimulation(): Full1000BalanceReport {
       armorLevels: { [upgradedPlane.id]: armorLvUp },
       equippedModules:
         mIdx >= 6
-          ? ['mod_stealth_jammer']
+          ? ['mod_nano_repair']
           : mIdx >= 3
           ? ['mod_armor_plating']
           : ['mod_energy_shield'],
@@ -1163,7 +1168,7 @@ export function run1000BalanceSimulation(): Full1000BalanceReport {
       // Auto-equip best unlocked defensive/combat module (1 active slot)
       const ownedMods = save.collectedCards.filter((id) => id.startsWith('mod_'));
       const priorityMods = [
-        'mod_stealth_jammer',
+        'mod_nano_repair',
         'mod_armor_plating',
         'mod_twin_warhead',
         'mod_reactor_cell',

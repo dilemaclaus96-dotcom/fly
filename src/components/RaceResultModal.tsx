@@ -1,9 +1,11 @@
 import React from 'react';
 import {
+  AlertTriangle,
   Flame,
   Home,
   Play,
   PlayCircle,
+  Rocket,
   RotateCcw,
   Shield,
   Sparkles,
@@ -12,6 +14,7 @@ import {
   VolumeX,
   Wrench,
 } from 'lucide-react';
+import { PLANE_CARD_ART } from '../game/airAssets';
 import { getMapById, getPlaneById, MapDef, PlaneId } from '../game/airCatalog';
 import {
   CrashRecommendation,
@@ -63,6 +66,8 @@ interface RaceResultModalProps {
   onDoubleRewardAd?: () => void;
   onEmergencyReviveAd?: () => void;
   onRescueRiskHaulAd?: () => void;
+  onFreeMissileReloadAd?: () => void;
+  adMissilePending?: boolean;
   onTestDrivePlane?: (planeId: PlaneId) => void;
   onOpenStore?: () => void;
   onOpenCardAlbum?: () => void;
@@ -92,7 +97,10 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
   onDoubleRewardAd,
   onEmergencyReviveAd,
   onRescueRiskHaulAd,
+  onFreeMissileReloadAd,
+  adMissilePending = false,
   onTestDrivePlane,
+  onOpenStore,
   onOpenHangarStep,
   onResume,
   onRetry,
@@ -197,8 +205,14 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
   const reachedFinish = finishInput?.reachedFinish ?? false;
   const gameMode = payout?.gameMode ?? finishInput?.gameMode ?? 'missions';
   const stars = payout?.stars ?? 0;
+  const isTestDriveRun = Boolean(
+    finishInput?.isTestDrive ||
+      (wasTestDrivePlaneId && !save?.ownedPlanes.includes(wasTestDrivePlaneId))
+  );
   const isVictory =
-    gameMode === 'risk_run'
+    isTestDriveRun
+      ? survived && reachedFinish
+      : gameMode === 'risk_run'
       ? Boolean(payout?.riskRunCashedOut)
       : gameMode === 'free_flight'
       ? survived && reachedFinish
@@ -238,7 +252,11 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
             </div>
 
             <h2 className="font-racing mt-2 text-3xl font-extrabold uppercase tracking-tight text-white sm:text-4xl">
-              {gameMode === 'risk_run'
+              {isTestDriveRun
+                ? isRu
+                  ? 'ТЕСТ-ДРАЙВ ЗАВЕРШЁН!'
+                  : 'TEST DRIVE COMPLETE!'
+                : gameMode === 'risk_run'
                 ? isRu
                   ? 'КУШ ЗАБРАН!'
                   : 'JACKPOT BANKED!'
@@ -251,7 +269,7 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
                 : 'MISSION COMPLETE!'}
             </h2>
 
-            {gameMode !== 'free_flight' && (
+            {gameMode !== 'free_flight' && !isTestDriveRun && (
               <div className="mt-3 flex items-center justify-center gap-2">
                 {[1, 2, 3].map((s) => (
                   <Star
@@ -264,6 +282,14 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
                   />
                 ))}
               </div>
+            )}
+
+            {isTestDriveRun && (
+              <p className="mt-2 text-xs font-semibold text-amber-300">
+                {isRu
+                  ? 'Пробный вылет — звёзды и прохождение миссии не засчитываются'
+                  : 'Trial flight — mission clear & stars are not awarded'}
+              </p>
             )}
 
             {/* Newly unlocked Ships / Maps banners */}
@@ -429,13 +455,16 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
   }
 
   // =========================================================================
-  // DEFEAT MODAL — Ultra-Clean, Readable in 1 Second (Zero Clutter!)
+  // DEFEAT MODAL — Wide AAA Action-Focused Screen (Zero Gray Dead Buttons!)
   // =========================================================================
   const showEmergencyRevive = Boolean(payout?.canEmergencyRevive && onEmergencyReviveAd);
   const showRescueRisk = Boolean(payout?.canRescueRiskHaul && !riskRescued && onRescueRiskHaulAd);
   const progressPct = Math.max(0, Math.min(100, finishInput?.progressPct ?? 0));
 
   const currentPlaneId = finishInput?.planeId ?? save?.selectedPlaneId ?? 'strizh_1';
+  const currentPlane = getPlaneById(currentPlaneId);
+  const currentPlaneTitle = getLocalizedPlane(currentPlane, lang).name;
+  const currentPlaneArt = PLANE_CARD_ART[currentPlaneId];
   const curArmorLv = save?.armorLevels?.[currentPlaneId] ?? 0;
   const needsArmor = curArmorLv < MAX_ARMOR_LEVEL;
   const mCap = getMaxMissileStockForPlane(currentPlaneId);
@@ -443,8 +472,8 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
   const tuningHintTag =
     needsArmor && needsMissiles
       ? isRu
-        ? '+броня / ракеты'
-        : '+armor / missiles'
+        ? '+броня и ракеты'
+        : '+armor & missiles'
       : needsArmor
       ? isRu
         ? '+броня'
@@ -457,74 +486,105 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
 
   const canOfferTestDrive =
     Boolean(nextShip && onTestDrivePlane && map.index >= 2 && !wasTestDrivePlaneId);
+  const nextShipArt = nextShip ? PLANE_CARD_ART[nextShip.id] : null;
+  const nextShipName = nextShip ? getLocalizedPlane(nextShip, lang).name : '';
 
   return (
     <div
       data-result-outcome="defeat"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#050812]/84 p-4 backdrop-blur-md"
+      className="fixed inset-0 z-40 flex items-center justify-center overflow-y-auto bg-[#050812]/88 p-3 backdrop-blur-md sm:p-5"
     >
-      <div className="w-full max-w-[440px] overflow-hidden rounded-2xl border border-white/14 bg-[#0c111f]/96 shadow-[0_32px_95px_rgba(0,0,0,0.9)]">
-        <div className="h-[2px] w-full bg-gradient-to-r from-transparent via-white/30 to-transparent" />
+      <div className="w-full max-w-[680px] overflow-hidden rounded-2xl border border-rose-500/30 bg-[#0d111d]/98 shadow-[0_36px_110px_rgba(0,0,0,0.94)]">
+        <div className="h-[3px] w-full bg-gradient-to-r from-rose-600 via-orange-400 to-rose-600" />
 
-        {/* Clean Title + Single Progress Bar */}
-        <div className="px-6 pt-6 pb-4 text-center">
-          <h2 className="font-racing text-3xl font-extrabold uppercase tracking-tight text-white">
-            {gameMode === 'risk_run'
-              ? isRu
-                ? 'КУШ ПОТЕРЯН'
-                : 'HAUL LOST'
-              : !survived
-              ? isRu
-                ? 'КОРАБЛЬ ПОДБИТ'
-                : 'SHIP DESTROYED'
-              : isRu
-              ? 'НЕ УСПЕЛ'
-              : 'MISSION FAILED'}
-          </h2>
-
-          <div className="mt-3">
-            <div className="mb-1.5 flex items-center justify-between text-xs font-semibold text-slate-300">
-              <span>{locMap.name}</span>
-              <span className="font-mono-num text-sky-300">
-                {isRu ? `Пройдено ${progressPct}%` : `${progressPct}% reached`}
-              </span>
-            </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-[#2563eb] to-[#38bdf8]"
-                style={{ width: `${Math.max(4, progressPct)}%` }}
+        {/* 1. HERO DAMAGED SHIP HEADER (Shows the EXACT ship you flew, ZERO useless map subtitle!) */}
+        <div className="flex flex-col gap-4 border-b border-white/10 bg-gradient-to-b from-[#1a111a]/90 via-[#121420]/95 to-[#0d111d] p-5 sm:flex-row sm:items-center sm:p-6">
+          <div className="relative h-24 w-full shrink-0 overflow-hidden rounded-xl border border-rose-400/45 bg-[#090c14] shadow-[0_8px_24px_rgba(244,63,94,0.22)] sm:h-24 sm:w-40">
+            {currentPlaneArt?.src && (
+              <img
+                src={currentPlaneArt.src}
+                alt={currentPlaneTitle}
+                className="h-full w-full object-cover brightness-[0.88] contrast-[1.08]"
               />
-            </div>
+            )}
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-rose-950/75 via-transparent to-black/30" />
+            <span className="font-racing absolute bottom-1.5 left-2 right-2 truncate text-[11px] font-extrabold uppercase tracking-[0.06em] text-white drop-shadow">
+              {currentPlaneTitle}
+            </span>
+            <span className="absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-md border border-rose-300/60 bg-rose-600/90 text-white shadow">
+              <AlertTriangle className="h-3.5 w-3.5" />
+            </span>
           </div>
 
-          {/* One ultra-short helpful line if undergeared — ZERO paragraphs! */}
-          {tuningHintTag && (
-            <p className="mt-2.5 text-xs text-slate-400">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-racing text-2xl font-extrabold uppercase tracking-tight text-white sm:text-3xl">
+                {gameMode === 'risk_run'
+                  ? isRu
+                    ? 'КУШ ПОТЕРЯН'
+                    : 'HAUL LOST'
+                  : !survived
+                  ? isRu
+                    ? 'КОРАБЛЬ ПОДБИТ'
+                    : 'SHIP DESTROYED'
+                  : isRu
+                  ? 'НЕ УСПЕЛ ДО ФИНИША'
+                  : 'MISSION FAILED'}
+              </h2>
+              <span className="font-mono-num rounded-lg border border-sky-300/40 bg-sky-500/15 px-2.5 py-1 text-xs font-extrabold text-sky-200">
+                {isRu ? `Пройдено ${progressPct}%` : `${progressPct}% done`}
+              </span>
+            </div>
+
+            <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full border border-white/10 bg-white/8">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-sky-500 via-cyan-400 to-lime-300 shadow-[0_0_12px_rgba(56,189,248,0.6)]"
+                style={{ width: `${Math.max(5, progressPct)}%` }}
+              />
+            </div>
+
+            <p className="mt-2.5 text-xs font-medium text-zinc-300">
               {isRu
-                ? `Усиль корабль в Тюнинге (${tuningHintTag}), чтобы прорваться.`
-                : `Upgrade in Tuning (${tuningHintTag}) to clear this track.`}
+                ? `«${currentPlaneTitle}» не дотянул до финиша — вернись в полёт прямо с этого места или усиль корабль.`
+                : `${currentPlaneTitle} went down — jump right back in from here or power up your ship.`}
             </p>
-          )}
+          </div>
         </div>
 
-        {/* Clean Action Stack */}
-        <div className="flex flex-col gap-2.5 px-6 pb-6">
-          {/* 1 Primary Rescue/Continue CTA (when eligible) */}
+        {/* 2. HIGH-CONVERSION VOLUMETRIC ACTION STACK */}
+        <div className="flex flex-col gap-3 p-5 sm:p-6">
+          {/* A. CONTINUE PLAYING RIGHT FROM THIS SPOT (Crystal-Clear Hero CTA!) */}
           {showEmergencyRevive && (
             <button
               type="button"
               data-emergency-revive-ad="true"
               disabled={adRewardPending}
               onClick={onEmergencyReviveAd}
-              className="font-racing flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-sky-400/75 bg-gradient-to-r from-[#133b7c] via-[#1d5bb8] to-[#0284c7] px-4 py-3 text-xs font-extrabold uppercase tracking-[0.07em] text-white shadow-[0_6px_22px_rgba(2,132,199,0.34)] transition hover:brightness-110 disabled:opacity-55"
+              className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-lime-300/90 bg-gradient-to-b from-[#4ade80] via-[#16a34a] to-[#15803d] px-4 py-3.5 text-left shadow-[0_8px_26px_rgba(34,197,94,0.42),inset_0_1px_0_rgba(255,255,255,0.65)] transition hover:brightness-108 active:scale-[0.99] disabled:opacity-55"
             >
-              <Shield className="h-4 w-4 text-sky-200" />
-              <span>
-                {adRewardPending
-                  ? ui.loadingAdBtn
-                  : isRu
-                  ? 'ПРОДОЛЖИТЬ СО ЩИТОМ · 1 ВИДЕО'
-                  : 'CONTINUE WITH SHIELD · 1 AD'}
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/45 bg-[#042410]/30 text-white shadow-inner">
+                  <Shield className="h-6 w-6" />
+                </div>
+                <div>
+                  <div className="font-racing text-sm font-extrabold uppercase tracking-[0.05em] text-[#032210] sm:text-base">
+                    {adRewardPending
+                      ? ui.loadingAdBtn
+                      : isRu
+                      ? 'ПРОДОЛЖИТЬ ПОЛЁТ С ЭТОГО МЕСТА'
+                      : 'CONTINUE FLIGHT FROM HERE'}
+                  </div>
+                  <div className="text-xs font-bold text-[#053318]/90">
+                    {isRu
+                      ? `Мгновенный старт с ${progressPct}% трассы + полный энергощит`
+                      : `Resume right at ${progressPct}% with full energy shield`}
+                  </div>
+                </div>
+              </div>
+
+              <span className="font-racing inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/55 bg-[#042410]/85 px-3 py-2 text-xs font-extrabold uppercase text-lime-300 shadow">
+                <PlayCircle className="h-4 w-4" />
+                <span>{isRu ? '1 ВИДЕО' : '1 AD'}</span>
               </span>
             </button>
           )}
@@ -535,91 +595,158 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
               data-rescue-risk-ad="true"
               disabled={adRewardPending}
               onClick={onRescueRiskHaulAd}
-              className="font-racing flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-amber-300/80 bg-gradient-to-r from-[#d97706] to-[#ea580c] px-4 py-3 text-xs font-extrabold uppercase tracking-[0.07em] text-white transition hover:brightness-110 disabled:opacity-55"
+              className="font-racing flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-amber-200/85 bg-gradient-to-b from-amber-400 via-orange-500 to-orange-700 px-4 py-3.5 text-white shadow-[0_8px_24px_rgba(249,115,22,0.42),inset_0_1px_0_rgba(255,255,255,0.55)] transition hover:brightness-110 disabled:opacity-55"
             >
-              <PlayCircle className="h-4 w-4" />
-              <span>
+              <span className="text-sm font-extrabold uppercase tracking-[0.05em]">
                 {adRewardPending
                   ? ui.loadingAdBtn
                   : isRu
-                  ? `СПАСТИ КУШ (+${payout?.riskRunLostFlys ?? 0} FLYS) · 1 ВИДЕО`
-                  : `RESCUE HAUL (+${payout?.riskRunLostFlys ?? 0} FLYS) · 1 AD`}
+                  ? `СПАСТИ ВЕСЬ КУШ (+${payout?.riskRunLostFlys ?? 0} FLYS)`
+                  : `RESCUE FULL HAUL (+${payout?.riskRunLostFlys ?? 0} FLYS)`}
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/40 bg-black/35 px-3 py-1.5 text-xs font-extrabold">
+                <PlayCircle className="h-4 w-4" />
+                <span>{isRu ? '1 ВИДЕО' : '1 AD'}</span>
               </span>
             </button>
           )}
 
-          {/* Optional Test Drive Hook on Next Locked Ship */}
+          {/* B. UPGRADE YOUR SHIP CARD (Direct Tuning + Instant 1-Ad Power Boost!) */}
+          {(tuningHintTag || onOpenStore) && (
+            <div className="flex flex-col gap-3 rounded-2xl border border-sky-400/35 bg-gradient-to-r from-[#111c32] via-[#121829] to-[#111827] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <div className="font-racing text-xs font-extrabold uppercase tracking-[0.06em] text-sky-300">
+                  {isRu ? 'УСИЛЬ КОРАБЛЬ ДЛЯ ПРОРЫВА' : 'UPGRADE TO BREAK THROUGH'}
+                </div>
+                <p className="mt-0.5 text-xs text-zinc-200">
+                  {tuningHintTag
+                    ? isRu
+                      ? `Прокачай ${tuningHintTag} в Тюнинге или возьми бонус за 1 видео!`
+                      : `Upgrade ${tuningHintTag} in Tuning or claim an instant 1-ad boost!`
+                    : isRu
+                    ? 'Поставь боевой модуль или докупи Flys для усиления.'
+                    : 'Equip a combat module or grab bonus Flys to power up.'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {needsMissiles && onFreeMissileReloadAd ? (
+                  <button
+                    type="button"
+                    data-defeat-free-missiles-ad="true"
+                    disabled={adMissilePending || adActionBusy}
+                    onClick={onFreeMissileReloadAd}
+                    className="font-racing inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-200/85 bg-gradient-to-b from-amber-400 via-orange-500 to-rose-600 px-3.5 py-2 text-xs font-extrabold uppercase text-white shadow-[0_4px_16px_rgba(249,115,22,0.4),inset_0_1px_0_rgba(255,255,255,0.52)] transition hover:brightness-110 disabled:opacity-55"
+                  >
+                    <Rocket className="h-3.5 w-3.5" />
+                    <span>
+                      {adMissilePending
+                        ? '...'
+                        : isRu
+                        ? 'РАКЕТЫ · 1 ВИДЕО'
+                        : 'MISSILES · 1 AD'}
+                    </span>
+                  </button>
+                ) : (
+                  onOpenStore && (
+                    <button
+                      type="button"
+                      data-defeat-bonus-flys-ad="true"
+                      disabled={adActionBusy}
+                      onClick={onOpenStore}
+                      className="font-racing inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-200/85 bg-gradient-to-b from-amber-400 via-amber-500 to-orange-600 px-3.5 py-2 text-xs font-extrabold uppercase text-[#1c1002] shadow-[0_4px_16px_rgba(245,158,11,0.38),inset_0_1px_0_rgba(255,255,255,0.65)] transition hover:brightness-110 disabled:opacity-55"
+                    >
+                      <FlysCoin size="xs" />
+                      <span>{isRu ? '+FLYS · 1 ВИДЕО' : '+FLYS · 1 AD'}</span>
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* C. VISUAL TEST DRIVE SHOWCASE CARD (Shows Next Locked Ship + Honest Non-Skipping Notice!) */}
           {canOfferTestDrive && nextShip && nextShipProg && (
-            <button
-              type="button"
-              data-test-drive-btn="true"
-              disabled={adRewardPending || adActionBusy}
-              onClick={() => onTestDrivePlane?.(nextShip.id)}
-              className="font-racing flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#fde047]/60 bg-[#231d10]/90 px-4 py-2.5 text-xs font-extrabold uppercase tracking-[0.06em] text-[#fde047] transition hover:border-[#fde047] hover:bg-[#2d2413] disabled:opacity-55"
-            >
-              <Sparkles className="h-4 w-4" />
-              <span>
-                {isRu
-                  ? `ТЕСТ-ДРАЙВ «${getLocalizedPlane(nextShip, lang).name}» · 1 ВИДЕО`
-                  : `TEST DRIVE ${getLocalizedPlane(nextShip, lang).name} · 1 AD`}
-              </span>
-            </button>
+            <div className="flex flex-col gap-3 rounded-2xl border border-amber-300/50 bg-gradient-to-r from-[#23190c] via-[#1c1510] to-[#14141e] p-3.5 shadow-[0_6px_22px_rgba(245,158,11,0.16),inset_0_1px_0_rgba(253,224,71,0.22)] sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-3 min-w-0">
+                {nextShipArt?.src && (
+                  <img
+                    src={nextShipArt.src}
+                    alt={nextShipName}
+                    className="h-16 w-28 shrink-0 rounded-xl border border-amber-300/55 object-cover shadow-[0_4px_16px_rgba(0,0,0,0.6)]"
+                  />
+                )}
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-racing truncate text-sm font-extrabold uppercase text-[#fde047]">
+                      {nextShipName}
+                    </span>
+                    <span className="font-mono-num rounded-md border border-amber-300/40 bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                      {nextShip.baseMissileCapacity} {ui.pcsUnit} · ×{nextShip.salvoSize}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] font-medium text-amber-100/85">
+                    {isRu
+                      ? 'Попробуй мощный корабль в пробном вылете!'
+                      : 'Try this high-tier starfighter on a trial flight!'}
+                  </p>
+                  <p className="mt-0.5 text-[10px] font-semibold text-zinc-400">
+                    {isRu
+                      ? 'Пробный вылет · миссию и звёзды не засчитывает'
+                      : 'Trial only · does not skip mission or earn stars'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                data-test-drive-btn="true"
+                disabled={adRewardPending || adActionBusy}
+                onClick={() => onTestDrivePlane?.(nextShip.id)}
+                className="font-racing inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#fef08a]/90 bg-gradient-to-b from-[#fde047] via-[#f59e0b] to-[#c2410c] px-4 py-2.5 text-xs font-extrabold uppercase tracking-[0.05em] text-[#1c1002] shadow-[0_6px_20px_rgba(245,158,11,0.45),inset_0_1px_0_rgba(255,255,255,0.75)] transition hover:brightness-110 active:scale-[0.98] disabled:opacity-55"
+              >
+                <Sparkles className="h-4 w-4" />
+                <span>{isRu ? 'ТЕСТ-ДРАЙВ · 1 ВИДЕО' : 'TEST DRIVE · 1 AD'}</span>
+              </button>
+            </div>
           )}
 
-          {/* Core Row: Retry + Tuning */}
-          <div className="grid grid-cols-2 gap-2.5 pt-1">
+          {/* D. BOTTOM ACTION ROW — 3 VOLUMETRIC 3D BUTTONS (ZERO FLAT DEAD GRAY!) */}
+          <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-3">
             <button
               type="button"
               data-start="true"
               disabled={adActionBusy}
               onClick={onRetry}
-              className="cta-fly-orange font-racing flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#ffab73]/70 px-4 py-3 text-xs font-extrabold uppercase tracking-[0.08em] text-white transition disabled:opacity-55"
+              className="cta-fly-orange font-racing flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#ffab73]/80 px-4 py-3 text-xs font-extrabold uppercase tracking-[0.08em] text-white shadow-[0_6px_20px_rgba(249,115,22,0.42),inset_0_1px_0_rgba(255,230,200,0.55)] transition hover:brightness-110 active:scale-[0.98] disabled:opacity-55"
             >
               <RotateCcw className="h-4 w-4" />
               <span>{isRu ? 'ЗАНОВО' : 'RETRY'}</span>
             </button>
 
-            {onOpenHangarStep ? (
+            {onOpenHangarStep && (
               <button
                 type="button"
                 data-crash-cta="primary"
                 disabled={adActionBusy}
                 onClick={() => onOpenHangarStep('tuning')}
-                className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-white/16 bg-white/[0.07] px-3 py-2 text-white transition hover:border-white/35 hover:bg-white/[0.12] disabled:opacity-55"
+                className="font-racing flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-sky-300/80 bg-gradient-to-b from-sky-400 via-sky-500 to-sky-700 px-4 py-3 text-xs font-extrabold uppercase tracking-[0.07em] text-white shadow-[0_6px_18px_rgba(56,189,248,0.42),inset_0_1px_0_rgba(255,255,255,0.52)] transition hover:brightness-110 active:scale-[0.98] disabled:opacity-55"
               >
-                <span className="font-racing flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.06em]">
-                  <Wrench className="h-3.5 w-3.5 text-sky-400" />
-                  <span>{isRu ? 'В ТЮНИНГ' : 'TUNING'}</span>
-                </span>
-                {tuningHintTag && (
-                  <span className="text-[10px] font-semibold text-sky-300">{tuningHintTag}</span>
-                )}
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={adActionBusy}
-                onClick={onReturnHangar}
-                className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-white/14 bg-white/[0.06] px-4 py-3 text-xs font-bold uppercase text-white"
-              >
-                <Home className="h-4 w-4 text-sky-400" />
-                <span>{ui.hangarBtn}</span>
+                <Wrench className="h-4 w-4" />
+                <span>{isRu ? 'В ТЮНИНГ' : 'TUNING'}</span>
               </button>
             )}
-          </div>
 
-          {/* Subtle Return to Hangar Link */}
-          {onOpenHangarStep && (
             <button
               type="button"
               disabled={adActionBusy}
               onClick={onReturnHangar}
-              className="mt-0.5 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold uppercase tracking-[0.08em] text-slate-400 transition hover:bg-white/[0.04] hover:text-white disabled:opacity-55"
+              className="font-racing flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-indigo-300/45 bg-gradient-to-b from-[#334168] via-[#212b48] to-[#13192d] px-4 py-3 text-xs font-extrabold uppercase tracking-[0.07em] text-white shadow-[0_6px_16px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.28)] transition hover:border-indigo-200/70 hover:brightness-115 active:scale-[0.98] disabled:opacity-55"
             >
-              <Home className="h-3.5 w-3.5" />
+              <Home className="h-4 w-4 text-sky-300" />
               <span>{ui.hangarBtn}</span>
             </button>
-          )}
+          </div>
         </div>
       </div>
     </div>

@@ -6,7 +6,7 @@ export type CardKind = 'blueprint' | 'module';
 
 export type ModuleEffectId =
   | 'energy_shield'
-  | 'stealth_jammer'
+  | 'nano_repair'
   | 'armor_plating'
   | 'capsule_magnet'
   | 'reactor_cell'
@@ -242,24 +242,24 @@ const MODULE_SEEDS: ModuleSeed[] = [
     titleEn: 'Armor Plating',
     subtitleRu: '+30% макс. броня',
     subtitleEn: '+30% max armor',
-    protectsRu: 'Защищает корпус от ракет и огня турелей',
-    protectsEn: 'Protects hull against missiles & turret fire',
-    descRu: 'Титановые бронеплиты усиливают максимальную броню корабля на +30% против ракет и турелей.',
-    descEn: 'Reinforced titanium plates add +30% max armor against missiles and turrets.',
+    protectsRu: 'Титановая оболочка держит огонь турелей и ракет',
+    protectsEn: 'Titanium armor shell resists turret fire & missiles',
+    descRu: 'Титановые бронеплиты усиливают максимальную броню корабля на +30% против турелей и ракет.',
+    descEn: 'Reinforced titanium plates add +30% max armor against turrets and missiles.',
   },
   {
-    moduleId: 'stealth_jammer',
+    moduleId: 'nano_repair',
     rarity: 'epic',
-    accentHex: '#818cf8',
+    accentHex: '#4ade80',
     priceFlys: 2900,
-    titleRu: 'Глушилка ПВО',
-    titleEn: 'ECM Jammer',
-    subtitleRu: '−30% урона врагов',
-    subtitleEn: '−30% enemy damage',
-    protectsRu: 'Сбивает лазеры турелей и огонь врагов',
-    protectsEn: 'Deflects turret lasers & enemy fire',
-    descRu: 'Поле помех уводит лазеры турелей и выстрелы соперников в сторону (−30% урона).',
-    descEn: 'Jamming waves bend turret lasers off-target, cutting incoming damage by 30%.',
+    titleRu: 'Нано-ремонт',
+    titleEn: 'Nano-Repair',
+    subtitleRu: '+25 брони · авто-ремонт',
+    subtitleEn: '+25 armor · auto-repair',
+    protectsRu: 'Восстанавливает +25 брони за сбитие и чинит корпус в полёте',
+    protectsEn: 'Restores +25 armor per kill & auto-repairs hull in flight',
+    descRu: 'Нанодроны чинят +25 брони за каждый сбитый корабль или турель и восстанавливают +2 брони/сек в полёте.',
+    descEn: 'Nano-drones restore +25 armor per enemy/turret destroyed plus +2 armor/sec in flight.',
   },
   {
     moduleId: 'reactor_cell',
@@ -310,7 +310,7 @@ export const MODULE_CARDS: CollectibleCardDef[] = MODULE_SEEDS.map((mod, idx) =>
     moduleId: mod.moduleId,
     accentHex: mod.accentHex,
     priceFlys: mod.priceFlys,
-    imageSrc: `/assets/cards/modules/${cardId}.png?v=3`,
+    imageSrc: `/assets/cards/modules/${cardId}.png?v=4`,
     shardValue: meta.shardValue,
     craftCost: meta.craftCost,
   };
@@ -363,6 +363,8 @@ export interface ModuleCombatBonuses {
   coinBonusMul: number;
   noHullDamageBonusMul: number;
   killNitroBonus: number;
+  killArmorRepair: number;
+  armorRegenPerSec: number;
   nearMissNitroBonus: number;
   reactorTimeBonusSec: number;
   bossDamageMul: number;
@@ -381,6 +383,8 @@ export function computeModuleBonuses(equippedModuleCardIds?: readonly string[]):
     coinBonusMul: 1,
     noHullDamageBonusMul: 0,
     killNitroBonus: 0,
+    killArmorRepair: 0,
+    armorRegenPerSec: 0,
     nearMissNitroBonus: 0,
     reactorTimeBonusSec: 0,
     bossDamageMul: 1,
@@ -395,8 +399,9 @@ export function computeModuleBonuses(equippedModuleCardIds?: readonly string[]):
       case 'energy_shield':
         out.firstHitShield = true;
         break;
-      case 'stealth_jammer':
-        out.enemyDamageMul *= 0.70;
+      case 'nano_repair':
+        out.killArmorRepair += 25;
+        out.armorRegenPerSec += 2.0;
         break;
       case 'armor_plating':
         out.armorBonusPct += 0.30;

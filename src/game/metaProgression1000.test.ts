@@ -123,6 +123,11 @@ test('6 high-impact Combat Modules with 1 active slot, zero free starters, serio
     'Heavy Warhead destroys both bosses in exactly 2 missiles'
   );
   assert.equal(computeModuleBonuses(['mod_reactor_cell']).reactorTimeBonusSec, 4);
+
+  // Nano-Repair replaces redundant ECM Jammer with unique kill + passive armor repair
+  const repairBonuses = computeModuleBonuses(['mod_nano_repair']);
+  assert.equal(repairBonuses.killArmorRepair, 25);
+  assert.equal(repairBonuses.armorRegenPerSec, 2);
 });
 
 test('All 10 maps have escalating durations (36s..108s), 10 unique 3D finishes, and Star Road unlocks #4 Altair at 3★', () => {
@@ -163,6 +168,27 @@ test('All 10 maps have escalating durations (36s..108s), 10 unique 3D finishes, 
   assert.equal(isPlaneUnlockedByMissions(res.save, 'yastreb_m'), true);
   assert.equal(isMapUnlocked(res.save, 'glacier'), true);
   assert.equal(res.payout.cardDrops.length, 0, 'Zero free module drops in flight — modules are bought strictly with Flys');
+
+  // Test Drive trial flight NEVER skips a mission, NEVER awards stars, and NEVER unlocks ships/maps!
+  const tdRes = evaluateRaceFinish(save, {
+    mapId: 'canyon',
+    planeId: 'yastreb_m',
+    gameMode: 'missions',
+    placement: 1,
+    finishTimeSec: 32.0,
+    survived: true,
+    reachedFinish: true,
+    kills: 2,
+    ringsPassed: 8,
+    coinsCollected: 8,
+    ammoUsed: 0,
+    missilesUsed: 0,
+    isTestDrive: true,
+  });
+  assert.equal(tdRes.payout.stars, 0, 'Test Drive must award 0 stars');
+  assert.equal(tdRes.payout.missionCompleted, false, 'Test Drive must NOT mark mission completed');
+  assert.equal(isPlaneUnlockedByMissions(tdRes.save, 'yastreb_m'), false, 'Test Drive must NOT unlock ship');
+  assert.equal(isMapUnlocked(tdRes.save, 'glacier'), false, 'Test Drive must NOT unlock League II');
 
   // Map 3 Shield Breach: 3 generators + Top-2 earns 3★
   const s3 = evaluateMissionContractStars('alpine', {

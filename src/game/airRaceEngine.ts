@@ -3750,6 +3750,11 @@ export class AirRaceEngine {
         this.nitroPct = Math.min(100, this.nitroPct + killNitro);
         this.flowBonusKmh = Math.min(54, this.flowBonusKmh + 22);
       }
+      // Module: Nano-Repair (+25 armor restored per enemy takedown!)
+      const killArmor = this.stats.moduleBonuses?.killArmorRepair ?? 0;
+      if (killArmor > 0 && this.hp > 0) {
+        this.armor = Math.min(this.stats.maxArmor, this.armor + killArmor);
+      }
       // Map 6 Reactor Leak: downing an enemy recharges +4s!
       if (
         this.gameMode === 'missions' &&
@@ -5055,6 +5060,11 @@ export class AirRaceEngine {
     }
     this.updateTurrets(dt);
     this.updateCombatProjectiles(dt);
+    // Module: Nano-Repair passive hull armor regeneration (+2 armor/sec in flight)
+    const armorRegen = this.stats.moduleBonuses?.armorRegenPerSec ?? 0;
+    if (armorRegen > 0 && this.hp > 0 && this.armor < this.stats.maxArmor) {
+      this.armor = Math.min(this.stats.maxArmor, this.armor + armorRegen * dt);
+    }
     this.spawnPlayerHullDamageFx(dt);
     this.updateExplosionsAndSmoke(dt);
 
@@ -6432,6 +6442,10 @@ export class AirRaceEngine {
             const killNitro = this.stats.moduleBonuses?.killNitroBonus ?? 0;
             if (killNitro > 0) {
               this.nitroPct = Math.min(100, this.nitroPct + killNitro);
+            }
+            const killArmor = this.stats.moduleBonuses?.killArmorRepair ?? 0;
+            if (killArmor > 0 && this.hp > 0) {
+              this.armor = Math.min(this.stats.maxArmor, this.armor + killArmor);
             }
             if (
               this.gameMode === 'missions' &&

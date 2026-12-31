@@ -180,6 +180,8 @@ export interface RaceFinishInput {
   riskRunAccumulatedFlys?: number;
   riskRunAccumulatedCards?: number;
   riskRunRescuedByAd?: boolean;
+  /** True during a 1-video Test Drive trial flight: never skips missions or awards stars/unlocks! */
+  isTestDrive?: boolean;
 }
 
 export interface MissionEvaluation {
@@ -300,11 +302,16 @@ export function loadPilotSave(): PilotSave {
     }
 
     const validCardIds = new Set(COLLECTIBLE_CARDS.map((c) => c.id));
+    const migrateLegacyCardId = (cid: string) =>
+      cid === 'mod_stealth_jammer' ? 'mod_nano_repair' : cid;
     const collectedCardSet = new Set<string>(def.collectedCards);
     if (Array.isArray(parsed.collectedCards)) {
       for (const cid of parsed.collectedCards) {
-        if (typeof cid === 'string' && validCardIds.has(cid)) {
-          collectedCardSet.add(cid);
+        if (typeof cid === 'string') {
+          const mapped = migrateLegacyCardId(cid);
+          if (validCardIds.has(mapped)) {
+            collectedCardSet.add(mapped);
+          }
         }
       }
     }
@@ -313,7 +320,8 @@ export function loadPilotSave(): PilotSave {
     const equippedModules: string[] = [];
     if (Array.isArray(parsed.equippedModules)) {
       for (const mid of parsed.equippedModules) {
-        const card = typeof mid === 'string' ? getCollectibleCardById(mid) : undefined;
+        const mapped = typeof mid === 'string' ? migrateLegacyCardId(mid) : '';
+        const card = mapped ? getCollectibleCardById(mapped) : undefined;
         if (
           card &&
           card.kind === 'module' &&
@@ -1275,11 +1283,13 @@ export function evaluateRaceFinish(
   }
 
   // =========================================================================
-  // FREE FLIGHT & CAMPAIGN MISSIONS PAYOUT
+  // FREE FLIGHT, TEST DRIVE & CAMPAIGN MISSIONS PAYOUT
   // =========================================================================
   const isFreeFlight = gameMode === 'free_flight';
+  const isTestDrive = Boolean(input.isTestDrive);
   const podiumFlys =
     !isFreeFlight &&
+    !isTestDrive &&
     input.survived &&
     input.reachedFinish &&
     input.placement >= 1 &&
@@ -1292,7 +1302,7 @@ export function evaluateRaceFinish(
   const finishRatio =
     input.placement === 4 ? 0.62 : input.placement === 5 ? 0.48 : input.placement >= 6 ? 0.35 : 0;
   const finishFlys =
-    !isFreeFlight && input.survived && input.reachedFinish && input.placement >= 4
+    !isFreeFlight && !isTestDrive && input.survived && input.reachedFinish && input.placement >= 4
       ? Math.max(30, Math.round((map.podiumFlys[2] * finishRatio) / 5) * 5)
       : 0;
 
@@ -1340,22 +1350,24 @@ export function evaluateRaceFinish(
 
   const effectiveMissionCompleted =
     !isFreeFlight &&
+    !isTestDrive &&
     (contractEval.primaryCompleted ||
       legacyMissionEval.completed ||
       (cargoEval !== null && cargoEval.medal !== 'none'));
 
-  const earnedStars: 0 | 1 | 2 | 3 = isFreeFlight
-    ? 0
-    : contractEval.stars > 0
-    ? contractEval.stars
-    : effectiveMissionCompleted
-    ? 1
-    : 0;
+  const earnedStars: 0 | 1 | 2 | 3 =
+    isFreeFlight || isTestDrive
+      ? 0
+      : contractEval.stars > 0
+      ? contractEval.stars
+      : effectiveMissionCompleted
+      ? 1
+      : 0;
   const prevBestStars = (save.mapStars?.[input.mapId] ?? 0) as 0 | 1 | 2 | 3;
 
   // Award incremental first-time Star bonuses (★ -> ★★ -> ★★★)
   let starBonusFlys = 0;
-  if (!isFreeFlight && earnedStars > prevBestStars) {
+  if (!isFreeFlight && !isTestDrive && earnedStars > prevBestStars) {
     for (let s = prevBestStars + 1; s <= earnedStars; s++) {
       starBonusFlys += contract.firstClearStarBonusFlys[s - 1];
     }
@@ -1395,6 +1407,7 @@ export function evaluateRaceFinish(
 
   const prevBest = save.bestTimesSec[input.mapId];
   const isNewRecord =
+    !isTestDrive &&
     input.survived &&
     input.reachedFinish &&
     (prevBest === undefined || input.finishTimeSec < prevBest);
