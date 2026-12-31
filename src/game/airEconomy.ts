@@ -18,7 +18,8 @@ import {
   COLLECTIBLE_CARDS,
   computeModuleBonuses,
   getCollectibleCardById,
-  getShipBlueprintProgress,
+  getRequiredStarsForPlane,
+  getShipStarProgress,
   MAX_EQUIPPED_MODULES,
   ModuleCombatBonuses,
   rollCardDrops,
@@ -43,14 +44,14 @@ export const KILL_BONUS_FLYS = 45;
 export const FLYS_PER_COIN = 10;
 export const MAX_MAP_MISSILE_PICKUPS = 4;
 export const MIDGAME_AD_MIN_INTERVAL_MS = 150_000; // >= 2.5 minutes between forced midgame ads
-export const EMERGENCY_REVIVE_MIN_PROGRESS_PCT = 65;
+export const EMERGENCY_REVIVE_MIN_PROGRESS_PCT = 35;
 export const FREE_MAP_IDS: MapId[] = MAPS.filter((m) => m.isFree).map((m) => m.id);
 export const FREE_PLANE_IDS: PlaneId[] = PLANES.filter((p) => p.isFree).map((p) => p.id);
 
 /**
  * Progression active: starts with 3 starter spacecraft (#1 Vega, #2 Orion, #3 Kestrel)
- * and Map 1 (Terra Prime) unlocked. Maps 2..10 unlock via missions (1★+), and Ships #4..#10
- * unlock via Ship Blueprint Cards (plus mission progression drops).
+ * and League I (Maps 1-3) unlocked. Maps 4..10 unlock by League Stars ★ / completions,
+ * and Ships #4..#10 unlock strictly along the skill-based Star Road (3..26★ — zero ad abuse!).
  */
 export const UNLOCK_ALL_FOR_TESTING = false;
 
@@ -60,9 +61,9 @@ export function computeMapMissilePickupCount(
   courseLengthMeters: number,
   difficultyTier: number
 ): number {
-  if (difficultyTier <= 2 || courseLengthMeters < 7800) return 2;
-  if (difficultyTier <= 4 || courseLengthMeters < 9600) return 3;
-  if (difficultyTier <= 6 || courseLengthMeters < 11400) return 4;
+  if (difficultyTier <= 2 || courseLengthMeters < 9000) return 2;
+  if (difficultyTier <= 4 || courseLengthMeters < 18000) return 3;
+  if (difficultyTier <= 6 || courseLengthMeters < 23000) return 4;
   return MAX_MAP_MISSILE_PICKUPS;
 }
 
@@ -327,17 +328,22 @@ export function loadPilotSave(): PilotSave {
       equippedModules.push('mod_energy_shield');
     }
 
+    const totalLoadedStars = Object.values(mapStars).reduce<number>((acc, s) => acc + (s ?? 0), 0);
+    const completedCount = Object.values(completedMissions).filter(Boolean).length;
+
     const owned = new Set<PlaneId>(
       UNLOCK_ALL_FOR_TESTING ? PLANES.map((p) => p.id) : FREE_PLANE_IDS
     );
     for (const p of PLANES) {
-      if (!p.isFree && getShipBlueprintProgress(collectedCards, p.id).complete) {
+      if (!p.isFree && totalLoadedStars >= getRequiredStarsForPlane(p.id)) {
         owned.add(p.id);
       }
     }
     if (Array.isArray(parsed.ownedPlanes)) {
       for (const id of parsed.ownedPlanes) {
-        if (PLANES.some((p) => p.id === id)) owned.add(id as PlaneId);
+        if (PLANES.some((p) => p.id === id) && totalLoadedStars >= getRequiredStarsForPlane(id as PlaneId)) {
+          owned.add(id as PlaneId);
+        }
       }
     }
 
@@ -347,7 +353,15 @@ export function loadPilotSave(): PilotSave {
     for (let i = 0; i < MAPS.length; i++) {
       const m = MAPS[i];
       const prev = i > 0 ? MAPS[i - 1] : null;
-      if (completedMissions[m.id] || (prev && completedMissions[prev.id])) {
+      const reqStars = getRequiredStarsForMapLeague(m.index);
+      const reqMissions = getRequiredMissionsForMapLeague(m.index);
+      if (
+        m.isFree ||
+        completedMissions[m.id] ||
+        (prev && completedMissions[prev.id]) ||
+        totalLoadedStars >= reqStars ||
+        completedCount >= reqMissions
+      ) {
         ownedMaps.add(m.id);
       }
     }
@@ -559,36 +573,54 @@ export function getTotalMissionStars(save: Pick<PilotSave, 'mapStars'>): number 
   return sum;
 }
 
+export function getRequiredStarsForMapLeague(mapIndex: number): number {
+  if (mapIndex <= 3) return 0;
+  if (mapIndex <= 6) return 3;
+  if (mapIndex <= 9) return 10;
+  return 18;
+}
+
+export function getRequiredMissionsForMapLeague(mapIndex: number): number {
+  if (mapIndex <= 3) return 0;
+  if (mapIndex <= 6) return 2;
+  if (mapIndex <= 9) return 5;
+  return 7;
+}
+
 export function isMapUnlocked(
-  save: Pick<PilotSave, 'completedMissions' | 'ownedMaps'>,
+  save: Pick<PilotSave, 'completedMissions' | 'ownedMaps'> & Partial<Pick<PilotSave, 'mapStars'>>,
   mapId: MapId
 ): boolean {
   const idx = MAPS.findIndex((m) => m.id === mapId);
   if (idx < 0) return false;
   if (UNLOCK_ALL_FOR_TESTING) return true;
   const map = MAPS[idx];
-  if (map.isFree || map.index === 1) return true;
+  if (map.isFree || map.index <= 3) return true;
   if (save.completedMissions?.[mapId]) return true;
   if (save.ownedMaps?.includes(mapId)) return true;
   const prev = MAPS[idx - 1];
-  return Boolean(prev && save.completedMissions?.[prev.id]);
+  if (prev && save.completedMissions?.[prev.id]) return true;
+  const totalStars = getTotalMissionStars({ mapStars: save.mapStars ?? {} });
+  const doneCount = getCompletedMissionCount(save);
+  return (
+    totalStars >= getRequiredStarsForMapLeague(map.index) ||
+    doneCount >= getRequiredMissionsForMapLeague(map.index)
+  );
 }
 
 export function isPlaneUnlockedByMissions(
-  save: Pick<PilotSave, 'completedMissions' | 'ownedPlanes'> & Partial<Pick<PilotSave, 'collectedCards'>>,
+  save: Pick<PilotSave, 'completedMissions' | 'ownedPlanes'> & Partial<Pick<PilotSave, 'mapStars'>>,
   planeId: PlaneId
 ): boolean {
   if (UNLOCK_ALL_FOR_TESTING) return true;
   const p = getPlaneById(planeId);
   if (p.isFree || save.ownedPlanes.includes(planeId)) return true;
-  if (save.collectedCards && getShipBlueprintProgress(save.collectedCards, planeId).complete) {
-    return true;
-  }
-  return false;
+  const totalStars = getTotalMissionStars({ mapStars: save.mapStars ?? {} });
+  return totalStars >= getRequiredStarsForPlane(planeId);
 }
 
 export function getNextLockedPlane(
-  save: Pick<PilotSave, 'completedMissions' | 'ownedPlanes'> & Partial<Pick<PilotSave, 'collectedCards'>>
+  save: Pick<PilotSave, 'completedMissions' | 'ownedPlanes'> & Partial<Pick<PilotSave, 'mapStars'>>
 ) {
   return PLANES.find((p) => !isPlaneUnlockedByMissions(save, p.id)) ?? null;
 }
@@ -677,14 +709,14 @@ export function buyPlaneWithFlys(
       : [...save.ownedPlanes, planeId];
     return { ok: true, save: { ...save, ownedPlanes: nextOwned, selectedPlaneId: planeId } };
   }
-  const prog = getShipBlueprintProgress(save.collectedCards, planeId);
+  const prog = getShipStarProgress(getTotalMissionStars(save), planeId);
   return {
     ok: false,
     save,
     reason:
       lang === 'en'
-        ? `Collect ${prog.required} blueprint cards (${prog.owned}/${prog.required})`
-        : `Соберите ${prog.required} чертежа корабля (${prog.owned}/${prog.required})`,
+        ? `Earn ${prog.requiredStars}★ in missions (${prog.ownedStars}/${prog.requiredStars}★)`
+        : `Наберите ${prog.requiredStars}★ в миссиях (${prog.ownedStars}/${prog.requiredStars}★)`,
   };
 }
 
@@ -704,14 +736,14 @@ export function buyMapWithFlys(
       },
     };
   }
-  const prevIdx = Math.max(1, m.index - 1);
+  const reqStars = getRequiredStarsForMapLeague(m.index);
   return {
     ok: false,
     save,
     reason:
       lang === 'en'
-        ? `Earn at least 1★ on Track ${prevIdx} first`
-        : `Пройдите трассу ${prevIdx} хотя бы на ★`,
+        ? `Earn ${reqStars}★ in missions to unlock this league`
+        : `Наберите ${reqStars}★ в миссиях для открытия лиги`,
   };
 }
 
@@ -866,50 +898,48 @@ export function toggleEquipModuleCard(
   return { ok: true, equipped: true, save: { ...save, equippedModules: current } };
 }
 
+export function buyModuleWithFlys(
+  save: PilotSave,
+  cardId: string,
+  lang: AppLang = save.lang ?? 'ru'
+): { save: PilotSave; ok: boolean; reason?: string } {
+  const card = getCollectibleCardById(cardId);
+  if (!card || card.kind !== 'module') {
+    return { ok: false, save, reason: lang === 'en' ? 'Module not found' : 'Модуль не найден' };
+  }
+  if (save.collectedCards.includes(cardId)) {
+    return { ok: false, save, reason: lang === 'en' ? 'Module already owned' : 'Модуль уже открыт' };
+  }
+  const cost = Math.max(0, card.priceFlys);
+  if (save.flys < cost) {
+    return {
+      ok: false,
+      save,
+      reason:
+        lang === 'en'
+          ? `Need ${cost} Flys (or find it in flight!)`
+          : `Нужно ${cost} Flys (или найдите в полёте!)`,
+    };
+  }
+  const nextCollected = [...save.collectedCards, cardId];
+  return {
+    ok: true,
+    save: {
+      ...save,
+      flys: save.flys - cost,
+      collectedCards: nextCollected,
+      equippedModules: [cardId],
+    },
+  };
+}
+
 export function craftCollectibleCard(
   save: PilotSave,
   cardId: string,
   lang: AppLang = save.lang ?? 'ru'
 ): { save: PilotSave; ok: boolean; unlockedPlaneId: PlaneId | null; reason?: string } {
-  const card = getCollectibleCardById(cardId);
-  if (!card) {
-    return { ok: false, save, unlockedPlaneId: null, reason: lang === 'en' ? 'Card not found' : 'Карта не найдена' };
-  }
-  if (save.collectedCards.includes(cardId)) {
-    return { ok: false, save, unlockedPlaneId: null, reason: lang === 'en' ? 'Already collected' : 'Уже в коллекции' };
-  }
-  if (save.synthesisShards < card.craftCost) {
-    return {
-      ok: false,
-      save,
-      unlockedPlaneId: null,
-      reason:
-        lang === 'en'
-          ? `Need ${card.craftCost} Synthesis Shards`
-          : `Нужно ${card.craftCost} осколков синтеза`,
-    };
-  }
-
-  const nextCollected = [...save.collectedCards, cardId];
-  const nextOwnedPlanes = new Set<PlaneId>(save.ownedPlanes);
-  let unlockedPlaneId: PlaneId | null = null;
-  if (card.shipId && !nextOwnedPlanes.has(card.shipId)) {
-    if (getShipBlueprintProgress(nextCollected, card.shipId).complete) {
-      nextOwnedPlanes.add(card.shipId);
-      unlockedPlaneId = card.shipId;
-    }
-  }
-
-  return {
-    ok: true,
-    unlockedPlaneId,
-    save: {
-      ...save,
-      synthesisShards: save.synthesisShards - card.craftCost,
-      collectedCards: nextCollected,
-      ownedPlanes: Array.from(nextOwnedPlanes),
-    },
-  };
+  const res = buyModuleWithFlys(save, cardId, lang);
+  return { ...res, unlockedPlaneId: null };
 }
 
 /**
@@ -967,6 +997,7 @@ export function openAdBlueprintCapsule(
     cooldownRemainingMs: 0,
     save: {
       ...save,
+      flys: save.flys + rolled.bonusFlysFromDuplicates,
       collectedCards: rolled.nextCollected,
       synthesisShards: save.synthesisShards + rolled.totalShardsGained,
       ownedPlanes: nextOwnedPlanes,
@@ -1005,13 +1036,13 @@ export function grantDoubleRewardAndBonusCard(
   );
 
   return {
-    flysGranted: grant,
+    flysGranted: grant + rolled.bonusFlysFromDuplicates,
     bonusCard: rolled.drops[0] ?? null,
     shardsGained: rolled.totalShardsGained,
     newlyUnlockedPlaneIds: rolled.newlyUnlockedPlaneIds,
     save: {
       ...save,
-      flys: save.flys + grant,
+      flys: save.flys + grant + rolled.bonusFlysFromDuplicates,
       collectedCards: rolled.nextCollected,
       synthesisShards: save.synthesisShards + rolled.totalShardsGained,
       ownedPlanes: nextOwnedPlanes,
@@ -1051,13 +1082,13 @@ export function rescueRiskRunHaulAd(
   );
 
   return {
-    restoredFlys,
+    restoredFlys: restoredFlys + rolled.bonusFlysFromDuplicates,
     restoredDrops: rolled.drops,
     shardsGained: rolled.totalShardsGained,
     newlyUnlockedPlaneIds: rolled.newlyUnlockedPlaneIds,
     save: {
       ...save,
-      flys: save.flys + restoredFlys,
+      flys: save.flys + restoredFlys + rolled.bonusFlysFromDuplicates,
       collectedCards: rolled.nextCollected,
       synthesisShards: save.synthesisShards + rolled.totalShardsGained,
       ownedPlanes: nextOwnedPlanes,
@@ -1365,30 +1396,18 @@ export function evaluateRaceFinish(
   const moduleBonusFlys = Math.round(baseSubtotal * extraMult);
   const totalFlys = baseSubtotal + moduleBonusFlys;
 
-  // Roll Collectible Holo-Cards:
-  // - In-flight collected Holo-Card Capsules (works in Missions AND Free Flight!)
-  // - Mission completion card drops (1..3 cards based on earned Stars; guaranteed blueprint progress on first clear!)
-  let totalCardsToRoll = Math.max(0, Math.round(input.cardsCollectedInFlight ?? 0));
-  let minRarity: CardRarity | undefined;
-  if (!isFreeFlight && earnedStars > 0) {
-    const baseStarCards = contract.cardDropCountByStar[earnedStars - 1];
-    totalCardsToRoll += missionNewlyCompleted || earnedStars > prevBestStars ? baseStarCards : 1;
-    if (earnedStars === 3) {
-      minRarity = contract.minCardRarity3Star;
-    } else if (earnedStars === 2 && map.index >= 4) {
-      minRarity = 'epic';
-    }
-  } else if (isFreeFlight && input.survived && input.reachedFinish && totalCardsToRoll === 0) {
-    // Guarantee at least 1 card if finishing a full Free Flight sector!
-    totalCardsToRoll = 1;
+  // Roll Combat Module unlocks ONLY from in-flight module containers (guided by 1 arrow!)
+  // or first-time 2★/3★ clear bonuses! Duplicate containers grant +180 Flys cleanly.
+  let totalContainers = Math.max(0, Math.round(input.cardsCollectedInFlight ?? 0));
+  if (!isFreeFlight && earnedStars >= 2 && earnedStars > prevBestStars && totalContainers === 0) {
+    totalContainers = 1;
   }
 
   const cardRoll = rollCardDrops({
     collectedCards: save.collectedCards,
     ownedPlanes: save.ownedPlanes,
-    count: totalCardsToRoll,
+    count: totalContainers,
     mapIndex: map.index,
-    minRarity,
     seed:
       save.racesCompleted * 193 +
       map.index * 53 +
@@ -1396,6 +1415,7 @@ export function evaluateRaceFinish(
       earnedStars * 7 +
       Math.round(input.finishTimeSec * 10),
   });
+  const totalFlysWithModuleBonus = totalFlys + cardRoll.bonusFlysFromDuplicates;
 
   const prevBest = save.bestTimesSec[input.mapId];
   const isNewRecord =
@@ -1440,27 +1460,34 @@ export function evaluateRaceFinish(
     }
   }
 
-  // Unlock next sequential track on 1★+ completion!
+  // Unlock tracks by League Star thresholds (or sequential clear)!
+  const totalStarsAfter = getTotalMissionStars({ mapStars: nextMapStars });
+  const doneCountAfter = getCompletedMissionCount({ completedMissions: nextCompletedMissions });
   const nextOwnedMaps = new Set<MapId>(save.ownedMaps);
   let newlyUnlockedMapId: MapId | null = null;
-  if (effectiveMissionCompleted) {
-    const curIdx = MAPS.findIndex((m) => m.id === input.mapId);
-    const nextMap = curIdx >= 0 && curIdx + 1 < MAPS.length ? MAPS[curIdx + 1] : null;
-    if (nextMap && !nextOwnedMaps.has(nextMap.id)) {
-      nextOwnedMaps.add(nextMap.id);
-      newlyUnlockedMapId = nextMap.id;
+  for (let i = 0; i < MAPS.length; i++) {
+    const m = MAPS[i];
+    if (nextOwnedMaps.has(m.id)) continue;
+    const prev = i > 0 ? MAPS[i - 1] : null;
+    if (
+      m.isFree ||
+      (prev && nextCompletedMissions[prev.id]) ||
+      totalStarsAfter >= getRequiredStarsForMapLeague(m.index) ||
+      doneCountAfter >= getRequiredMissionsForMapLeague(m.index)
+    ) {
+      nextOwnedMaps.add(m.id);
+      if (!newlyUnlockedMapId) newlyUnlockedMapId = m.id;
     }
   }
 
-  // Unlock aircraft strictly via completed Blueprint Card sets (ships #1-#3 start free!)
-  const nextOwnedPlanes = new Set<PlaneId>([...save.ownedPlanes, ...cardRoll.newlyUnlockedPlaneIds]);
-  const newlyUnlockedPlaneIds: PlaneId[] = [...cardRoll.newlyUnlockedPlaneIds];
+  // Unlock aircraft #4..#10 STRICTLY via earned Stars ★ along the Star Road (zero ad abuse!)
+  const nextOwnedPlanes = new Set<PlaneId>(save.ownedPlanes);
+  const newlyUnlockedPlaneIds: PlaneId[] = [];
   let bonusMissileReserve = 0;
 
   for (const p of PLANES) {
     if (nextOwnedPlanes.has(p.id)) continue;
-    const bpDone = getShipBlueprintProgress(cardRoll.nextCollected, p.id).complete;
-    if (p.isFree || bpDone) {
+    if (p.isFree || totalStarsAfter >= getRequiredStarsForPlane(p.id)) {
       nextOwnedPlanes.add(p.id);
       newlyUnlockedPlaneIds.push(p.id);
       if (p.hasMissiles) {
@@ -1468,17 +1495,11 @@ export function evaluateRaceFinish(
       }
     }
   }
-  for (const pid of cardRoll.newlyUnlockedPlaneIds) {
-    const p = getPlaneById(pid);
-    if (p.hasMissiles) {
-      bonusMissileReserve = Math.max(bonusMissileReserve, p.baseMissileCapacity);
-    }
-  }
 
   const baseMissilesAfter = Math.max(0, save.missileStock - Math.max(0, input.missilesUsed));
   const nextSave: PilotSave = {
     ...save,
-    flys: save.flys + totalFlys,
+    flys: save.flys + totalFlysWithModuleBonus,
     ownedPlanes: Array.from(nextOwnedPlanes),
     ownedMaps: Array.from(nextOwnedMaps),
     collectedCards: cardRoll.nextCollected,
@@ -1525,7 +1546,7 @@ export function evaluateRaceFinish(
       newlyUnlockedPlaneIds,
       cardDrops: cardRoll.drops,
       shardsGained: cardRoll.totalShardsGained,
-      totalFlys,
+      totalFlys: totalFlysWithModuleBonus,
       isNewRecord,
       cargoMedal: cargoEval?.medal,
       cargoCreditsBonus,

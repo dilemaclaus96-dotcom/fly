@@ -681,6 +681,7 @@ export class AirRaceEngine {
   private bossMaxHp = 0;
   private bossDefeated = false;
   private bossDamageDealt = 0;
+  private bossVictoryDelayTimer = 0;
   private riskRunWave = 1;
   private riskRunAccumulatedFlys = 0;
   private riskRunAccumulatedCards = 0;
@@ -1640,7 +1641,7 @@ export class AirRaceEngine {
     // 2. Mission-Specific Distinct 3D Objectives (Missions Mode Only)
     if (this.gameMode === 'missions') {
       if (contract.contractId === 'reactor_drain') {
-        const ringTs = [0.16, 0.28, 0.40, 0.52, 0.64, 0.76, 0.87];
+        const ringTs = [0.11, 0.21, 0.31, 0.41, 0.51, 0.61, 0.71, 0.81, 0.90];
         ringTs.forEach((t, idx) => {
           const ox = (idx % 2 === 0 ? -1 : 1) * (10 + (idx % 3) * 4);
           const oy = ((idx % 3) - 1) * 5;
@@ -1848,6 +1849,7 @@ export class AirRaceEngine {
     this.laserGatesCleared = 0;
     this.bossDefeated = false;
     this.bossDamageDealt = 0;
+    this.bossVictoryDelayTimer = 0;
     this.riskRunWave = 1;
     this.riskRunAccumulatedFlys = 0;
     this.riskRunAccumulatedCards = 0;
@@ -1861,8 +1863,8 @@ export class AirRaceEngine {
     this.eventBanner =
       gameMode === 'free_flight'
         ? this.lang === 'en'
-          ? 'FREE FLIGHT · COLLECT GLOWING SHIP PARTS!'
-          : 'СВОБОДНЫЙ ПОЛЁТ · СОБИРАЙ СВЕТЯЩИЕСЯ ДЕТАЛИ!'
+          ? 'FREE FLIGHT · FIND COMBAT MODULES!'
+          : 'СВОБОДНЫЙ ПОЛЁТ · ИЩИ БОЕВЫЕ МОДУЛИ!'
         : gameMode === 'risk_run'
         ? this.lang === 'en'
           ? 'RISK RUN WAVE 1 · GREEN: CASH OUT / RED: ×2!'
@@ -3757,6 +3759,15 @@ export class AirRaceEngine {
       this.takedownBadgeTimer = 1.65;
       if (isBoss) {
         this.bossDefeated = true;
+        // Maps 5 (Fugitive) & 10 (Helios): mid-air takedown IS the finish (no boring flight to a tunnel)!
+        if (this.gameMode === 'missions' && this.bossVictoryDelayTimer <= 0) {
+          this.bossVictoryDelayTimer = 1.45;
+          this.showBanner(
+            this.lang === 'en' ? 'TARGET DESTROYED! MISSION VICTORY!' : 'ЦЕЛЬ УНИЧТОЖЕНА! ПОБЕДА!',
+            'gold',
+            2.2
+          );
+        }
       }
       // Module: Hunter Surge (+35% nitro & speed impulse on kill!)
       const killNitro = this.stats.moduleBonuses?.killNitroBonus ?? 0;
@@ -3913,8 +3924,8 @@ export class AirRaceEngine {
         this.audio.playPurchaseFanfare();
         this.showBanner(
           this.lang === 'en'
-            ? `+1 SHIP COMPONENT COLLECTED! (${this.cardsCollectedInFlight})`
-            : `+1 ДЕТАЛЬ КОРАБЛЯ СОБРАНА! (${this.cardsCollectedInFlight})`,
+            ? `+1 COMBAT MODULE FOUND! (${this.cardsCollectedInFlight})`
+            : `+1 БОЕВОЙ МОДУЛЬ НАЙДЕН! (${this.cardsCollectedInFlight})`,
           'gold',
           1.7
         );
@@ -4134,9 +4145,24 @@ export class AirRaceEngine {
       if (this.coinComboTimer === 0) this.coinCombo = 0;
     }
 
-    // Spin 3D Flys Coin medallions + animate realistic portal wormhole vortices & cargo interiors
+    // Animate unique map-specific 3D Finish Landmarks (Stadium, Cargo Dock, Force-Field Wall, Closing Citadel Doors...)
     for (const u of this.world.portalVortexUniforms) {
       u.uTime.value = this.hangarClock;
+    }
+    if (this.world.finishLandmark) {
+      const finContract = getMissionContractByMapId(this.mapDef.id);
+      this.world.finishLandmark.update(this.hangarClock, this.playerT, {
+        generatorsDestroyed: this.generatorsDestroyed,
+        generatorsRequired: finContract.generatorsRequired,
+      });
+    }
+    if (this.mode === 'playing' && this.bossVictoryDelayTimer > 0) {
+      this.bossVictoryDelayTimer -= rawDt;
+      if (this.bossVictoryDelayTimer <= 0) {
+        this.bossVictoryDelayTimer = 0;
+        this.finishRace(true, true);
+        return;
+      }
     }
     if (this.world.cargoNode && (this.mode !== 'playing' || this.cargoInterception.carrier !== 'rival')) {
       animateCargoInterior(this.world.cargoNode, this.hangarClock, rawDt, this.camera.position);
@@ -5628,10 +5654,12 @@ export class AirRaceEngine {
             )
           ) {
             const dist = r.rig.root.position.distanceTo(pPos);
+            const durationPacingMul = Math.min(2.15, Math.max(1.0, this.mapDef.courseLengthMeters / 10000));
             r.fireCooldown = Math.max(
               1.35,
               ((2.45 - effectiveAggression * 0.55) * profile.enemyFireIntervalMul + Math.random() * 0.55) *
-                combat.rivalCooldownMul
+                combat.rivalCooldownMul *
+                durationPacingMul
             );
             this.rivalFireGlobalCooldown = combat.globalFireGapSec;
             const boltSpeed = combat.boltSpeed;
@@ -5856,8 +5884,12 @@ export class AirRaceEngine {
       if (profile.enemyRocketIntervalSec > 0) {
         this.enemyRocketCooldown -= dt;
         if (this.enemyRocketCooldown <= 0) {
+          const rocketPacingMul = Math.min(2.15, Math.max(1.0, this.mapDef.courseLengthMeters / 10000));
           this.enemyRocketCooldown =
-            profile.enemyRocketIntervalSec * (0.88 + Math.random() * 0.22) * combat.rocketCooldownMul;
+            profile.enemyRocketIntervalSec *
+            (0.88 + Math.random() * 0.22) *
+            combat.rocketCooldownMul *
+            rocketPacingMul;
           const shooter = this.rivals.find((r) => {
             if (r.state !== 'alive') return false;
             this.world.spline.getTangentAt(Math.min(0.999, Math.max(0.001, r.splineT)), _tangent);
@@ -6831,7 +6863,7 @@ export class AirRaceEngine {
           kind: 'component_pickup',
           dir: bestComp.dir,
           distM: bestComp.distM,
-          label: this.lang === 'en' ? 'SHIP PART' : 'ДЕТАЛЬ КОРАБЛЯ',
+          label: this.lang === 'en' ? 'COMBAT MODULE' : 'БОЕВОЙ МОДУЛЬ',
           tone: 'cyan',
         };
       }

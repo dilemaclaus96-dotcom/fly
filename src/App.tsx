@@ -151,6 +151,10 @@ export function App() {
   const [adRewardPending, setAdRewardPending] = useState(false);
   const [adMissilePending, setAdMissilePending] = useState(false);
   const [adCapsulePending, setAdCapsulePending] = useState(false);
+  const [adTestDrivePending, setAdTestDrivePending] = useState(false);
+  const [testDrivePlaneId, setTestDrivePlaneId] = useState<PlaneId | null>(null);
+  const testDrivePlaneRef = useRef<PlaneId | null>(null);
+  testDrivePlaneRef.current = testDrivePlaneId;
   const [lastCapsuleDrops, setLastCapsuleDrops] = useState<CardDropItem[] | null>(null);
   const [extraBonusCard, setExtraBonusCard] = useState<CardDropItem | null>(null);
   const [riskRescued, setRiskRescued] = useState(false);
@@ -590,10 +594,65 @@ export function App() {
         const pn = getLocalizedPlane(getPlaneById(res.unlockedPlaneId), curLang).name;
         showToast(getUiStrings(curLang).unlockedPlaneBanner(pn));
       } else {
-        showToast(curLang === 'en' ? 'Card synthesized!' : 'Карта синтезирована!');
+        showToast(curLang === 'en' ? 'Module unlocked & equipped!' : 'Модуль открыт и установлен!');
       }
     },
     [commitSave, showToast]
+  );
+
+  const handleTestDrivePlane = useCallback(
+    async (planeId: PlaneId) => {
+      if (adBusyRef.current) return;
+      adBusyRef.current = true;
+      setAdTestDrivePending(true);
+      const curLang = saveRef.current.lang;
+      const strings = getUiStrings(curLang);
+      try {
+        const adRes = await requestRewardedAd(
+          () => audioRef.current?.setAdMuted(true),
+          () => audioRef.current?.setAdMuted(false),
+          curLang
+        );
+        if (!adRes.rewarded) {
+          showToast(adRes.reason ?? strings.adInterrupted);
+          return;
+        }
+        const cur = saveRef.current;
+        const nextSave = { ...cur, lastRewardedAdAtMs: Date.now() };
+        commitSave(nextSave);
+
+        const launchMapId = isMapUnlocked(nextSave, previewMapId)
+          ? previewMapId
+          : nextSave.selectedMapId;
+        const tdPlane = getPlaneById(planeId);
+        const map = getMapById(launchMapId);
+        const tdStats = computePlaneCombatStats(planeId, nextSave);
+        const tdMissiles = Math.max(nextSave.missileStock, tdPlane.baseMissileCapacity);
+
+        setTestDrivePlaneId(planeId);
+        testDrivePlaneRef.current = planeId;
+        setPreviewPlaneId(planeId);
+        setRewardDoubled(false);
+        setExtraBonusCard(null);
+        setRiskRescued(false);
+        setStoreOpen(false);
+        setCardAlbumOpen(false);
+        setAtlasOpen(false);
+        setModalKind('none');
+        engineRef.current?.configurePreview(map, tdPlane, tdStats, nextSave.ammo, tdMissiles);
+        engineRef.current?.startRace(nextSave.ammo, tdMissiles, nextSave.selectedMode ?? 'missions');
+        notifyGameplayStart();
+        showToast(
+          curLang === 'en'
+            ? `Test Drive: ${getLocalizedPlane(tdPlane, curLang).name}!`
+            : `Тест-драйв: «${getLocalizedPlane(tdPlane, curLang).name}»!`
+        );
+      } finally {
+        adBusyRef.current = false;
+        setAdTestDrivePending(false);
+      }
+    },
+    [commitSave, previewMapId, showToast]
   );
 
   const handleFreeMissileReloadAd = useCallback(async () => {
@@ -791,6 +850,8 @@ export function App() {
     hasFinishedRaceRef.current = false;
 
     const cur = saveRef.current;
+    setTestDrivePlaneId(null);
+    testDrivePlaneRef.current = null;
     const launchPlaneId = isPlaneUnlockedByMissions(cur, previewPlaneId)
       ? previewPlaneId
       : cur.selectedPlaneId;
@@ -838,6 +899,11 @@ export function App() {
     }
     setModalKind('none');
     setStoreOpen(false);
+    if (testDrivePlaneRef.current && !isPlaneUnlockedByMissions(saveRef.current, testDrivePlaneRef.current)) {
+      setPreviewPlaneId(saveRef.current.selectedPlaneId);
+    }
+    setTestDrivePlaneId(null);
+    testDrivePlaneRef.current = null;
     engineRef.current?.setMode('hangar');
   }, [modalKind, runMidgameBreakIfNeeded]);
 
@@ -849,6 +915,11 @@ export function App() {
         await runMidgameBreakIfNeeded(true);
         hasFinishedRaceRef.current = false;
       }
+      if (testDrivePlaneRef.current && !isPlaneUnlockedByMissions(saveRef.current, testDrivePlaneRef.current)) {
+        setPreviewPlaneId(saveRef.current.selectedPlaneId);
+      }
+      setTestDrivePlaneId(null);
+      testDrivePlaneRef.current = null;
       setHangarStep(step);
       setModalKind('none');
       setStoreOpen(false);
@@ -1017,6 +1088,8 @@ export function App() {
           onStepChange={setHangarStep}
           onSelectPlane={handleSelectPlane}
           onBuyPlane={handleBuyPlane}
+          onTestDrivePlane={handleTestDrivePlane}
+          adTestDrivePending={adTestDrivePending}
           onSelectMap={handleSelectMap}
           onSelectMode={handleSelectMode}
           onBuyMissiles={handleBuyMissiles}
@@ -1101,6 +1174,7 @@ export function App() {
           planeName={activePlaneLocName}
           flysBalance={save.flys}
           save={save}
+          wasTestDrivePlaneId={testDrivePlaneId}
           finishInput={lastFinish ?? undefined}
           payout={lastPayout ?? undefined}
           recommendation={crashRecommendation}
@@ -1116,6 +1190,7 @@ export function App() {
           onDoubleRewardAd={handleDoubleRewardAd}
           onEmergencyReviveAd={handleEmergencyReviveAd}
           onRescueRiskHaulAd={handleRescueRiskHaulAd}
+          onTestDrivePlane={handleTestDrivePlane}
           onOpenStore={() => setStoreOpen(true)}
           onOpenCardAlbum={() => {
             setModalKind('none');

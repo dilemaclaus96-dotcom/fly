@@ -10,6 +10,7 @@ import {
   Rocket,
   Settings,
   ShieldCheck,
+  Sparkles,
   Star,
   Volume2,
   VolumeX,
@@ -21,6 +22,8 @@ import {
   ComputedCombatStats,
   getArmorUpgradeCostFlys,
   getMaxMissileStockForPlane,
+  getRequiredStarsForMapLeague,
+  getTotalMissionStars,
   isMapUnlocked,
   isPlaneUnlockedByMissions,
   MAX_ARMOR_LEVEL,
@@ -38,10 +41,13 @@ import {
 } from '../game/airI18n';
 import { playInterfaceSound } from '../game/airAudio';
 import {
-  COLLECTIBLE_CARDS,
   getCollectibleCardById,
   getLocalizedCardText,
-  getShipBlueprintProgress,
+  getRequiredStarsForPlane,
+  getShipStarProgress,
+  isTestDriveEligible,
+  MAX_TOTAL_STARS,
+  MODULE_CARDS,
 } from '../game/cardSystem';
 import {
   GAME_MODE_META,
@@ -64,6 +70,8 @@ interface AirTitleScreenProps {
   onStepChange?: (step: MenuStep) => void;
   onSelectPlane: (id: PlaneId) => void;
   onBuyPlane: (id: PlaneId) => void;
+  onTestDrivePlane?: (id: PlaneId) => void;
+  adTestDrivePending?: boolean;
   onSelectMap: (id: MapId) => void;
   onSelectMode: (mode: GameMode) => void;
   onBuyMissiles: () => void;
@@ -311,6 +319,8 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
   toast,
   onSelectPlane,
   onBuyPlane,
+  onTestDrivePlane,
+  adTestDrivePending = false,
   onSelectMap,
   onSelectMode,
   onBuyMissiles,
@@ -341,6 +351,8 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
   const numLocale = getNumberLocale(lang);
   const locSelectedPlane = getLocalizedPlane(selectedPlane, lang);
   const locSelectedMap = getLocalizedMap(selectedMap, lang);
+  const totalStars = getTotalMissionStars(save);
+  const ownedModulesCount = MODULE_CARDS.filter((m) => (save.collectedCards ?? []).includes(m.id)).length;
   const activeModuleId = save.equippedModules?.[0] ?? null;
   const activeModuleCard = activeModuleId ? getCollectibleCardById(activeModuleId) : undefined;
   const activeModuleTxt = activeModuleCard ? getLocalizedCardText(activeModuleCard, lang) : null;
@@ -436,15 +448,22 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
             type="button"
             data-step="atlas"
             data-ui-sound="navigate"
-            onClick={() => onOpenAtlas?.('blueprints')}
-            className="font-racing flex cursor-pointer items-center gap-2 rounded-lg border border-[#38a6ff]/60 bg-gradient-to-br from-[#007a9e]/82 via-[#0072d6]/80 to-[#0062ff]/88 px-3.5 py-1.5 text-xs font-bold uppercase tracking-[0.06em] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_2px_14px_rgba(0,118,255,0.3)] transition hover:border-[#6bc0ff]/80 hover:brightness-110"
+            onClick={() => onOpenAtlas?.('modules')}
+            className="font-racing flex cursor-pointer items-center gap-2 rounded-lg border border-[#3b82f6]/60 bg-[#102552]/90 px-3.5 py-1.5 text-xs font-bold uppercase tracking-[0.06em] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_2px_12px_rgba(37,99,235,0.28)] transition hover:border-sky-300 hover:bg-[#163370]"
           >
-            <CardsDeckIcon className="h-4 w-4 text-white" />
-            <span>{ui.stepAtlas}</span>
-            <span className="font-mono-num text-[11px] font-bold text-white">
-              {(save.collectedCards?.length ?? 1)}/{COLLECTIBLE_CARDS.length}
+            <Cpu className="h-4 w-4 text-sky-300" />
+            <span>{lang === 'en' ? 'Modules' : 'Модули'}</span>
+            <span className="font-mono-num text-[11px] font-bold text-sky-200">
+              {ownedModulesCount}/{MODULE_CARDS.length}
             </span>
           </button>
+
+          <span className="font-mono-num ml-1 hidden items-center gap-1 rounded-lg border border-[#fde047]/30 bg-[#fde047]/10 px-2.5 py-1 text-[11px] font-extrabold text-[#fde047] sm:inline-flex">
+            <Star className="h-3.5 w-3.5 fill-[#fde047] text-[#fde047]" />
+            <span>
+              {totalStars}/{MAX_TOTAL_STARS}
+            </span>
+          </span>
         </nav>
 
         {/* Neutral Obsidian Settings Button & Popover */}
@@ -724,18 +743,24 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                         )}
 
                         {!unlocked && (
-                          <div className="absolute inset-0 flex items-center justify-center bg-black/35">
-                            <span className="rounded-lg border border-amber-400/50 bg-[#12141c]/90 px-2.5 py-0.5 text-[10px] font-bold uppercase text-amber-200">
-                              {ui.missionLockedTrack(map.index - 1)}
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/40">
+                            <span className="font-mono-num inline-flex items-center gap-1 rounded-lg border border-[#fde047]/50 bg-[#12141c]/92 px-2.5 py-0.5 text-[11px] font-extrabold text-[#fde047]">
+                              <Star className="h-3 w-3 fill-[#fde047] text-[#fde047]" />
+                              <span>{getRequiredStarsForMapLeague(map.index)}</span>
                             </span>
                           </div>
                         )}
                       </div>
 
                       <div className="flex flex-col gap-0.5 px-2.5 py-2">
-                        <span className="font-racing truncate text-xs font-bold uppercase tracking-[0.03em] text-white">
-                          {map.index}. {locMap.name}
-                        </span>
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-racing truncate text-xs font-bold uppercase tracking-[0.03em] text-white">
+                            {map.index}. {locMap.name}
+                          </span>
+                          <span className="font-mono-num shrink-0 text-[9px] font-semibold text-slate-400">
+                            {map.durationLabel}
+                          </span>
+                        </div>
                         <div className="flex items-center justify-between gap-2 text-[10px]">
                           <span className="truncate font-medium text-cyan-200/85">
                             {locContract.title}
@@ -873,26 +898,45 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                         <ChevronRight className="h-4 w-4 stroke-[2.6]" />
                       </button>
                     ) : (
-                      <button
-                        type="button"
-                        data-buy-plane="true"
-                        onClick={() => {
-                          onBuyPlane(selectedPlane.id);
-                          onOpenAtlas?.('blueprints');
-                        }}
-                        className="font-racing flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-400/14 px-4 text-xs font-bold uppercase tracking-[0.06em] text-amber-100 shadow-[0_4px_16px_rgba(0,0,0,0.4)] transition hover:border-amber-300/75 hover:bg-amber-400/22"
-                      >
-                        <Lock className="h-3.5 w-3.5 text-amber-300" />
-                        <span>
-                          {(() => {
-                            const bp = getShipBlueprintProgress(save.collectedCards, selectedPlane.id);
-                            return lang === 'en'
-                              ? `Blueprints ${bp.owned}/${bp.required}`
-                              : `Чертежи ${bp.owned}/${bp.required}`;
-                          })()}
-                        </span>
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isTestDriveEligible(totalStars, save.ownedPlanes, selectedPlane.id) &&
+                          onTestDrivePlane && (
+                            <button
+                              type="button"
+                              data-test-drive-btn="true"
+                              disabled={adTestDrivePending}
+                              onClick={() => onTestDrivePlane(selectedPlane.id)}
+                              className="font-racing flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-[#fde047]/80 bg-gradient-to-r from-[#d97706] via-[#f59e0b] to-[#fbbf24] px-4 text-xs font-extrabold uppercase tracking-[0.06em] text-[#1a1204] shadow-[0_4px_18px_rgba(245,158,11,0.35)] transition hover:brightness-110 disabled:opacity-55"
+                            >
+                              <Sparkles className="h-3.5 w-3.5" />
+                              <span>
+                                {adTestDrivePending
+                                  ? '...'
+                                  : lang === 'en'
+                                  ? 'TEST DRIVE · 1 AD'
+                                  : 'ТЕСТ-ДРАЙВ · 1 ВИДЕО'}
+                              </span>
+                            </button>
+                          )}
+                        <button
+                          type="button"
+                          data-buy-plane="true"
+                          onClick={() => {
+                            onBuyPlane(selectedPlane.id);
+                            setStep('maps');
+                          }}
+                          className="font-racing flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-[#fde047]/45 bg-[#fde047]/12 px-4 text-xs font-bold uppercase tracking-[0.06em] text-[#fde047] transition hover:border-[#fde047]/80 hover:bg-[#fde047]/20"
+                        >
+                          <Star className="h-3.5 w-3.5 fill-[#fde047] text-[#fde047]" />
+                          <span>
+                            {(() => {
+                              const sp = getShipStarProgress(totalStars, selectedPlane.id);
+                              return `${sp.ownedStars}/${sp.requiredStars} ★`;
+                            })()}
+                          </span>
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -941,14 +985,9 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                               </span>
                             )}
                             {!owned && (
-                              <span className="font-mono-num absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded-md border border-amber-400/25 bg-[#12141c]/86 px-1 py-0.5 text-[9px] font-bold text-amber-300">
-                                <Lock className="h-2.5 w-2.5" />
-                                <span>
-                                  {(() => {
-                                    const bp = getShipBlueprintProgress(save.collectedCards, plane.id);
-                                    return `${bp.owned}/${bp.required}`;
-                                  })()}
-                                </span>
+                              <span className="font-mono-num absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded-md border border-[#fde047]/35 bg-[#12141c]/90 px-1.5 py-0.5 text-[9px] font-extrabold text-[#fde047]">
+                                <Star className="h-2.5 w-2.5 fill-[#fde047] text-[#fde047]" />
+                                <span>{getRequiredStarsForPlane(plane.id)}</span>
                               </span>
                             )}
                           </div>

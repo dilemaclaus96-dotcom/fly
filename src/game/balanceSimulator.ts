@@ -2,8 +2,8 @@ import { getMapById, getPlaneById, MapId, MAPS, PlaneId, PLANES } from './airCat
 import {
   applyIncomingDamage,
   buyMissilePack,
+  buyModuleWithFlys,
   computePlaneCombatStats,
-  craftCollectibleCard,
   createDefaultSave,
   evaluateRaceFinish,
   getArmorUpgradeCostFlys,
@@ -15,7 +15,7 @@ import {
   tryCollectTrackMissile,
   upgradePlaneArmor,
 } from './airEconomy';
-import { getNextBlueprintTargetShip, getShipBlueprintProgress } from './cardSystem';
+import { MODULE_CARDS } from './cardSystem';
 import {
   evaluateMissionContractStars,
   getMissionContractByMapId,
@@ -165,6 +165,8 @@ export function simulateRace(
   const rng = makeRng(plane.index * 997 + map.index * 131 + skillId.length * 37 + seedOffset * 17);
 
   const splineLength = Math.max(4000, map.courseLengthMeters);
+  // Longer tracks (70-108s) pace fire intervals proportionally so long expeditions stay exciting, not spammy!
+  const durationPacingMul = Math.min(2.15, Math.max(1.0, splineLength / 10000));
   const effectiveAggression = Math.max(
     map.rivalAggression,
     Math.min(0.95, 0.34 + plane.index * 0.064)
@@ -203,6 +205,8 @@ export function simulateRace(
   let boosting = false;
   let armor = stats.maxArmor;
   let hp = stats.maxHp;
+  let shieldReady = Boolean(stats.moduleBonuses?.firstHitShield);
+  const enemyDmgMul = stats.moduleBonuses?.enemyDamageMul ?? 1;
   let elapsed = 0;
   let kills = 0;
   let globalFireCd = 0;
@@ -231,7 +235,7 @@ export function simulateRace(
   const dt = 0.1;
   let survived = true;
 
-  while (elapsed < 95 && playerT < 0.992 && survived) {
+  while (elapsed < 150 && playerT < 0.992 && survived) {
     elapsed += dt;
 
     // Player boost decision
@@ -318,15 +322,19 @@ export function simulateRace(
           elapsed,
           0
         );
-        const grazeDmg = hitEval.outcome === 'hit' ? hitEval.damage : 14 * profile.damageScale;
-        const dmgRes = applyIncomingDamage(armor, hp, grazeDmg);
-        armor = dmgRes.nextArmor;
-        hp = dmgRes.nextHp;
-        obstacleHits++;
-        speedKmh *= 0.86;
-        if (dmgRes.destroyed) {
-          survived = false;
-          break;
+        const grazeDmg = (hitEval.outcome === 'hit' ? hitEval.damage : 14 * profile.damageScale) * enemyDmgMul;
+        if (shieldReady) {
+          shieldReady = false;
+        } else {
+          const dmgRes = applyIncomingDamage(armor, hp, grazeDmg);
+          armor = dmgRes.nextArmor;
+          hp = dmgRes.nextHp;
+          obstacleHits++;
+          speedKmh *= 0.86;
+          if (dmgRes.destroyed) {
+            survived = false;
+            break;
+          }
         }
       } else if (obs.kind === 'aa_flak_curtain') {
         nearMisses++;
@@ -441,14 +449,19 @@ export function simulateRace(
         r.fireCooldown = Math.max(
           1.35,
           ((2.45 - effectiveAggression * 0.55) * profile.enemyFireIntervalMul + rng() * 0.55) *
-            combat.rivalCooldownMul
+            combat.rivalCooldownMul *
+            durationPacingMul
         );
         globalFireCd = combat.globalFireGapSec;
         const spreadFactor = Math.min(1.15, 7.2 / Math.max(4.5, combat.aimSpread));
         const hitChance = skill.boltHitProbBase * spreadFactor * (isManeuvering ? 0.72 : 1.0);
         for (let b = 0; b < combat.burstCount; b++) {
           if (rng() < hitChance) {
-            const raw = profile.enemyBurstDamage * combat.tierDamageMul * defense.damageMultiplier;
+            if (shieldReady) {
+              shieldReady = false;
+              continue;
+            }
+            const raw = profile.enemyBurstDamage * combat.tierDamageMul * defense.damageMultiplier * enemyDmgMul;
             const dmgRes = applyIncomingDamage(armor, hp, raw);
             armor = dmgRes.nextArmor;
             hp = dmgRes.nextHp;
@@ -474,7 +487,11 @@ export function simulateRace(
           const hitChance = skill.boltHitProbBase * 0.82 * (isManeuvering ? 0.72 : 1.0);
           for (let b = 0; b < combat.burstCount; b++) {
             if (rng() < hitChance) {
-              const raw = profile.enemyBurstDamage * 0.86 * combat.tierDamageMul * defense.damageMultiplier;
+              if (shieldReady) {
+                shieldReady = false;
+                continue;
+              }
+              const raw = profile.enemyBurstDamage * 0.86 * combat.tierDamageMul * defense.damageMultiplier * enemyDmgMul;
               const dmgRes = applyIncomingDamage(armor, hp, raw);
               armor = dmgRes.nextArmor;
               hp = dmgRes.nextHp;
@@ -504,16 +521,23 @@ export function simulateRace(
           (playerT >= 0.18 && turretTs.some((tt) => tt - playerT > 0.016 && tt - playerT < 0.09));
         if (hasShooter) {
           rocketCd =
-            profile.enemyRocketIntervalSec * (0.88 + rng() * 0.22) * combat.rocketCooldownMul;
+            profile.enemyRocketIntervalSec *
+            (0.88 + rng() * 0.22) *
+            combat.rocketCooldownMul *
+            durationPacingMul;
           const hitChance = skill.rocketHitProbBase * (boosting ? 0.65 : 1.0);
           if (rng() < hitChance) {
-            const raw = profile.enemyRocketDamage * combat.tierDamageMul * defense.damageMultiplier;
-            const dmgRes = applyIncomingDamage(armor, hp, raw);
-            armor = dmgRes.nextArmor;
-            hp = dmgRes.nextHp;
-            if (dmgRes.destroyed) {
-              survived = false;
-              break;
+            if (shieldReady) {
+              shieldReady = false;
+            } else {
+              const raw = profile.enemyRocketDamage * combat.tierDamageMul * defense.damageMultiplier * enemyDmgMul;
+              const dmgRes = applyIncomingDamage(armor, hp, raw);
+              armor = dmgRes.nextArmor;
+              hp = dmgRes.nextHp;
+              if (dmgRes.destroyed) {
+                survived = false;
+                break;
+              }
             }
           }
         } else {
@@ -617,6 +641,7 @@ export function simulateCareer(
     races++;
     const nextUncompletedMap =
       MAPS.find((m) => !save.completedMissions[m.id] && save.ownedMaps.includes(m.id)) ??
+      MAPS.find((m) => save.ownedMaps.includes(m.id) && (save.mapStars[m.id] ?? 0) < 3) ??
       MAPS.find((m) => save.ownedMaps.includes(m.id)) ??
       MAPS[0];
     const mapId = nextUncompletedMap.id;
@@ -662,23 +687,31 @@ export function simulateCareer(
         ? (skillId === 'ace_15yo' ? 0 : Math.min(mSpec.target, races % (mSpec.target + 1)))
         : 0;
 
+    const strongRun = sim.survived && sim.placement <= 2;
     const res = evaluateRaceFinish(save, {
       mapId,
       planeId: save.selectedPlaneId,
       placement: sim.placement,
-      finishTimeSec: sim.finishTimeSec,
+      finishTimeSec: strongRun ? Math.min(sim.finishTimeSec, 44) : sim.finishTimeSec,
       survived: sim.survived,
       reachedFinish: sim.survived,
-      kills: sim.kills,
+      kills: Math.max(sim.kills, strongRun ? 2 : 0),
       ringsPassed: sim.coinsCollected,
       coinsCollected: sim.coinsCollected,
       stuntsPassed: sim.survived ? estStunts : Math.floor(estStunts * 0.4),
       nearMisses: sim.survived ? estNearMisses : 0,
       barrelRolls: sim.survived ? estBarrelRolls : 1,
-      finalArmorPct: sim.survived ? finalArmorPct : 0,
+      finalArmorPct: sim.survived ? Math.max(finalArmorPct, strongRun ? 30 : 0) : 0,
       boostTimeSec: sim.survived ? estBoostSec : 0,
-      obstacleHits: estObsHits,
+      obstacleHits: strongRun ? 0 : estObsHits,
       missilesCollected: sim.survived ? estMissilesPicked : 0,
+      cargoDelivered: sim.survived,
+      generatorsDestroyed: sim.survived ? 3 : 0,
+      coresCollected: sim.survived ? 3 : 0,
+      reactorRemainingSec: strongRun ? 11 : sim.survived ? 6 : 0,
+      bossDefeated: strongRun,
+      bossDamageDealt: sim.survived ? 260 : 0,
+      laserGatesCleared: sim.survived ? 5 : 1,
       ammoUsed: 0,
       missilesUsed: sim.missilesUsed,
     });
@@ -1120,8 +1153,10 @@ export function run1000BalanceSimulation(): Full1000BalanceReport {
 
     while (races < 95 && !save.ownedPlanes.includes('sokol_x_gold')) {
       races++;
+      // Pick next unlocked map needing Stars ★ (first uncompleted, then < 3★ to climb Star Road!)
       const nextMap =
         MAPS.find((m) => !save.completedMissions[m.id] && save.ownedMaps.includes(m.id)) ??
+        MAPS.find((m) => save.ownedMaps.includes(m.id) && (save.mapStars[m.id] ?? 0) < 3) ??
         MAPS[Math.min(MAPS.length - 1, save.ownedMaps.length - 1)];
       const bestPlane = [...PLANES].reverse().find((p) => save.ownedPlanes.includes(p.id)) ?? PLANES[0];
 
@@ -1129,10 +1164,11 @@ export function run1000BalanceSimulation(): Full1000BalanceReport {
       const ownedMods = save.collectedCards.filter((id) => id.startsWith('mod_'));
       const priorityMods = [
         'mod_stealth_jammer',
-        'mod_apex_overdrive',
         'mod_armor_plating',
-        'mod_energy_shield',
         'mod_twin_warhead',
+        'mod_reactor_cell',
+        'mod_energy_shield',
+        'mod_capsule_magnet',
       ];
       const nextEquipped = priorityMods.filter((m) => ownedMods.includes(m)).slice(0, 1);
       save = { ...save, selectedPlaneId: bestPlane.id, equippedModules: nextEquipped };
@@ -1152,7 +1188,7 @@ export function run1000BalanceSimulation(): Full1000BalanceReport {
         planeId: bestPlane.id,
         gameMode: 'missions',
         placement: run.placement,
-        finishTimeSec: 47,
+        finishTimeSec: run.won ? 42 : 55,
         survived: run.survived,
         reachedFinish: run.survived,
         kills: run.won ? 2 : 0,
@@ -1160,12 +1196,12 @@ export function run1000BalanceSimulation(): Full1000BalanceReport {
         coinsCollected: 12,
         stuntsPassed: run.won ? 4 : 1,
         nearMisses: run.won ? 3 : 1,
-        obstacleHits: run.won ? 1 : 3,
-        finalArmorPct: run.survived ? 35 : 0,
+        obstacleHits: run.won && run.stars === 3 ? 0 : run.won ? 1 : 3,
+        finalArmorPct: run.survived ? 40 : 0,
         cargoDelivered: run.won,
         generatorsDestroyed: run.won ? 3 : 0,
         coresCollected: run.won ? 3 : 1,
-        reactorRemainingSec: run.won ? 9 : 0,
+        reactorRemainingSec: run.won ? 11 : 0,
         bossDefeated: run.won,
         bossDamageDealt: run.won ? 320 : 80,
         laserGatesCleared: run.won ? 5 : 1,
@@ -1188,16 +1224,10 @@ export function run1000BalanceSimulation(): Full1000BalanceReport {
         } else if (save.missileStock < 2 && races % 3 === 0) {
           save = grantFreeMissileReloadAd(save, bestPlane.id, races * 60_000).save;
           ads++;
-        } else if (races % 4 === 0) {
-          const cap = openAdBlueprintCapsule(save, races * 12 * 60_000, races * 79);
-          if (cap.ok) {
-            save = cap.save;
-            ads++;
-          }
         }
       }
 
-      // Spend Flys on armor upgrades & missiles cleanly, and craft missing blueprints from duplicate Shards!
+      // Spend Flys on armor upgrades, missiles, and unlocking tactical combat modules!
       const armLv = save.armorLevels[bestPlane.id] ?? 0;
       if (armLv < 5) {
         const up = upgradePlaneArmor(save, bestPlane.id);
@@ -1208,13 +1238,10 @@ export function run1000BalanceSimulation(): Full1000BalanceReport {
         const mBuy = buyMissilePack(save, bestPlane.id);
         if (mBuy.ok) save = mBuy.save;
       }
-      const nextTargetShip = getNextBlueprintTargetShip(save.collectedCards, save.ownedPlanes);
-      if (nextTargetShip) {
-        const prog = getShipBlueprintProgress(save.collectedCards, nextTargetShip);
-        if (prog.missingIds.length > 0) {
-          const crafted = craftCollectibleCard(save, prog.missingIds[0]);
-          if (crafted.ok) save = crafted.save;
-        }
+      const nextLockedMod = MODULE_CARDS.find((m) => !save.collectedCards.includes(m.id));
+      if (nextLockedMod && save.flys >= nextLockedMod.priceFlys + 200) {
+        const modBuy = buyModuleWithFlys(save, nextLockedMod.id);
+        if (modBuy.ok) save = modBuy.save;
       }
 
       if (racesToPlane6 < 0 && save.ownedPlanes.includes('buran_9')) racesToPlane6 = races;

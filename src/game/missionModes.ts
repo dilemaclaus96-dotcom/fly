@@ -16,10 +16,23 @@ export type MissionContractId =
   | 'laser_grid'
   | 'boss_helios';
 
+export type FinishLandmarkKind =
+  | 'stadium_arch'
+  | 'cargo_dock'
+  | 'energy_barrier'
+  | 'orbital_dome'
+  | 'boss_takedown_beacon'
+  | 'hyper_accelerator'
+  | 'beacon_tower'
+  | 'champion_chevrons'
+  | 'citadel_blast_doors'
+  | 'helios_boss_arena';
+
 export interface MissionContractDef {
   mapId: MapId;
   mapIndex: number;
   contractId: MissionContractId;
+  finishKind: FinishLandmarkKind;
   accentHex: string;
   badgeRu: string;
   badgeEn: string;
@@ -55,6 +68,7 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     mapId: 'canyon',
     mapIndex: 1,
     contractId: 'breakthrough',
+    finishKind: 'stadium_arch',
     accentHex: '#38e8ff',
     badgeRu: 'ГОНКА · ПРОРЫВ',
     badgeEn: 'RACE · BREAKTHROUGH',
@@ -87,6 +101,7 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     mapId: 'emerald_bay',
     mapIndex: 2,
     contractId: 'contraband',
+    finishKind: 'cargo_dock',
     accentHex: '#ff9a55',
     badgeRu: 'ПЕРЕХВАТ ГРУЗА',
     badgeEn: 'CARGO HEIST',
@@ -119,6 +134,7 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     mapId: 'alpine',
     mapIndex: 3,
     contractId: 'shield_breach',
+    finishKind: 'energy_barrier',
     accentHex: '#f43f5e',
     badgeRu: 'ШТУРМ ЩИТА',
     badgeEn: 'SHIELD ASSAULT',
@@ -151,6 +167,7 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     mapId: 'glacier',
     mapIndex: 4,
     contractId: 'meteor_storm',
+    finishKind: 'orbital_dome',
     accentHex: '#5df4e6',
     badgeRu: 'ВЫЖИВАНИЕ · ШТОРМ',
     badgeEn: 'SURVIVAL · STORM',
@@ -183,6 +200,7 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     mapId: 'sunset_city',
     mapIndex: 5,
     contractId: 'fugitive_hunt',
+    finishKind: 'boss_takedown_beacon',
     accentHex: '#fbbf24',
     badgeRu: 'ПОГОНЯ 1 НА 1',
     badgeEn: '1v1 PURSUIT',
@@ -215,6 +233,7 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     mapId: 'sahara',
     mapIndex: 6,
     contractId: 'reactor_drain',
+    finishKind: 'hyper_accelerator',
     accentHex: '#38bdf8',
     badgeRu: 'ТАЙМЕР РЕАКТОРА',
     badgeEn: 'REACTOR TIMER',
@@ -233,8 +252,8 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     enableCargoHeist: false,
     generatorsRequired: 0,
     coresRequired: 0,
-    reactorStartSec: 26,
-    reactorRingBonusSec: 4.0,
+    reactorStartSec: 36,
+    reactorRingBonusSec: 5.0,
     eliminationIntervalSec: 0,
     bossHp: 0,
     laserGatesTarget: 0,
@@ -247,6 +266,7 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     mapId: 'neon_city',
     mapIndex: 7,
     contractId: 'core_evac',
+    finishKind: 'beacon_tower',
     accentHex: '#a855f7',
     badgeRu: 'СБОР 3 ЯДЕР',
     badgeEn: 'COLLECT 3 CORES',
@@ -279,6 +299,7 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     mapId: 'storm_sea',
     mapIndex: 8,
     contractId: 'elimination',
+    finishKind: 'champion_chevrons',
     accentHex: '#fb7185',
     badgeRu: 'НА ВЫЛЕТ · 12с',
     badgeEn: 'ELIMINATION · 12s',
@@ -311,6 +332,7 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     mapId: 'volcano',
     mapIndex: 9,
     contractId: 'laser_grid',
+    finishKind: 'citadel_blast_doors',
     accentHex: '#67e8f9',
     badgeRu: 'ЛАЗЕРНЫЙ КОРИДОР',
     badgeEn: 'LASER CORRIDOR',
@@ -343,6 +365,7 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     mapId: 'stratosphere',
     mapIndex: 10,
     contractId: 'boss_helios',
+    finishKind: 'helios_boss_arena',
     accentHex: '#ff245c',
     badgeRu: 'БОСС · ФИНАЛ',
     badgeEn: 'BOSS · FINALE',
@@ -664,20 +687,20 @@ export const GAME_MODE_META: Record<
     id: 'missions',
     titleRu: 'Миссии',
     titleEn: 'Missions',
-    shortRu: '10 уникальных заданий · Детали кораблей',
-    shortEn: '10 unique missions · Ship parts',
-    descRu: 'Проходи 10 разных миссий, собирай детали и открывай новые карты и корабли.',
-    descEn: 'Beat 10 distinct missions, collect ship parts, and unlock tracks & spacecraft.',
+    shortRu: '10 миссий · Разная длина и финиши · Звёзды ★',
+    shortEn: '10 missions · Unique finishes · Stars ★',
+    descRu: 'Зарабатывай звёзды ★ на 10 разных трассах, чтобы открыть новые корабли #4–#10.',
+    descEn: 'Earn Stars ★ across 10 unique missions to unlock spacecraft #4–#10.',
     accentHex: '#2563eb',
   },
   free_flight: {
     id: 'free_flight',
     titleRu: 'Свободный полёт',
     titleEn: 'Free Flight',
-    shortRu: 'Без давления · 3 светящиеся детали',
-    shortEn: 'Chill · 3 glowing ship parts',
-    descRu: 'Летай свободно по любой открытой планете и собирай светящиеся детали для новых кораблей!',
-    descEn: 'Explore any unlocked planet pressure-free and gather glowing ship parts!',
+    shortRu: 'Без давления · Поиск боевых модулей',
+    shortEn: 'Chill · Find combat modules',
+    descRu: 'Летай свободно по любой открытой планете и собирай контейнеры с боевыми модулями!',
+    descEn: 'Explore any unlocked planet pressure-free and hunt combat module crates!',
     accentHex: '#2563eb',
   },
   risk_run: {
@@ -686,8 +709,8 @@ export const GAME_MODE_META: Record<
     titleEn: 'Risk Run',
     shortRu: 'Зелёный — забрать · Красный ×2',
     shortEn: 'Green: Cash Out · Red: ×2',
-    descRu: 'Азартный режим на выносливость: выбери Зелёный портал (забрать всё) или Красный (дальше ×2)!',
-    descEn: 'Push-your-luck gauntlet: pick the Green Portal (bank haul) or Red Portal (push ×2)!',
+    descRu: 'Азартный забег на куш Flys и модули: Зелёный портал (забрать) или Красный (дальше ×2)!',
+    descEn: 'Push-your-luck Flys & modules run: Green Portal (cash out) or Red Portal (push ×2)!',
     accentHex: '#2563eb',
   },
 };

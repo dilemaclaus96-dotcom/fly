@@ -12,9 +12,13 @@ import {
 } from './obstaclePhysics';
 import {
   buildMapCargoNode,
-  createRealisticPortalGate,
   type CargoWorldNode,
 } from './cargoAndPortalVisuals';
+import { getMissionContractByMapId } from './missionModes';
+import {
+  createUniqueMapFinishLandmark,
+  type FinishLandmarkRuntime,
+} from './missionProps3d';
 import { resolveTrackMissilePickupCount } from './flightControlLogic';
 import {
   createGraphiteMetalMeteoriteTextures,
@@ -170,6 +174,7 @@ export interface BuiltWorld {
   militaryBlastEvents: MilitaryBlastEvent[];
   startLights: THREE.MeshBasicMaterial[];
   portalVortexUniforms: Array<{ uTime: { value: number } }>;
+  finishLandmark?: FinishLandmarkRuntime;
   cargoNode: CargoWorldNode;
   skyMesh: THREE.Mesh;
   waterTex: THREE.Texture | null;
@@ -2462,15 +2467,21 @@ export function buildRaceWorld(
     : null;
   const cryoCrystalGeo = isMap9CryoTurret ? new THREE.ConeGeometry(0.62, 3.6, 5) : null;
 
-  // 6. NO start portal (open deep-space launch!) + COLOSSAL mesmerizing astral finish jumpgate portal!
+  // 6. NO start portal (open deep-space launch!) + 10 UNIQUE map-specific 3D Finish Landmarks!
   void createStartFinishGantry;
   void lang;
   const finishPt = spline.getPointAt(0.992);
   const finishTan = spline.getTangentAt(0.992).normalize();
-  const finishGantry = createRealisticPortalGate(finishPt, finishTan, true, p.ringAccent || 0x38e8ff);
-  worldGroup.add(finishGantry.group);
+  const finishContract = getMissionContractByMapId(map.id);
+  const finishLandmark = createUniqueMapFinishLandmark(
+    finishContract.finishKind,
+    finishPt,
+    finishTan,
+    p.ringAccent || 0x38e8ff
+  );
+  worldGroup.add(finishLandmark.group);
 
-  const portalVortexUniforms = [finishGantry.vortexUniforms];
+  const portalVortexUniforms: Array<{ uTime: { value: number } }> = [];
 
   // Shared soft additive radial glow textures positioned BEHIND pickups & thrusters
   const makeRadialGlowTex = (inner: string, mid: string, outer: string) => {
@@ -2997,6 +3008,7 @@ export function buildRaceWorld(
     militaryBlastEvents,
     startLights: [],
     portalVortexUniforms,
+    finishLandmark,
     cargoNode,
     skyMesh,
     waterTex,

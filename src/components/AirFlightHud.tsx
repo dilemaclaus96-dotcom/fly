@@ -393,8 +393,8 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
               >
                 {hud.upcomingHint.kind === 'component_pickup'
                   ? lang === 'en'
-                    ? 'SHIP PART'
-                    : 'ДЕТАЛЬ КОРАБЛЯ'
+                    ? 'COMBAT MODULE'
+                    : 'БОЕВОЙ МОДУЛЬ'
                   : hud.upcomingHint.kind === 'core_pickup'
                   ? lang === 'en'
                     ? 'ENERGY CORE'

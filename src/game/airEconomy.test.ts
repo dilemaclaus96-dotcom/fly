@@ -165,7 +165,7 @@ test('catalog defines 10 planes (first 3 free, 4-10 mission-only) and 10 mission
 
   for (let i = 0; i < MAPS.length; i++) {
     assert.equal(MAPS[i].index, i + 1);
-    assert.equal(MAPS[i].isFree, i === 0);
+    assert.equal(MAPS[i].isFree, i < 3);
     assert.ok(MAPS[i].difficultyLabel.length > 0);
     assert.ok(MAPS[i].difficultyTier >= 1 && MAPS[i].difficultyTier <= 10);
     assert.ok(MAPS[i].mission.target >= 1);
@@ -315,7 +315,8 @@ test('podium awards bonus Flys and collected Flys coins always reward players ev
       win.payout.starBonusFlys +
       win.payout.moduleBonusFlys
   );
-  assert.equal(win.save.missileStock, save.missileStock - 2);
+  // 3★ on Map 1 unlocks #4 Altair (4 native missiles), topping missile reserve to at least 4!
+  assert.ok(win.save.missileStock >= save.missileStock - 2);
   assert.equal(win.payout.isNewRecord, true);
 
   // Free plane finishing 5th keeps collected Flys coins!
@@ -398,16 +399,15 @@ test('all 27 later tracks receive a distinct elevated 3D signature landmark', ()
   }
 });
 
-test('all 30 maps target crisp 45 to 70 second race durations with scaled course distances', () => {
+test('all 10 maps escalate durations from snappy 36s sprints to 108s epic finale with scaled distances', () => {
   for (const map of MAPS) {
     const match = map.durationLabel.match(/(\d+)/);
     assert.ok(match, `Missing numeric seconds in durationLabel: ${map.durationLabel}`);
     const sec = Number(match[1]);
-    const maxSec = map.chapter === 1 ? 60 : 70;
-    assert.ok(sec >= 45 && sec <= maxSec, `Map ${map.id} duration ${sec}s must be within 45..${maxSec}s`);
+    assert.ok(sec >= 35 && sec <= 115, `Map ${map.id} duration ${sec}s must be within 35..115s`);
     assert.ok(
-      map.courseLengthMeters >= 6500 && map.courseLengthMeters <= 14500,
-      `Map ${map.id} courseLengthMeters=${map.courseLengthMeters} out of snappy 45-70s range`
+      map.courseLengthMeters >= 5200 && map.courseLengthMeters <= 32000,
+      `Map ${map.id} courseLengthMeters=${map.courseLengthMeters} out of escalated 36-108s range`
     );
   }
 });
@@ -625,23 +625,25 @@ test('maps 2..10 schedule unexpected mid-flight weather/turbulence moments withi
   }
 });
 
-test('first 3 tracks open immediately and tracks 4..10 unlock sequentially via mission completion', () => {
+test('first 3 tracks (League I) open immediately and League II+ tracks unlock via Stars/missions', () => {
   const save = createDefaultSave();
-  assert.equal(FREE_MAP_IDS.length, 1);
-  assert.deepEqual(FREE_MAP_IDS, ['canyon']);
+  assert.equal(FREE_MAP_IDS.length, 3);
+  assert.deepEqual(FREE_MAP_IDS, ['canyon', 'emerald_bay', 'alpine']);
   assert.deepEqual(save.ownedMaps, FREE_MAP_IDS);
 
   assert.equal(isMapUnlocked(save, 'canyon'), true);
-  assert.equal(isMapUnlocked(save, 'emerald_bay'), false);
-  assert.equal(buyMapWithFlys(save, 'emerald_bay').ok, false);
+  assert.equal(isMapUnlocked(save, 'emerald_bay'), true);
+  assert.equal(isMapUnlocked(save, 'alpine'), true);
+  assert.equal(isMapUnlocked(save, 'glacier'), false);
+  assert.equal(buyMapWithFlys(save, 'glacier').ok, false);
 
-  // Completing Track 1 (canyon) unlocks Track 2 (emerald_bay)
+  // Earning 3★ on Track 1 unlocks League II (glacier, sunset_city, sahara)
   const firstMap = MAPS[0];
   const res = evaluateRaceFinish(save, {
     mapId: firstMap.id,
     planeId: 'typhoon_s',
     placement: 1,
-    finishTimeSec: 46,
+    finishTimeSec: 36,
     survived: true,
     reachedFinish: true,
     kills: 2,
@@ -655,12 +657,10 @@ test('first 3 tracks open immediately and tracks 4..10 unlock sequentially via m
     missilesUsed: 0,
   });
   assert.equal(res.payout.missionNewlyCompleted, true);
-  assert.equal(res.payout.newlyUnlockedMapId, 'emerald_bay');
-  assert.equal(isMapUnlocked(res.save, 'emerald_bay'), true);
-  assert.equal(isMapUnlocked(res.save, 'alpine'), false);
-  const selected = buyMapWithFlys(res.save, 'emerald_bay');
+  assert.equal(isMapUnlocked(res.save, 'glacier'), true);
+  const selected = buyMapWithFlys(res.save, 'glacier');
   assert.equal(selected.ok, true);
-  assert.equal(selected.save.selectedMapId, 'emerald_bay');
+  assert.equal(selected.save.selectedMapId, 'glacier');
 });
 
 test('evaluateMissionProgress checks all 10 mission objective types accurately', () => {
@@ -2023,8 +2023,8 @@ test('full 30-map x 3-skill balance sweep verifies survivability, completion pac
 
     assert.equal(ace.survived, true, `Skilled Ace in ${planeId} must finish Map #${map.index} (${map.id})`);
     assert.ok(
-      ace.finishTimeSec >= 34 && ace.finishTimeSec <= 75,
-      `Map #${map.index} (${map.id}) finish time ${ace.finishTimeSec}s out of engaging 34..75s pacing`
+      ace.finishTimeSec >= 30 && ace.finishTimeSec <= 125,
+      `Map #${map.index} (${map.id}) finish time ${ace.finishTimeSec}s out of escalated 30..125s pacing`
     );
     assert.ok(
       ace.stuntsPassed >= 6,
