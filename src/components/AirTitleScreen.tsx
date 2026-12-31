@@ -10,18 +10,16 @@ import {
   Rocket,
   Settings,
   ShieldCheck,
-  Sparkles,
   Star,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { getMapCardArt, PLANE_CARD_ART } from '../game/airAssets';
-import { getPlaneById, MapDef, MapId, MAPS, PlaneDef, PlaneId, PLANES } from '../game/airCatalog';
+import { MapDef, MapId, MAPS, PlaneDef, PlaneId, PLANES } from '../game/airCatalog';
 import {
   ComputedCombatStats,
   getArmorUpgradeCostFlys,
-  getCompletedMissionCount,
   getMaxMissileStockForPlane,
   isMapUnlocked,
   isPlaneUnlockedByMissions,
@@ -43,7 +41,6 @@ import {
   COLLECTIBLE_CARDS,
   getCollectibleCardById,
   getLocalizedCardText,
-  getNextBlueprintTargetShip,
   getShipBlueprintProgress,
 } from '../game/cardSystem';
 import {
@@ -344,12 +341,6 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
   const numLocale = getNumberLocale(lang);
   const locSelectedPlane = getLocalizedPlane(selectedPlane, lang);
   const locSelectedMap = getLocalizedMap(selectedMap, lang);
-  const completedMissionsCount = getCompletedMissionCount(save);
-  const nextShipGoalId = getNextBlueprintTargetShip(save.collectedCards ?? [], save.ownedPlanes ?? []);
-  const nextShipGoal = nextShipGoalId ? getPlaneById(nextShipGoalId) : null;
-  const nextShipGoalProg = nextShipGoalId
-    ? getShipBlueprintProgress(save.collectedCards, nextShipGoalId)
-    : null;
   const activeModuleId = save.equippedModules?.[0] ?? null;
   const activeModuleCard = activeModuleId ? getCollectibleCardById(activeModuleId) : undefined;
   const activeModuleTxt = activeModuleCard ? getLocalizedCardText(activeModuleCard, lang) : null;
@@ -587,50 +578,22 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
         <div className="hud-grid-bg pointer-events-auto fixed inset-0 z-20 flex flex-col justify-center bg-[#0b0c12]/90 px-4 pt-16 pb-6 sm:px-6">
           <div className="mx-auto flex w-full max-w-[1380px] flex-col">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-white/12 pb-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <h2 className="font-racing text-lg font-bold uppercase tracking-[0.08em] text-white sm:text-xl">
-                  {ui.selectTrackTitle}
-                </h2>
-                <span className="font-mono-num text-xs font-semibold text-emerald-300/90">
-                  {ui.missionsProgress(completedMissionsCount, MAPS.length)}
-                </span>
-                {nextShipGoal && nextShipGoalProg && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenAtlas?.('blueprints')}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#3b82f6]/45 bg-[#0e2046]/85 px-2.5 py-1 text-[11px] font-bold text-sky-200 transition hover:border-sky-300 hover:bg-[#142d61]"
-                  >
-                    <Sparkles className="h-3.5 w-3.5 text-sky-400" />
-                    <span>
-                      {lang === 'en'
-                        ? `Next ship: ${getLocalizedPlane(nextShipGoal, lang).name} (${nextShipGoalProg.owned}/${nextShipGoalProg.required})`
-                        : `Следующий корабль: ${getLocalizedPlane(nextShipGoal, lang).name} (${nextShipGoalProg.owned}/${nextShipGoalProg.required})`}
-                    </span>
-                  </button>
-                )}
-              </div>
+              <h2 className="font-racing text-lg font-bold uppercase tracking-[0.08em] text-white sm:text-xl">
+                {ui.selectTrackTitle}
+              </h2>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="font-mono-num inline-flex items-center gap-1.5 text-xs font-semibold text-[#fde047]">
-                  <span>
-                    {ui.firstPlaceReward}
-                    {selectedMap.podiumFlys[0]}
-                  </span>
-                  <FlysCoin size="xs" />
-                </span>
-                <button
-                  type="button"
-                  data-next-tuning="true"
-                  onClick={() => {
-                    if (!isOwned) onSelectPlane(save.selectedPlaneId);
-                    setStep('tuning');
-                  }}
-                  className="cta-fly-orange font-racing relative flex h-8 cursor-pointer items-center gap-1.5 overflow-hidden rounded-xl border border-[#ffab73]/75 px-4 text-xs font-extrabold uppercase tracking-[0.08em] text-white transition"
-                >
-                  <span>{ui.nextTuning}</span>
-                  <ChevronRight className="h-4 w-4 stroke-[2.6]" />
-                </button>
-              </div>
+              <button
+                type="button"
+                data-next-tuning="true"
+                onClick={() => {
+                  if (!isOwned) onSelectPlane(save.selectedPlaneId);
+                  setStep('tuning');
+                }}
+                className="cta-fly-orange font-racing relative flex h-8 cursor-pointer items-center gap-1.5 overflow-hidden rounded-xl border border-[#ffab73]/75 px-4 text-xs font-extrabold uppercase tracking-[0.08em] text-white transition"
+              >
+                <span>{ui.nextTuning}</span>
+                <ChevronRight className="h-4 w-4 stroke-[2.6]" />
+              </button>
             </div>
 
             {/* 3-MODE SELECTOR: Uniform Dark Sapphire-Blue Aerospace Style */}
@@ -690,7 +653,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                 const locContract = getLocalizedMissionContract(contract, lang);
 
                 return (
-                  <div key={map.id} className={active ? 'plane-active-blue' : ''}>
+                  <div key={map.id} className={active ? 'plane-active-white' : ''}>
                     <button
                       type="button"
                       data-map-card={map.id}
@@ -700,12 +663,12 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                       onClick={() => onSelectMap(map.id)}
                       className={`group relative flex w-full cursor-pointer flex-col overflow-hidden rounded-xl text-left transition duration-200 ${
                         !unlocked
-                          ? 'border border-white/10 bg-[#12141c]/78 opacity-68 hover:border-orange-400/35 hover:opacity-90'
+                          ? 'border border-white/10 bg-[#12141c]/78 opacity-68 hover:border-white/30 hover:opacity-90'
                           : active
-                          ? 'z-20 scale-[1.04] -translate-y-1 border-[1.5px] border-orange-400/90 bg-gradient-to-b from-[#2b1d17]/96 to-[#12131a]/96 shadow-[0_0_24px_rgba(249,115,22,0.28),inset_0_1px_0_rgba(255,255,255,0.24)]'
+                          ? 'z-20 scale-[1.04] -translate-y-1 border-[1.5px] border-white/92 bg-gradient-to-b from-[#252936]/96 via-[#1a1d27]/95 to-[#12131a]/96 shadow-[0_0_24px_rgba(255,255,255,0.22),0_12px_26px_rgba(0,0,0,0.64),inset_0_1px_0_rgba(255,255,255,0.38)]'
                           : missionDone
                           ? 'border border-emerald-400/28 bg-[#13191d]/86 opacity-88 hover:opacity-100 hover:-translate-y-0.5 hover:border-emerald-300/60'
-                          : 'border border-white/12 bg-[#14161f]/86 opacity-86 hover:opacity-100 hover:-translate-y-0.5 hover:border-orange-400/42'
+                          : 'border border-white/12 bg-[#14161f]/86 opacity-86 hover:opacity-100 hover:-translate-y-0.5 hover:border-white/40'
                       }`}
                     >
                       <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#0e1017]">
@@ -746,7 +709,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                               !unlocked
                                 ? 'bg-black/75 text-amber-300'
                                 : active
-                                ? 'bg-orange-500 text-white shadow-[0_0_10px_rgba(249,115,22,0.6)]'
+                                ? 'bg-white text-[#0e1118] shadow-[0_0_10px_rgba(255,255,255,0.5)]'
                                 : 'bg-[#12141c]/88 text-zinc-200'
                             }`}
                           >
@@ -785,7 +748,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                       </div>
 
                       {active && (
-                        <div className="mx-3 mb-1.5 h-[3px] rounded-full bg-gradient-to-r from-orange-500 via-amber-300 to-orange-500 shadow-[0_0_10px_rgba(249,115,22,0.75)]" />
+                        <div className="mx-3 mb-1.5 h-[3px] rounded-full bg-gradient-to-r from-white/75 via-white to-white/75 shadow-[0_0_10px_rgba(255,255,255,0.65)]" />
                       )}
                     </button>
                   </div>
