@@ -143,7 +143,6 @@ import {
 } from './missionModes';
 import {
   createEnergyCoreMesh,
-  createHoloCardCapsuleMesh,
   createLaserGateBarrierMesh,
   createReactorRingMesh,
   createRiskTwinPortalsNode,
@@ -1606,37 +1605,7 @@ export class AirRaceEngine {
       return { pos: p, tangent: tan };
     };
 
-    // 1. Holographic Collectible Card Capsules (1 in Missions, 2 in Risk Run, 3 in Free Flight!)
-    const capsuleSlots: Array<[number, number, number]> =
-      this.gameMode === 'free_flight'
-        ? [
-            [0.26, -24, 9],
-            [0.54, 26, -7],
-            [0.80, -22, 11],
-          ]
-        : this.gameMode === 'risk_run'
-        ? [
-            [0.34, 22, 8],
-            [0.68, -24, -6],
-          ]
-        : [[0.58, this.mapDef.index % 2 === 0 ? 22 : -22, 8]];
-
-    capsuleSlots.forEach(([t, ox, oy], idx) => {
-      const { pos } = placeAt(t, ox, oy);
-      const accent = this.gameMode === 'risk_run' ? 0xff245c : idx % 2 === 0 ? 0x38e8ff : 0xc084fc;
-      const { group, innerCard, outerRing } = createHoloCardCapsuleMesh(accent);
-      group.position.copy(pos);
-      this.missionGroup.add(group);
-      this.holoCapsules.push({
-        id: idx + 1,
-        t,
-        pos: pos.clone(),
-        group,
-        innerCard,
-        outerRing,
-        collected: false,
-      });
-    });
+    // 1. Zero free floating crystals/module crates in flight (modules are bought with Flys in Hangar!)
 
     // 2. Mission-Specific Distinct 3D Objectives (Missions Mode Only)
     if (this.gameMode === 'missions') {
@@ -1863,8 +1832,8 @@ export class AirRaceEngine {
     this.eventBanner =
       gameMode === 'free_flight'
         ? this.lang === 'en'
-          ? 'FREE FLIGHT · FIND COMBAT MODULES!'
-          : 'СВОБОДНЫЙ ПОЛЁТ · ИЩИ БОЕВЫЕ МОДУЛИ!'
+          ? 'FREE FLIGHT · PRACTICE & FLYS!'
+          : 'СВОБОДНЫЙ ПОЛЁТ · ТРЕНИРОВКА И FLYS!'
         : gameMode === 'risk_run'
         ? this.lang === 'en'
           ? 'RISK RUN WAVE 1 · GREEN: CASH OUT / RED: ×2!'
@@ -1940,6 +1909,7 @@ export class AirRaceEngine {
       t.laserCoreMat.opacity = 0;
       t.muzzleFlashMats[0].color.setHex(0xff2d48);
       t.muzzleFlashMats[1].color.setHex(0xff2d48);
+      t.hp = t.maxHp;
       t.alive = true;
       t.group.visible = true;
     }
@@ -2339,17 +2309,20 @@ export class AirRaceEngine {
     const primaryTarget = this.lockedTarget || aliveTargets[0] || null;
     const secondaryTarget =
       aliveTargets.find((r) => r !== primaryTarget) || primaryTarget;
-    const fallbackTurret =
-      this.lockedTurret || this.findBestForwardTurret().turret;
+    const turretLookup = this.findBestForwardTurret();
+    const fallbackTurret = this.lockedTurret || turretLookup.turret;
     const fallbackDrone =
       !primaryTarget && !fallbackTurret
         ? this.lockedDrone || this.findBestForwardDrone().drone
         : null;
-    // On Shield Breach (Map 3), prioritize locking turrets-generators when turret is in sights!
-    const prioritizeTurret =
+    // Allow locking and firing missiles directly at shooting turrets on ANY map!
+    const isShieldBreach =
       this.gameMode === 'missions' &&
-      getMissionContractByMapId(this.mapDef.id).contractId === 'shield_breach' &&
-      Boolean(fallbackTurret);
+      getMissionContractByMapId(this.mapDef.id).contractId === 'shield_breach';
+    const prioritizeTurret =
+      Boolean(this.lockedTurret) ||
+      (isShieldBreach && Boolean(fallbackTurret)) ||
+      (Boolean(fallbackTurret) && (!primaryTarget || turretLookup.distM <= 260));
 
     const lateralOffsets = launchCount >= 2 ? [-1.95, 1.95] : [0];
 
@@ -3727,9 +3700,11 @@ export class AirRaceEngine {
     }
     const isBoss = this.bossRivalId !== null && rival.id === this.bossRivalId;
     const bossMul = this.stats.moduleBonuses?.bossDamageMul ?? 1;
+    // Base missile deals 105 vs Boss (2 missiles = 210 leaves a tense 30-50 HP sliver on 240/260 HP bosses).
+    // With Heavy Warhead (x1.65), 1 missile = 173 -> 2 missiles (346) completely destroy ANY boss!
     const appliedDmg =
       isBoss && fromMissile
-        ? Math.round(115 * bossMul)
+        ? Math.round(105 * bossMul)
         : dmg;
     rival.hp -= appliedDmg;
     if (isBoss) {
@@ -3906,31 +3881,6 @@ export class AirRaceEngine {
 
     if (this.reviveInvulnTimer > 0) {
       this.reviveInvulnTimer = Math.max(0, this.reviveInvulnTimer - rawDt);
-    }
-
-    // 1. Animate & Collect Holographic Card Capsules (Missions, Free Flight & Risk Run)
-    for (const cap of this.holoCapsules) {
-      if (cap.collected) continue;
-      cap.innerCard.rotation.y += rawDt * 2.2;
-      cap.outerRing.rotation.z += rawDt * 1.4;
-      cap.group.position.y = cap.pos.y + Math.sin(this.hangarClock * 2.6 + cap.id) * 1.5;
-
-      const pickupR = 16.5 * magnetMul;
-      if (pPos.distanceTo(cap.group.position) <= pickupR) {
-        cap.collected = true;
-        cap.group.visible = false;
-        this.cardsCollectedInFlight += 1;
-        this.nitroPct = Math.min(100, this.nitroPct + 18);
-        this.audio.playPurchaseFanfare();
-        this.showBanner(
-          this.lang === 'en'
-            ? `+1 COMBAT MODULE FOUND! (${this.cardsCollectedInFlight})`
-            : `+1 БОЕВОЙ МОДУЛЬ НАЙДЕН! (${this.cardsCollectedInFlight})`,
-          'gold',
-          1.7
-        );
-        this.emitHud();
-      }
     }
 
     // 2. Mission-Specific 3D Props & Timers
@@ -4972,7 +4922,10 @@ export class AirRaceEngine {
       getMissionContractByMapId(this.mapDef.id).contractId === 'shield_breach';
     const turretRes = canLock ? this.findBestForwardTurret() : { turret: null, distM: 0 };
     const lockRes = canLock ? this.findBestLockTarget() : { rival: null, distM: 0 };
-    if (isShieldBreach && turretRes.turret) {
+    if (
+      turretRes.turret &&
+      (isShieldBreach || !lockRes.rival || turretRes.distM <= Math.min(280, lockRes.distM + 45))
+    ) {
       this.lockedTurret = turretRes.turret;
       this.lockedTarget = null;
       this.lockedDrone = null;
@@ -5128,9 +5081,10 @@ export class AirRaceEngine {
     const magnetMul = this.stats.moduleBonuses?.pickupRadiusMul ?? 1;
     for (const g of this.world.gates) {
       if (g.passed) continue;
-      // True 3D free-flight proximity pickup — players can grab or loop back for rockets from any angle!
+      // True 3D free-flight proximity pickup — Missile Magnet strictly expands missile pickup range!
       const dist = pPos.distanceTo(g.center);
-      if (dist <= g.radius * 1.9 * magnetMul) {
+      const effectiveMagnet = g.kind === 'missile' ? magnetMul : 1;
+      if (dist <= g.radius * 1.9 * effectiveMagnet) {
         g.passed = true;
         g.group.visible = false;
         if (g.kind === 'missile') {
@@ -6450,6 +6404,26 @@ export class AirRaceEngine {
         for (const turret of this.world.turrets) {
           if (!turret.alive || !turret.group.visible) continue;
           if (m.mesh.position.distanceToSquared(turret.pos) < 165) {
+            // Standard missiles destroy turrets in 2 hits; Heavy Warhead (x1.65) destroys them in 1 hit!
+            const turretDmg = (this.stats.moduleBonuses?.bossDamageMul ?? 1) >= 1.5 ? 2 : 1;
+            turret.hp = Math.max(0, turret.hp - turretDmg);
+
+            if (turret.hp > 0) {
+              turret.beaconMat.color.setHex(0xff5500);
+              this.spawnExplosion(turret.pos, false);
+              this.audio.playExplosion(false);
+              this.showBanner(
+                this.lang === 'en'
+                  ? `TURRET DAMAGED (${turret.hp}/${turret.maxHp}) — HIT AGAIN!`
+                  : `ТУРЕЛЬ ПОВРЕЖДЕНА (${turret.hp}/${turret.maxHp}) — ДОБЕЙ РАКЕТОЙ!`,
+                'cyan',
+                1.35
+              );
+              this.emitHud();
+              detonated = true;
+              break;
+            }
+
             turret.alive = false;
             turret.group.visible = false;
             this.kills++;
@@ -6845,29 +6819,10 @@ export class AirRaceEngine {
     const str = getEngineStrings(this.lang);
     const dangerSurface = getMapSurfaceDangerKind(this.mapDef);
 
-    // 1. High-priority Collectible Ship Components, Energy Cores & Rockets ahead (single crisp top arrow!)
+    // 1. High-priority Energy Cores & Rockets ahead (single crisp top arrow!)
     if (this.playerRig) {
       const pPos = this.playerRig.root.position;
-      // 1a. Nearest glowing Ship Component capsule ahead
-      let bestComp: { dir: 'left' | 'right' | 'up' | 'down'; distM: number } | null = null;
-      for (const cap of this.holoCapsules) {
-        if (cap.collected) continue;
-        const rel = computeRelativeTargetDirection(pPos, this.playerForward, cap.group.position);
-        if (!rel.isAhead || rel.distM > 720) continue;
-        if (!bestComp || rel.distM < bestComp.distM) {
-          bestComp = { dir: rel.dir, distM: rel.distM };
-        }
-      }
-      if (bestComp) {
-        return {
-          kind: 'component_pickup',
-          dir: bestComp.dir,
-          distM: bestComp.distM,
-          label: this.lang === 'en' ? 'COMBAT MODULE' : 'БОЕВОЙ МОДУЛЬ',
-          tone: 'cyan',
-        };
-      }
-      // 1b. Nearest Quantum Energy Core (Map 7) ahead
+      // 1a. Nearest Quantum Energy Core (Map 7) ahead
       let bestCore: { dir: 'left' | 'right' | 'up' | 'down'; distM: number } | null = null;
       for (const prop of this.missionProps) {
         if (prop.resolved || prop.kind !== 'energy_core') continue;
@@ -7103,8 +7058,8 @@ export class AirRaceEngine {
     let missionObjectiveText = '';
     if (this.gameMode === 'free_flight') {
       missionObjectiveText = en
-        ? `FREE FLIGHT · CARDS ${this.cardsCollectedInFlight}/3`
-        : `СВОБОДНЫЙ ПОЛЁТ · КАРТЫ ${this.cardsCollectedInFlight}/3`;
+        ? 'FREE FLIGHT · OPEN CRUISE'
+        : 'СВОБОДНЫЙ ПОЛЁТ · СВОБОДНАЯ ТРАССА';
     } else if (this.gameMode === 'risk_run') {
       missionObjectiveText = en
         ? `WAVE ${this.riskRunWave} · ×${riskCfg.multiplier} · BANK ${this.riskRunAccumulatedFlys} F`

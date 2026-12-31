@@ -940,7 +940,7 @@ export function simulateMissionContractRun(opts: {
       : false;
   const bossDamageDealt =
     contract.bossHp > 0
-      ? Math.round(missilesUsedDefensively * 115 * mods.bossDamageMul * (0.75 + skill.missileHitAccuracy * 0.3))
+      ? Math.round(missilesUsedDefensively * 105 * mods.bossDamageMul * (0.75 + skill.missileHitAccuracy * 0.3))
       : 0;
   const bossDefeated =
     contract.bossHp > 0 && survived && bossDamageDealt >= contract.bossHp * 0.92;

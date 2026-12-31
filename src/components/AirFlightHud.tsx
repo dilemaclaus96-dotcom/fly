@@ -334,12 +334,11 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
           </div>
         </div>
 
-        {/* TOP-CENTER Single Crisp Directional Arrow for Ship Components, Energy Cores & Rockets */}
+        {/* TOP-CENTER Single Crisp Directional Arrow for Energy Cores & Rockets */}
         {hud.mode === 'playing' &&
           !hud.slowMoActive &&
           hud.upcomingHint &&
-          (hud.upcomingHint.kind === 'component_pickup' ||
-            hud.upcomingHint.kind === 'core_pickup' ||
+          (hud.upcomingHint.kind === 'core_pickup' ||
             hud.upcomingHint.kind === 'rocket_high' ||
             hud.upcomingHint.kind === 'rocket_low' ||
             hud.upcomingHint.kind === 'rocket_lava' ||
@@ -348,14 +347,12 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
             <div
               data-hud-rocket-top-indicator="true"
               className={`pointer-events-none absolute top-11 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-xl border bg-[#06132b]/88 px-3.5 py-1.5 shadow-[0_6px_22px_rgba(0,0,0,0.48)] backdrop-blur-md ${
-                hud.upcomingHint.kind === 'component_pickup'
-                  ? 'border-cyan-400/65'
-                  : hud.upcomingHint.kind === 'core_pickup'
+                hud.upcomingHint.kind === 'core_pickup'
                   ? 'border-fuchsia-400/65'
                   : 'border-amber-400/55'
               }`}
             >
-              {/* Single sleek directional arrow (replaces double chevron!) */}
+              {/* Single sleek directional arrow */}
               <span
                 className="flex items-center"
                 style={{
@@ -373,9 +370,7 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
                   <path
                     d="M12 4L19 14H14.5V20H9.5V14H5L12 4Z"
                     fill={
-                      hud.upcomingHint.kind === 'component_pickup'
-                        ? '#38e8ff'
-                        : hud.upcomingHint.kind === 'core_pickup'
+                      hud.upcomingHint.kind === 'core_pickup'
                         ? '#e879f9'
                         : '#fbbf24'
                     }
@@ -384,18 +379,12 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
               </span>
               <span
                 className={`font-mono-num text-[11px] font-bold tracking-wider uppercase ${
-                  hud.upcomingHint.kind === 'component_pickup'
-                    ? 'text-cyan-100'
-                    : hud.upcomingHint.kind === 'core_pickup'
+                  hud.upcomingHint.kind === 'core_pickup'
                     ? 'text-fuchsia-100'
                     : 'text-amber-100'
                 }`}
               >
-                {hud.upcomingHint.kind === 'component_pickup'
-                  ? lang === 'en'
-                    ? 'COMBAT MODULE'
-                    : 'БОЕВОЙ МОДУЛЬ'
-                  : hud.upcomingHint.kind === 'core_pickup'
+                {hud.upcomingHint.kind === 'core_pickup'
                   ? lang === 'en'
                     ? 'ENERGY CORE'
                     : 'ЭНЕРГОЯДРО'
@@ -407,7 +396,7 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
             </div>
           )}
 
-        {/* Compact Sapphire-Glass Mission Objective / Boss HP / Holo-Card Tracker */}
+        {/* Compact Sapphire-Glass Mission Objective / Boss HP Tracker */}
         {hud.mode === 'playing' && !hud.slowMoActive && hud.missionObjectiveText && (
           <div
             data-hud-mission-pill="true"
@@ -417,14 +406,6 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
               <span className="text-cyan-300/90">{hud.missionBadge}</span>
               <span className="h-2.5 w-px bg-white/15" />
               <span className="font-mono-num text-white">{hud.missionObjectiveText}</span>
-              {hud.cardsCollectedInFlight > 0 && (
-                <>
-                  <span className="h-2.5 w-px bg-white/15" />
-                  <span className="font-mono-num text-amber-300">
-                    +{hud.cardsCollectedInFlight} {lang === 'en' ? 'CARD' : 'КАРТА'}
-                  </span>
-                </>
-              )}
               {hud.energyShieldActive && (
                 <>
                   <span className="h-2.5 w-px bg-white/15" />

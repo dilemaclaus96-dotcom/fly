@@ -201,94 +201,93 @@ interface ModuleSeed {
 }
 
 /**
- * Exactly 6 unmistakable, high-impact Tactical Modules (1 active slot).
- * Unlocked either by picking up glowing module containers in flight (guided by 1 arrow!)
- * OR directly for Flys earned from flights/ads.
+ * Exactly 6 high-impact Combat Modules (1 active slot).
+ * All 6 modules are earned & purchased strictly with Flys (zero free drops in flight!).
  */
 const MODULE_SEEDS: ModuleSeed[] = [
+  {
+    moduleId: 'capsule_magnet',
+    rarity: 'rare',
+    accentHex: '#38bdf8',
+    priceFlys: 1200,
+    titleRu: 'Магнит ракет',
+    titleEn: 'Missile Magnet',
+    subtitleRu: '+80% радиус сбора',
+    subtitleEn: '+80% pickup range',
+    protectsRu: 'Притягивает ракеты на трассе издалека',
+    protectsEn: 'Pulls track missiles from 80% farther away',
+    descRu: 'Магнитное поле затягивает боевые ракеты на трассе с большого расстояния.',
+    descEn: 'Magnetic tractor field pulls pickup missiles from 80% farther away.',
+  },
   {
     moduleId: 'energy_shield',
     rarity: 'rare',
     accentHex: '#38bdf8',
-    priceFlys: 0,
+    priceFlys: 1800,
     titleRu: 'Энергощит',
     titleEn: 'Energy Shield',
     subtitleRu: 'Блокирует 1-й удар',
     subtitleEn: 'Blocks 1st hit',
-    protectsRu: 'Отбивает 1-ю ракету или столкновение',
-    protectsEn: 'Deflects 1st missile or asteroid impact',
-    descRu: 'Защитный купол полностью гасит первое попадание за вылет без потери брони.',
-    descEn: 'Energy dome fully absorbs the first hit every sortie with zero armor loss.',
-  },
-  {
-    moduleId: 'stealth_jammer',
-    rarity: 'epic',
-    accentHex: '#818cf8',
-    priceFlys: 450,
-    titleRu: 'Глушилка ПВО',
-    titleEn: 'ECM Jammer',
-    subtitleRu: '−30% урона врагов',
-    subtitleEn: '−30% enemy damage',
-    protectsRu: 'Сбивает лазеры турелей и врагов',
-    protectsEn: 'Deflects turret lasers & rival fire',
-    descRu: 'Поле помех уводит вражеский огонь в сторону, снижая входящий урон на 30%.',
-    descEn: 'Jamming waves bend enemy lasers off-target, cutting incoming damage by 30%.',
+    protectsRu: 'Срезает 1-ю вражескую ракету или удар',
+    protectsEn: 'Shears 1st incoming missile or hit',
+    descRu: 'Защитный купол срезает и полностью гасит первое попадание за вылет без потери брони.',
+    descEn: 'Hard energy dome shears the first incoming missile or impact with zero armor loss.',
   },
   {
     moduleId: 'armor_plating',
     rarity: 'epic',
     accentHex: '#60a5fa',
-    priceFlys: 500,
+    priceFlys: 2400,
     titleRu: 'Бронеплиты',
     titleEn: 'Armor Plating',
     subtitleRu: '+30% макс. броня',
     subtitleEn: '+30% max armor',
-    protectsRu: 'Усиленный титан против обломков и огня',
-    protectsEn: 'Reinforced titanium hull (+30% armor)',
-    descRu: 'Тяжёлые титановые пластины увеличивают максимальную броню любого корабля на +30%.',
-    descEn: 'Heavy titanium plates boost maximum armor by +30% on any spacecraft.',
+    protectsRu: 'Защищает корпус от ракет и огня турелей',
+    protectsEn: 'Protects hull against missiles & turret fire',
+    descRu: 'Титановые бронеплиты усиливают максимальную броню корабля на +30% против ракет и турелей.',
+    descEn: 'Reinforced titanium plates add +30% max armor against missiles and turrets.',
   },
   {
-    moduleId: 'capsule_magnet',
-    rarity: 'rare',
-    accentHex: '#22d3ee',
-    priceFlys: 400,
-    titleRu: 'Магнит',
-    titleEn: 'Loot Magnet',
-    subtitleRu: '+80% радиус сбора',
-    subtitleEn: '+80% pickup range',
-    protectsRu: 'Притягивает монеты, ракеты и модули',
-    protectsEn: 'Pulls Flys coins, missiles & modules',
-    descRu: 'Магнитное поле затягивает монеты Flys, ракеты и контейнеры с большого расстояния.',
-    descEn: 'Tractor field pulls coins, missiles, and glowing module crates from 80% farther.',
+    moduleId: 'stealth_jammer',
+    rarity: 'epic',
+    accentHex: '#818cf8',
+    priceFlys: 2900,
+    titleRu: 'Глушилка ПВО',
+    titleEn: 'ECM Jammer',
+    subtitleRu: '−30% урона врагов',
+    subtitleEn: '−30% enemy damage',
+    protectsRu: 'Сбивает лазеры турелей и огонь врагов',
+    protectsEn: 'Deflects turret lasers & enemy fire',
+    descRu: 'Поле помех уводит лазеры турелей и выстрелы соперников в сторону (−30% урона).',
+    descEn: 'Jamming waves bend turret lasers off-target, cutting incoming damage by 30%.',
   },
   {
     moduleId: 'reactor_cell',
     rarity: 'mythic',
     accentHex: '#34d399',
-    priceFlys: 600,
+    priceFlys: 3400,
     titleRu: 'Форсаж-реактор',
     titleEn: 'Turbo Reactor',
-    subtitleRu: '+35% нитро · +4% скорость',
-    subtitleEn: '+35% nitro · +4% speed',
-    protectsRu: 'Быстрый разгон и запас в утечке реактора',
-    protectsEn: 'Rapid boost surge + reactor time buffer',
-    descRu: 'Ускоряет заряд форсажа на 35%, добавляет +4% скорости и +4 сек в миссии «Утечка реактора».',
-    descEn: 'Boosts nitro recharge by 35%, adds +4% top speed, and gives +4s in Reactor Leak.',
+    subtitleRu: '+35% нитро · +5% скорость',
+    subtitleEn: '+35% nitro · +5% speed',
+    protectsRu: 'Мощный буст скорости и ускоренный заряд нитро',
+    protectsEn: 'Powerful speed surge & +35% faster boost charge',
+    descRu: 'Ускоряет заряд форсажа на 35%, добавляет +5% скорости и +4 сек в миссии «Утечка реактора».',
+    descEn: 'Boosts nitro recharge by 35%, adds +5% speed, and gives +4s in Reactor Leak.',
   },
   {
     moduleId: 'twin_warhead',
     rarity: 'legendary',
     accentHex: '#f59e0b',
-    priceFlys: 750,
+    priceFlys: 4800,
     titleRu: 'Боеголовка',
     titleEn: 'Heavy Warhead',
-    subtitleRu: '+2 ракеты · ×1.5 урон',
-    subtitleEn: '+2 missiles · ×1.5 dmg',
-    protectsRu: 'Пробивает боссов, турели и щиты ×1.5',
-    protectsEn: 'Crushes bosses, turrets & shields ×1.5',
-    descRu: 'Даёт +2 дополнительные ракеты на старт и усиливает урон по турелям и боссам на 50%.',
-    descEn: 'Loads +2 extra missiles at launch and deals +50% damage to turrets and bosses.',
+    subtitleRu: '+2 ракеты · ×1.65 урон',
+    subtitleEn: '+2 missiles · ×1.65 dmg',
+    protectsRu: 'Уничтожает боссов с 2 ракет и сносит турели',
+    protectsEn: 'Destroys bosses in 2 missiles & wrecks turrets',
+    descRu: 'Даёт +2 ракеты на старт, сносит турели с 1 ракеты и уничтожает босса ровно с 2 ракет.',
+    descEn: 'Loads +2 extra missiles, wrecks turrets in 1 hit, and destroys bosses in 2 missiles.',
   },
 ];
 
@@ -311,7 +310,7 @@ export const MODULE_CARDS: CollectibleCardDef[] = MODULE_SEEDS.map((mod, idx) =>
     moduleId: mod.moduleId,
     accentHex: mod.accentHex,
     priceFlys: mod.priceFlys,
-    imageSrc: `/assets/cards/modules/${cardId}.png?v=2`,
+    imageSrc: `/assets/cards/modules/${cardId}.png?v=3`,
     shardValue: meta.shardValue,
     craftCost: meta.craftCost,
   };
@@ -407,12 +406,12 @@ export function computeModuleBonuses(equippedModuleCardIds?: readonly string[]):
         break;
       case 'reactor_cell':
         out.nitroRegenMul *= 1.35;
-        out.speedBonusPct += 0.04;
+        out.speedBonusPct += 0.05;
         out.reactorTimeBonusSec += 4.0;
         break;
       case 'twin_warhead':
         out.extraStartingMissiles += 2;
-        out.bossDamageMul *= 1.50;
+        out.bossDamageMul *= 1.65;
         break;
     }
   }

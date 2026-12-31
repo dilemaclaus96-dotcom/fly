@@ -240,9 +240,9 @@ export function createDefaultSave(): PilotSave {
     completedMissions: {},
     mapStars: {},
     mapMedals: {},
-    collectedCards: ['mod_energy_shield'],
+    collectedCards: [],
     synthesisShards: 0,
-    equippedModules: ['mod_energy_shield'],
+    equippedModules: [],
     adCapsuleNextAtMs: 0,
     riskRunBestWave: 0,
     lastRewardedAdAtMs: 0,
@@ -324,8 +324,6 @@ export function loadPilotSave(): PilotSave {
           if (equippedModules.length >= MAX_EQUIPPED_MODULES) break;
         }
       }
-    } else if (collectedCardSet.has('mod_energy_shield')) {
-      equippedModules.push('mod_energy_shield');
     }
 
     const totalLoadedStars = Object.values(mapStars).reduce<number>((acc, s) => acc + (s ?? 0), 0);
@@ -917,8 +915,8 @@ export function buyModuleWithFlys(
       save,
       reason:
         lang === 'en'
-          ? `Need ${cost} Flys (or find it in flight!)`
-          : `Нужно ${cost} Flys (или найдите в полёте!)`,
+          ? `Need ${cost} Flys to unlock this module`
+          : `Нужно ${cost} Flys для покупки модуля`,
     };
   }
   const nextCollected = [...save.collectedCards, cardId];
@@ -1228,25 +1226,14 @@ export function evaluateRaceFinish(
     const moduleBonusFlys = Math.round(outcome.keptFlys * Math.max(0, moduleBonuses.coinBonusMul - 1));
     const totalFlys = outcome.keptFlys + moduleBonusFlys;
 
-    const rolled = rollCardDrops({
-      collectedCards: save.collectedCards,
-      ownedPlanes: save.ownedPlanes,
-      count: outcome.keptCards,
-      mapIndex: Math.min(10, Math.max(map.index, wave * 2)),
-      minRarity: waveCfg.minCardRarity,
-      seed: save.racesCompleted * 101 + wave * 37 + map.index * 13,
-    });
-
-    const nextOwnedPlanes = Array.from(
-      new Set<PlaneId>([...save.ownedPlanes, ...rolled.newlyUnlockedPlaneIds])
-    );
+    // Combat modules are purchased strictly with Flys — zero free module drops in Risk Run!
     const baseMissilesAfter = Math.max(0, save.missileStock - Math.max(0, input.missilesUsed));
     const nextSave: PilotSave = {
       ...save,
       flys: save.flys + totalFlys,
-      ownedPlanes: nextOwnedPlanes,
-      collectedCards: rolled.nextCollected,
-      synthesisShards: save.synthesisShards + rolled.totalShardsGained,
+      ownedPlanes: save.ownedPlanes,
+      collectedCards: save.collectedCards,
+      synthesisShards: save.synthesisShards,
       missileStock: Math.min(MAX_MISSILE_STOCK, baseMissilesAfter),
       totalKills: save.totalKills + input.kills,
       racesCompleted: save.racesCompleted + 1,
@@ -1271,9 +1258,9 @@ export function evaluateRaceFinish(
         stars: cashedOut ? (wave >= 3 ? 3 : wave >= 2 ? 2 : 1) : 0,
         prevBestStars: 0,
         newlyUnlockedMapId: null,
-        newlyUnlockedPlaneIds: rolled.newlyUnlockedPlaneIds,
-        cardDrops: rolled.drops,
-        shardsGained: rolled.totalShardsGained,
+        newlyUnlockedPlaneIds: [],
+        cardDrops: [],
+        shardsGained: 0,
         totalFlys,
         isNewRecord: cashedOut && wave > (save.riskRunBestWave ?? 0),
         gameMode: 'risk_run',
@@ -1396,26 +1383,15 @@ export function evaluateRaceFinish(
   const moduleBonusFlys = Math.round(baseSubtotal * extraMult);
   const totalFlys = baseSubtotal + moduleBonusFlys;
 
-  // Roll Combat Module unlocks ONLY from in-flight module containers (guided by 1 arrow!)
-  // or first-time 2★/3★ clear bonuses! Duplicate containers grant +180 Flys cleanly.
-  let totalContainers = Math.max(0, Math.round(input.cardsCollectedInFlight ?? 0));
-  if (!isFreeFlight && earnedStars >= 2 && earnedStars > prevBestStars && totalContainers === 0) {
-    totalContainers = 1;
-  }
-
-  const cardRoll = rollCardDrops({
-    collectedCards: save.collectedCards,
-    ownedPlanes: save.ownedPlanes,
-    count: totalContainers,
-    mapIndex: map.index,
-    seed:
-      save.racesCompleted * 193 +
-      map.index * 53 +
-      input.placement * 17 +
-      earnedStars * 7 +
-      Math.round(input.finishTimeSec * 10),
-  });
-  const totalFlysWithModuleBonus = totalFlys + cardRoll.bonusFlysFromDuplicates;
+  // Combat modules are purchased strictly with Flys — ZERO free module crystal drops in flight!
+  const cardRoll = {
+    drops: [] as CardDropItem[],
+    nextCollected: save.collectedCards,
+    totalShardsGained: 0,
+    bonusFlysFromDuplicates: 0,
+    newlyUnlockedPlaneIds: [] as PlaneId[],
+  };
+  const totalFlysWithModuleBonus = totalFlys;
 
   const prevBest = save.bestTimesSec[input.mapId];
   const isNewRecord =

@@ -62,9 +62,17 @@ test('Initial progression opens 3 starter ships (#1-#3) & League I (Maps 1-3) wh
   assert.equal(isTestDriveEligible(0, save.ownedPlanes, 'sokol_x_gold'), false);
 });
 
-test('6 high-impact Combat Modules with 1 active slot, Flys unlock, and real Vega artwork PNGs on disk', () => {
+test('6 high-impact Combat Modules with 1 active slot, zero free starters, serious Flys pricing, 2-missile boss kill math, and real Vega PNGs', () => {
   assert.equal(MODULE_CARDS.length, 6);
   assert.equal(MAX_EQUIPPED_MODULES, 1);
+
+  const fresh = createDefaultSave();
+  assert.deepEqual(fresh.collectedCards, [], 'Zero free combat modules at start');
+  assert.deepEqual(fresh.equippedModules, [], 'Zero equipped modules until purchased');
+
+  // Verify serious Flys pricing (1200..4800) with Heavy Warhead as top flagship module
+  const prices = MODULE_CARDS.map((m) => m.priceFlys);
+  assert.deepEqual(prices, [1200, 1800, 2400, 2900, 3400, 4800]);
 
   const imgPaths = new Set<string>();
   for (const mod of MODULE_CARDS) {
@@ -76,23 +84,45 @@ test('6 high-impact Combat Modules with 1 active slot, Flys unlock, and real Veg
     assert.equal(fs.existsSync(fullDiskPath), true, `Missing module PNG on disk: ${fullDiskPath}`);
   }
 
-  // Buy Armor Plating with Flys and auto-equip into the single active slot
-  const save = { ...createDefaultSave(), flys: 1500 };
-  const buyRes = buyModuleWithFlys(save, 'mod_armor_plating');
-  assert.equal(buyRes.ok, true);
-  assert.deepEqual(buyRes.save.equippedModules, ['mod_armor_plating']);
+  // Cannot buy Armor Plating (2400) with only 1500 Flys
+  assert.equal(buyModuleWithFlys({ ...fresh, flys: 1500 }, 'mod_armor_plating').ok, false);
 
-  const bonuses = computeModuleBonuses(buyRes.save.equippedModules);
+  // Buy Armor Plating (2400) & Energy Shield (1800) with Flys and verify 1-slot auto-equip + swap
+  const rich = { ...fresh, flys: 5000 };
+  const buyArmor = buyModuleWithFlys(rich, 'mod_armor_plating');
+  assert.equal(buyArmor.ok, true);
+  assert.equal(buyArmor.save.flys, 2600);
+  assert.deepEqual(buyArmor.save.equippedModules, ['mod_armor_plating']);
+
+  const bonuses = computeModuleBonuses(buyArmor.save.equippedModules);
   assert.equal(bonuses.firstHitShield, false);
   assert.ok(bonuses.armorBonusPct >= 0.30);
 
-  const statsWithMods = computePlaneCombatStats('strizh_1', buyRes.save);
+  const statsWithMods = computePlaneCombatStats('strizh_1', buyArmor.save);
   assert.ok(statsWithMods.maxArmor > PLANES[0].baseArmor);
 
-  // 1-click swap back to Energy Shield cleanly replaces the single slot
-  const swapRes = toggleEquipModuleCard(buyRes.save, 'mod_energy_shield');
+  const buyShield = buyModuleWithFlys(buyArmor.save, 'mod_energy_shield');
+  assert.equal(buyShield.ok, true);
+  assert.deepEqual(buyShield.save.equippedModules, ['mod_energy_shield']);
+
+  // 1-click swap back to Armor Plating cleanly replaces the single slot
+  const swapRes = toggleEquipModuleCard(buyShield.save, 'mod_armor_plating');
   assert.equal(swapRes.ok, true);
-  assert.deepEqual(swapRes.save.equippedModules, ['mod_energy_shield']);
+  assert.deepEqual(swapRes.save.equippedModules, ['mod_armor_plating']);
+
+  // Boss 2-missile math: without Warhead 2 missiles (210) leave a tense sliver on Fugitive (240) & Helios (260);
+  // with Heavy Warhead (x1.65), 2 missiles (346) completely destroy ANY boss!
+  const map5BossHp = getMissionContractByMapId('sunset_city').bossHp;
+  const map10BossHp = getMissionContractByMapId('stratosphere').bossHp;
+  assert.equal(map5BossHp, 240);
+  assert.equal(map10BossHp, 260);
+  const warheadBonuses = computeModuleBonuses(['mod_twin_warhead']);
+  assert.ok(2 * 105 < map5BossHp && 2 * 105 < map10BossHp, 'Base 2 missiles leave boss sliver');
+  assert.ok(
+    2 * Math.round(105 * warheadBonuses.bossDamageMul) >= map10BossHp,
+    'Heavy Warhead destroys both bosses in exactly 2 missiles'
+  );
+  assert.equal(computeModuleBonuses(['mod_reactor_cell']).reactorTimeBonusSec, 4);
 });
 
 test('All 10 maps have escalating durations (36s..108s), 10 unique 3D finishes, and Star Road unlocks #4 Altair at 3★', () => {
@@ -132,7 +162,7 @@ test('All 10 maps have escalating durations (36s..108s), 10 unique 3D finishes, 
   assert.equal(res.payout.stars, 3);
   assert.equal(isPlaneUnlockedByMissions(res.save, 'yastreb_m'), true);
   assert.equal(isMapUnlocked(res.save, 'glacier'), true);
-  assert.ok(res.payout.cardDrops.length >= 1, 'In-flight module crate unlocks a combat module');
+  assert.equal(res.payout.cardDrops.length, 0, 'Zero free module drops in flight — modules are bought strictly with Flys');
 
   // Map 3 Shield Breach: 3 generators + Top-2 earns 3★
   const s3 = evaluateMissionContractStars('alpine', {

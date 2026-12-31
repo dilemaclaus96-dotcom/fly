@@ -47,7 +47,6 @@ import {
   getShipStarProgress,
   isTestDriveEligible,
   MAX_TOTAL_STARS,
-  MODULE_CARDS,
 } from '../game/cardSystem';
 import {
   GAME_MODE_META,
@@ -352,7 +351,6 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
   const locSelectedPlane = getLocalizedPlane(selectedPlane, lang);
   const locSelectedMap = getLocalizedMap(selectedMap, lang);
   const totalStars = getTotalMissionStars(save);
-  const ownedModulesCount = MODULE_CARDS.filter((m) => (save.collectedCards ?? []).includes(m.id)).length;
   const activeModuleId = save.equippedModules?.[0] ?? null;
   const activeModuleCard = activeModuleId ? getCollectibleCardById(activeModuleId) : undefined;
   const activeModuleTxt = activeModuleCard ? getLocalizedCardText(activeModuleCard, lang) : null;
@@ -444,21 +442,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
 
           <span className="mx-1 h-5 w-px rounded-full bg-white/14" aria-hidden="true" />
 
-          <button
-            type="button"
-            data-step="atlas"
-            data-ui-sound="navigate"
-            onClick={() => onOpenAtlas?.('modules')}
-            className="font-racing flex cursor-pointer items-center gap-2 rounded-lg border border-[#3b82f6]/60 bg-[#102552]/90 px-3.5 py-1.5 text-xs font-bold uppercase tracking-[0.06em] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_2px_12px_rgba(37,99,235,0.28)] transition hover:border-sky-300 hover:bg-[#163370]"
-          >
-            <Cpu className="h-4 w-4 text-sky-300" />
-            <span>{lang === 'en' ? 'Modules' : 'Модули'}</span>
-            <span className="font-mono-num text-[11px] font-bold text-sky-200">
-              {ownedModulesCount}/{MODULE_CARDS.length}
-            </span>
-          </button>
-
-          <span className="font-mono-num ml-1 hidden items-center gap-1 rounded-lg border border-[#fde047]/30 bg-[#fde047]/10 px-2.5 py-1 text-[11px] font-extrabold text-[#fde047] sm:inline-flex">
+          <span className="font-mono-num inline-flex items-center gap-1 rounded-lg border border-[#fde047]/35 bg-[#fde047]/12 px-2.5 py-1 text-[11px] font-extrabold text-[#fde047]">
             <Star className="h-3.5 w-3.5 fill-[#fde047] text-[#fde047]" />
             <span>
               {totalStars}/{MAX_TOTAL_STARS}
@@ -1127,7 +1111,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                         data-upgrade-armor="true"
                         disabled={armorLevel >= MAX_ARMOR_LEVEL}
                         onClick={onUpgradeArmor}
-                        className="font-mono-num inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-sky-300/70 bg-gradient-to-b from-sky-400 via-sky-500 to-sky-700 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-[0_4px_14px_rgba(56,189,248,0.34),inset_0_1px_0_rgba(255,255,255,0.42)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:border-white/12 disabled:bg-none disabled:bg-white/5 disabled:text-white/40 disabled:shadow-none"
+                        className="font-mono-num inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-sky-300/75 bg-gradient-to-b from-sky-400 via-sky-500 to-sky-700 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-[0_4px_14px_rgba(56,189,248,0.38),inset_0_1px_0_rgba(255,255,255,0.48)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:border-lime-300/90 disabled:from-[#65f97c] disabled:via-[#22c55e] disabled:to-[#15803d] disabled:text-[#032210] disabled:shadow-[0_4px_16px_rgba(74,222,128,0.46),inset_0_1px_0_rgba(255,255,255,0.7)]"
                       >
                         {armorLevel >= MAX_ARMOR_LEVEL ? (
                           <span>{ui.maxBadge}</span>
@@ -1213,7 +1197,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                             data-buy-missiles="true"
                             disabled={stockFull}
                             onClick={onBuyMissiles}
-                            className="font-mono-num inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-sky-300/70 bg-gradient-to-b from-sky-400 via-sky-500 to-sky-700 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-[0_4px_14px_rgba(56,189,248,0.34),inset_0_1px_0_rgba(255,255,255,0.42)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:border-emerald-400/35 disabled:bg-none disabled:bg-emerald-500/12 disabled:text-emerald-300 disabled:shadow-none"
+                            className="font-mono-num inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-sky-300/75 bg-gradient-to-b from-sky-400 via-sky-500 to-sky-700 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-[0_4px_14px_rgba(56,189,248,0.38),inset_0_1px_0_rgba(255,255,255,0.48)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:border-lime-300/90 disabled:from-[#65f97c] disabled:via-[#22c55e] disabled:to-[#15803d] disabled:text-[#032210] disabled:shadow-[0_4px_18px_rgba(74,222,128,0.5),inset_0_1px_0_rgba(255,255,255,0.72)]"
                           >
                             {stockFull ? (
                               <span>{ui.fullBadge}</span>
@@ -1278,10 +1262,10 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                           <img
                             src={activeModuleCard.imageSrc}
                             alt={activeModuleTxt?.title ?? ''}
-                            className="h-10 w-16 shrink-0 rounded-lg border border-sky-400/45 object-cover shadow-[0_0_12px_rgba(56,189,248,0.25)]"
+                            className="h-10 w-16 shrink-0 rounded-lg border border-white/20 object-cover shadow-[0_4px_14px_rgba(0,0,0,0.48)]"
                           />
                         ) : (
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#3b82f6]/40 bg-[#0e2046]/80 text-sky-300">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/12 bg-white/[0.05] text-sky-300">
                             <Cpu className="h-5 w-5" />
                           </div>
                         )}
@@ -1311,10 +1295,19 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
 
                       <button
                         type="button"
+                        data-open-modules="true"
                         onClick={() => onOpenAtlas?.('modules')}
-                        className="font-racing inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-[#3b82f6]/65 bg-[#122652] px-3 py-1.5 text-[11px] font-extrabold uppercase text-sky-100 transition hover:bg-[#193570]"
+                        className="font-racing inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-sky-300/75 bg-gradient-to-b from-sky-400 via-sky-500 to-sky-700 px-3.5 py-1.5 text-xs font-extrabold uppercase tracking-[0.04em] text-white shadow-[0_4px_14px_rgba(56,189,248,0.38),inset_0_1px_0_rgba(255,255,255,0.48)] transition hover:brightness-110 active:scale-[0.98]"
                       >
-                        <span>{lang === 'en' ? 'CHANGE' : 'СМЕНИТЬ'}</span>
+                        <span>
+                          {activeModuleTxt
+                            ? lang === 'en'
+                              ? 'CHANGE'
+                              : 'СМЕНИТЬ'
+                            : lang === 'en'
+                            ? 'SELECT'
+                            : 'ВЫБРАТЬ'}
+                        </span>
                       </button>
                     </div>
 
@@ -1323,8 +1316,8 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                       onClick={() => onOpenAtlas?.('modules')}
                       className={`flex w-full cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-semibold transition ${
                         activeModuleTxt
-                          ? 'border-sky-400/35 bg-[#0c1c3b]/85 text-sky-200 hover:border-sky-300'
-                          : 'border-dashed border-white/15 bg-white/[0.03] text-zinc-400 hover:text-zinc-200'
+                          ? 'border-white/14 bg-white/[0.05] text-zinc-100 hover:border-sky-300/55 hover:bg-white/[0.08]'
+                          : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:border-sky-300/40 hover:text-zinc-200'
                       }`}
                     >
                       <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-sky-400" />
@@ -1332,8 +1325,8 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                         {activeModuleTxt
                           ? activeModuleTxt.protects ?? activeModuleTxt.desc
                           : lang === 'en'
-                          ? 'Select 1 combat module for extra shield or power'
-                          : 'Выбери 1 боевой модуль для щита или усиления'}
+                          ? 'Buy & equip 1 combat module for shield or firepower'
+                          : 'Купи и поставь 1 боевой модуль для щита или усиления'}
                       </span>
                     </button>
                   </div>

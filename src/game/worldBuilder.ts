@@ -118,6 +118,8 @@ export interface TurretNode {
   laserFlashTimer: number;
   hoverBaseY: number;
   hoverPhase: number;
+  hp: number;
+  maxHp: number;
   alive: boolean;
 }
 
@@ -2827,6 +2829,8 @@ export function buildRaceWorld(
       laserFlashTimer: 0,
       hoverBaseY: turretPos.y,
       hoverPhase: ti * 1.45,
+      hp: 2,
+      maxHp: 2,
       alive: true,
     });
   }
