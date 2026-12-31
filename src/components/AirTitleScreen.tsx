@@ -3,20 +3,21 @@ import {
   ChevronLeft,
   ChevronRight,
   Cpu,
-  Flame,
   Globe,
   Lock,
   PlayCircle,
   Plus,
   Rocket,
   Settings,
+  ShieldCheck,
+  Sparkles,
   Star,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { getMapCardArt, PLANE_CARD_ART } from '../game/airAssets';
-import { MapDef, MapId, MAPS, PlaneDef, PlaneId, PLANES } from '../game/airCatalog';
+import { getPlaneById, MapDef, MapId, MAPS, PlaneDef, PlaneId, PLANES } from '../game/airCatalog';
 import {
   ComputedCombatStats,
   getArmorUpgradeCostFlys,
@@ -42,8 +43,8 @@ import {
   COLLECTIBLE_CARDS,
   getCollectibleCardById,
   getLocalizedCardText,
+  getNextBlueprintTargetShip,
   getShipBlueprintProgress,
-  MAX_EQUIPPED_MODULES,
 } from '../game/cardSystem';
 import {
   GAME_MODE_META,
@@ -344,6 +345,14 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
   const locSelectedPlane = getLocalizedPlane(selectedPlane, lang);
   const locSelectedMap = getLocalizedMap(selectedMap, lang);
   const completedMissionsCount = getCompletedMissionCount(save);
+  const nextShipGoalId = getNextBlueprintTargetShip(save.collectedCards ?? [], save.ownedPlanes ?? []);
+  const nextShipGoal = nextShipGoalId ? getPlaneById(nextShipGoalId) : null;
+  const nextShipGoalProg = nextShipGoalId
+    ? getShipBlueprintProgress(save.collectedCards, nextShipGoalId)
+    : null;
+  const activeModuleId = save.equippedModules?.[0] ?? null;
+  const activeModuleCard = activeModuleId ? getCollectibleCardById(activeModuleId) : undefined;
+  const activeModuleTxt = activeModuleCard ? getLocalizedCardText(activeModuleCard, lang) : null;
   const chapterMaps = MAPS;
   const selectedBadgeText = lang === 'en' ? 'ACTIVE' : 'ВЫБРАН';
 
@@ -578,13 +587,27 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
         <div className="hud-grid-bg pointer-events-auto fixed inset-0 z-20 flex flex-col justify-center bg-[#0b0c12]/90 px-4 pt-16 pb-6 sm:px-6">
           <div className="mx-auto flex w-full max-w-[1380px] flex-col">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-white/12 pb-3">
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <h2 className="font-racing text-lg font-bold uppercase tracking-[0.08em] text-white sm:text-xl">
                   {ui.selectTrackTitle}
                 </h2>
                 <span className="font-mono-num text-xs font-semibold text-emerald-300/90">
                   {ui.missionsProgress(completedMissionsCount, MAPS.length)}
                 </span>
+                {nextShipGoal && nextShipGoalProg && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenAtlas?.('blueprints')}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#3b82f6]/45 bg-[#0e2046]/85 px-2.5 py-1 text-[11px] font-bold text-sky-200 transition hover:border-sky-300 hover:bg-[#142d61]"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-sky-400" />
+                    <span>
+                      {lang === 'en'
+                        ? `Next ship: ${getLocalizedPlane(nextShipGoal, lang).name} (${nextShipGoalProg.owned}/${nextShipGoalProg.required})`
+                        : `Следующий корабль: ${getLocalizedPlane(nextShipGoal, lang).name} (${nextShipGoalProg.owned}/${nextShipGoalProg.required})`}
+                    </span>
+                  </button>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
@@ -610,8 +633,8 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
               </div>
             </div>
 
-            {/* 3-MODE SELECTOR: Миссии / Свободный полёт / Куш-забег */}
-            <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {/* 3-MODE SELECTOR: Uniform Dark Sapphire-Blue Aerospace Style */}
+            <div className="mb-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               {(['missions', 'free_flight', 'risk_run'] as GameMode[]).map((modeId) => {
                 const meta = GAME_MODE_META[modeId];
                 const activeMode = (save.selectedMode ?? 'missions') === modeId;
@@ -622,33 +645,31 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                     type="button"
                     data-game-mode={modeId}
                     onClick={() => onSelectMode(modeId)}
-                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition ${
+                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition duration-150 ${
                       activeMode
-                        ? 'border-white/75 bg-white/[0.11] shadow-[0_0_22px_rgba(255,255,255,0.14)]'
-                        : 'border-white/12 bg-[#131724]/85 opacity-80 hover:opacity-100 hover:border-white/30'
+                        ? 'border-[#3b82f6]/90 bg-gradient-to-br from-[#102552]/95 via-[#0d1d42]/95 to-[#09142e]/95 shadow-[0_0_22px_rgba(37,99,235,0.34),inset_0_1px_0_rgba(147,197,253,0.28)]'
+                        : 'border-[#1e3a6e]/45 bg-[#0b1326]/86 opacity-82 hover:opacity-100 hover:border-[#3b82f6]/55 hover:bg-[#0e1934]/92'
                     }`}
-                    style={
-                      activeMode
-                        ? { borderColor: meta.accentHex, boxShadow: `0 0 22px ${meta.accentHex}38` }
-                        : undefined
-                    }
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <span
-                          className="h-2 w-2 shrink-0 rounded-full"
-                          style={{ backgroundColor: meta.accentHex }}
+                          className={`h-2 w-2 shrink-0 rounded-full transition ${
+                            activeMode
+                              ? 'bg-[#38bdf8] shadow-[0_0_8px_rgba(56,189,248,0.85)]'
+                              : 'bg-[#3b82f6]/55'
+                          }`}
                         />
                         <span className="font-racing truncate text-xs font-extrabold uppercase tracking-[0.06em] text-white">
                           {en ? meta.titleEn : meta.titleRu}
                         </span>
                       </div>
-                      <p className="mt-0.5 truncate text-[10px] text-zinc-300">
+                      <p className="mt-0.5 truncate text-[10px] text-slate-300">
                         {en ? meta.shortEn : meta.shortRu}
                       </p>
                     </div>
                     {modeId === 'risk_run' && save.riskRunBestWave > 0 && (
-                      <span className="font-mono-num shrink-0 rounded-md border border-rose-400/45 bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold text-rose-200">
+                      <span className="font-mono-num shrink-0 rounded-md border border-sky-400/45 bg-sky-500/18 px-2 py-0.5 text-[10px] font-bold text-sky-200">
                         W{save.riskRunBestWave}
                       </span>
                     )}
@@ -1247,23 +1268,37 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                     </div>
                   )}
 
-                  {/* 3. ACTIVE TACTICAL MODULES & GAME MODE CARD */}
+                  {/* 3. SINGLE ACTIVE TACTICAL MODULE CARD (No Slot 2!) */}
                   <div className="relative flex flex-col justify-between gap-2.5 rounded-xl border border-white/12 bg-[#14161f]/90 p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2.5">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-fuchsia-400/35 bg-fuchsia-500/14 text-fuchsia-300">
-                          <Cpu className="h-5 w-5" />
-                        </div>
-                        <div>
-                          <div className="flex items-baseline gap-2">
-                            <span className="font-racing text-xs font-bold uppercase tracking-[0.05em] text-white">
-                              {lang === 'en' ? 'Tactical Modules' : 'Боевые модули'}
-                            </span>
-                            <span className="font-mono-num text-xs font-bold text-fuchsia-300">
-                              {(save.equippedModules?.length ?? 0)}/{MAX_EQUIPPED_MODULES}
-                            </span>
+                        {activeModuleCard?.imageSrc ? (
+                          <img
+                            src={activeModuleCard.imageSrc}
+                            alt={activeModuleTxt?.title ?? ''}
+                            className="h-10 w-16 shrink-0 rounded-lg border border-sky-400/45 object-cover shadow-[0_0_12px_rgba(56,189,248,0.25)]"
+                          />
+                        ) : (
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#3b82f6]/40 bg-[#0e2046]/80 text-sky-300">
+                            <Cpu className="h-5 w-5" />
                           </div>
-                          <p className="text-[11px] text-zinc-400">
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-baseline gap-2">
+                            <span className="font-racing truncate text-xs font-bold uppercase tracking-[0.05em] text-white">
+                              {activeModuleTxt
+                                ? activeModuleTxt.title
+                                : lang === 'en'
+                                ? 'Combat Module'
+                                : 'Боевой модуль'}
+                            </span>
+                            {activeModuleTxt && (
+                              <span className="font-mono-num shrink-0 text-[10px] font-bold text-sky-300">
+                                {activeModuleTxt.subtitle}
+                              </span>
+                            )}
+                          </div>
+                          <p className="truncate text-[11px] text-zinc-400">
                             {(() => {
                               const m = GAME_MODE_META[save.selectedMode ?? 'missions'];
                               return `${lang === 'en' ? 'Mode' : 'Режим'}: ${lang === 'en' ? m.titleEn : m.titleRu}`;
@@ -1275,34 +1310,30 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenAtlas?.('modules')}
-                        className="font-racing inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-fuchsia-400/55 bg-fuchsia-500/20 px-3 py-1.5 text-[11px] font-extrabold uppercase text-fuchsia-100 transition hover:bg-fuchsia-500/35"
+                        className="font-racing inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-[#3b82f6]/65 bg-[#122652] px-3 py-1.5 text-[11px] font-extrabold uppercase text-sky-100 transition hover:bg-[#193570]"
                       >
-                        <Flame className="h-3.5 w-3.5" />
-                        <span>{lang === 'en' ? 'MODULES' : 'МОДУЛИ'}</span>
+                        <span>{lang === 'en' ? 'CHANGE' : 'СМЕНИТЬ'}</span>
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {[0, 1].map((slotIdx) => {
-                        const cid = save.equippedModules?.[slotIdx];
-                        const card = cid ? getCollectibleCardById(cid) : undefined;
-                        const txt = card ? getLocalizedCardText(card, lang) : null;
-                        return (
-                          <button
-                            key={slotIdx}
-                            type="button"
-                            onClick={() => onOpenAtlas?.('modules')}
-                            className={`cursor-pointer truncate rounded-lg border px-2 py-1 text-left text-[10px] font-bold transition ${
-                              txt
-                                ? 'border-cyan-400/45 bg-cyan-500/14 text-cyan-100 hover:border-cyan-300'
-                                : 'border-dashed border-white/15 bg-white/[0.03] text-zinc-500 hover:text-zinc-300'
-                            }`}
-                          >
-                            {txt ? txt.title : lang === 'en' ? `+ Slot ${slotIdx + 1}` : `+ Слот ${slotIdx + 1}`}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenAtlas?.('modules')}
+                      className={`flex w-full cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-semibold transition ${
+                        activeModuleTxt
+                          ? 'border-sky-400/35 bg-[#0c1c3b]/85 text-sky-200 hover:border-sky-300'
+                          : 'border-dashed border-white/15 bg-white/[0.03] text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                      <span className="truncate">
+                        {activeModuleTxt
+                          ? activeModuleTxt.protects ?? activeModuleTxt.desc
+                          : lang === 'en'
+                          ? 'Select 1 combat module for extra shield or power'
+                          : 'Выбери 1 боевой модуль для щита или усиления'}
+                      </span>
+                    </button>
                   </div>
                 </div>
               </div>

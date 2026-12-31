@@ -39,33 +39,47 @@ export function createHoloCardCapsuleMesh(accentHex = 0x38e8ff): {
 } {
   const group = new THREE.Group();
 
-  // Floating beveled holographic card slab inside
-  const cardGeo = new THREE.BoxGeometry(3.6, 5.1, 0.42);
-  const cardMat = new THREE.MeshStandardMaterial({
-    color: 0x0b162c,
+  // Giant unmistakable luminous holographic Ship-Component Crystal Core (visible from 500m+!)
+  const coreGeo = new THREE.OctahedronGeometry(4.2, 0);
+  const coreMat = new THREE.MeshStandardMaterial({
+    color: 0x0b1d3a,
     emissive: accentHex,
-    emissiveIntensity: 1.35,
-    metalness: 0.78,
-    roughness: 0.2,
+    emissiveIntensity: 2.1,
+    metalness: 0.72,
+    roughness: 0.16,
   });
-  const innerCard = new THREE.Mesh(cardGeo, cardMat);
+  const innerCard = new THREE.Mesh(coreGeo, coreMat);
+  innerCard.scale.set(0.95, 1.38, 0.95);
   group.add(innerCard);
 
-  // Inner bright diamond hologram emblem
-  const emblem = new THREE.Mesh(
-    new THREE.OctahedronGeometry(1.15, 0),
+  // Inner bright golden energy core
+  const innerGem = new THREE.Mesh(
+    new THREE.OctahedronGeometry(2.1, 0),
     new THREE.MeshBasicMaterial({ color: 0xfef08a, toneMapped: false })
   );
-  emblem.scale.set(0.85, 1.3, 0.4);
-  innerCard.add(emblem);
+  innerCard.add(innerGem);
 
-  // Tilted luminous outer containment ring
-  const outerRing = new THREE.Mesh(
-    new THREE.TorusGeometry(4.4, 0.24, 10, 32),
+  // Translucent luminous containment cube frame
+  const outerShell = new THREE.Mesh(
+    new THREE.BoxGeometry(6.8, 6.8, 6.8),
     new THREE.MeshBasicMaterial({
       color: accentHex,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.16,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    })
+  );
+  innerCard.add(outerShell);
+
+  // Dual wide luminous gyroscopic beacon rings
+  const outerRing = new THREE.Mesh(
+    new THREE.TorusGeometry(6.6, 0.36, 10, 36),
+    new THREE.MeshBasicMaterial({
+      color: accentHex,
+      transparent: true,
+      opacity: 0.94,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       toneMapped: false,
@@ -74,20 +88,34 @@ export function createHoloCardCapsuleMesh(accentHex = 0x38e8ff): {
   outerRing.rotation.x = Math.PI * 0.32;
   group.add(outerRing);
 
-  // Secondary golden beacon ring so players spot capsules from 350m away
   const beaconRing = new THREE.Mesh(
-    new THREE.TorusGeometry(5.6, 0.14, 8, 28),
+    new THREE.TorusGeometry(8.4, 0.24, 8, 32),
     new THREE.MeshBasicMaterial({
       color: 0xfbbf24,
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.8,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       toneMapped: false,
     })
   );
-  beaconRing.rotation.y = Math.PI * 0.4;
+  beaconRing.rotation.y = Math.PI * 0.44;
   outerRing.add(beaconRing);
+
+  // Vertical glowing light beacon pillar so players immediately spot ship components from afar!
+  const beaconBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.45, 1.35, 42, 12, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: accentHex,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    })
+  );
+  group.add(beaconBeam);
 
   return { group, innerCard, outerRing };
 }

@@ -1,4 +1,3 @@
-import { PLANE_CARD_ART } from './airAssets';
 import { getPlaneById, MapId, PLANES, PlaneId } from './airCatalog';
 import type { AppLang } from './airI18n';
 
@@ -36,6 +35,8 @@ export interface CollectibleCardDef {
   moduleId?: ModuleEffectId;
   accentHex: string;
   imageSrc?: string;
+  protectsRu?: string;
+  protectsEn?: string;
   shardValue: number;
   craftCost: number;
 }
@@ -99,7 +100,7 @@ export const CARD_RARITY_META: Record<CardRarity, CardRarityMeta> = {
   },
 };
 
-export const MAX_EQUIPPED_MODULES = 2;
+export const MAX_EQUIPPED_MODULES = 1;
 export const AD_CAPSULE_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes between free ad blueprint capsules
 
 export const SHIP_BLUEPRINT_COUNTS: Record<PlaneId, number> = {
@@ -220,6 +221,8 @@ interface ModuleSeed {
   titleEn: string;
   subtitleRu: string;
   subtitleEn: string;
+  protectsRu: string;
+  protectsEn: string;
   descRu: string;
   descEn: string;
 }
@@ -233,8 +236,10 @@ const MODULE_SEEDS: ModuleSeed[] = [
     titleEn: 'Energy Shield',
     subtitleRu: 'Поглощает 1-й удар',
     subtitleEn: 'Absorbs 1st hit',
-    descRu: 'Одноразовый защитный барьер в каждом вылете: гасит первое попадание или удар обломка.',
-    descEn: 'One-time barrier every run: absorbs the first incoming combat or obstacle hit.',
+    protectsRu: 'Защита от 1-й ракеты или удара обломка',
+    protectsEn: 'Blocks 1st missile or asteroid impact',
+    descRu: 'Вокруг корабля создаётся барьер: полностью гасит первое попадание в вылете без потери брони.',
+    descEn: 'Projects a glowing energy dome that fully blocks the first incoming hit every sortie.',
   },
   {
     moduleId: 'hunter_boost',
@@ -244,19 +249,23 @@ const MODULE_SEEDS: ModuleSeed[] = [
     titleEn: 'Hunter Surge',
     subtitleRu: '+35% форсаж за цель',
     subtitleEn: '+35% nitro per kill',
-    descRu: 'Уничтожение соперника или турели мгновенно добавляет +35% форсажа и импульс скорости.',
+    protectsRu: 'Ускорение и отрыв после сбития врага',
+    protectsEn: 'Instant speed escape after each kill',
+    descRu: 'Уничтожение соперника или турели сразу заряжает +35% форсажа и даёт рывок скорости.',
     descEn: 'Destroying a rival or turret grants +35% nitro and an instant speed surge.',
   },
   {
     moduleId: 'capsule_magnet',
     rarity: 'rare',
     accentHex: '#22d3ee',
-    titleRu: 'Магнит капсул',
-    titleEn: 'Capsule Magnet',
+    titleRu: 'Магнит деталей',
+    titleEn: 'Part Magnet',
     subtitleRu: '+75% радиус сбора',
     subtitleEn: '+75% pickup radius',
-    descRu: 'Притягивает голо-карточки, энергоядра, ракеты и монеты с гораздо большего расстояния.',
-    descEn: 'Pulls holo-cards, energy cores, track missiles, and coins from 75% farther away.',
+    protectsRu: 'Притягивает детали, ядра и ракеты',
+    protectsEn: 'Pulls ship parts, cores & missiles',
+    descRu: 'Магнитное поле притягивает светящиеся детали кораблей, энергоядра и ракеты на 75% дальше.',
+    descEn: 'Magnetic field pulls ship parts, energy cores, and track missiles from 75% farther away.',
   },
   {
     moduleId: 'armor_plating',
@@ -266,7 +275,9 @@ const MODULE_SEEDS: ModuleSeed[] = [
     titleEn: 'Titanium Plating',
     subtitleRu: '+22% макс. броня',
     subtitleEn: '+22% max armor',
-    descRu: 'Усиливает стартовую броню любого выбранного корабля на +22% перед вылетом.',
+    protectsRu: 'Защита корпуса от плотного огня (+22%)',
+    protectsEn: 'Heavy hull protection (+22% armor)',
+    descRu: 'Усиленные титановые пластины увеличивают максимальную броню любого корабля на +22%.',
     descEn: 'Reinforces starting hull armor by +22% on any selected spacecraft.',
   },
   {
@@ -277,8 +288,10 @@ const MODULE_SEEDS: ModuleSeed[] = [
     titleEn: 'Reactor Cell',
     subtitleRu: '+30% заряд форсажа',
     subtitleEn: '+30% nitro regen',
-    descRu: 'Ускоряет восстановление форсажа на 30% и добавляет +3 сек в миссии «Утечка реактора».',
-    descEn: 'Boosts nitro recharge by 30% and adds +3s buffer in Reactor Leak.',
+    protectsRu: 'Защита от утечки реактора и долгий форсаж',
+    protectsEn: 'Counters reactor drain + faster boost',
+    descRu: 'Ускоряет заряд форсажа на 30% и даёт +3.5 сек запаса в миссии «Утечка реактора».',
+    descEn: 'Boosts nitro recharge by 30% and adds +3.5s buffer in Reactor Leak.',
   },
   {
     moduleId: 'salvage_core',
@@ -288,8 +301,10 @@ const MODULE_SEEDS: ModuleSeed[] = [
     titleEn: 'Salvage Core',
     subtitleRu: '+25% монет Flys',
     subtitleEn: '+25% Flys reward',
-    descRu: 'Увеличивает итоговую награду Flys за вылеты, миссии и Куш-забег на +25%.',
-    descEn: 'Increases Flys payouts from missions, Free Flight, and Risk Runs by +25%.',
+    protectsRu: 'Быстрый фарм монет Flys на броню и ракеты',
+    protectsEn: 'Faster Flys income for armor & missiles',
+    descRu: 'Увеличивает итоговую награду Flys в любых режимах на +25%.',
+    descEn: 'Increases Flys payouts across all game modes by +25%.',
   },
   {
     moduleId: 'fast_lock',
@@ -299,7 +314,9 @@ const MODULE_SEEDS: ModuleSeed[] = [
     titleEn: 'Rapid Lock-On',
     subtitleRu: '-35% откат ракет',
     subtitleEn: '-35% missile cooldown',
-    descRu: 'Ускоряет перезарядку пусковой установки на 35% для быстрой стрельбы по турелям и боссам.',
+    protectsRu: 'Быстрое уничтожение турелей и боссов',
+    protectsEn: 'Rapidly clears turrets & bosses',
+    descRu: 'Перезарядка ракет ускорена на 35% — идеально против генераторов щита и боссов.',
     descEn: 'Cuts missile launch cooldown by 35% for faster turret and boss takedowns.',
   },
   {
@@ -310,8 +327,10 @@ const MODULE_SEEDS: ModuleSeed[] = [
     titleEn: 'ECM Jammer',
     subtitleRu: '-22% урон врагов',
     subtitleEn: '-22% enemy damage',
-    descRu: 'Радиопомехи снижают урон и точность вражеских турелей и соперников на 22%.',
-    descEn: 'Electronic countermeasures reduce incoming enemy turret & rival damage by 22%.',
+    protectsRu: 'Защита от лазеров турелей и вражеских ракет',
+    protectsEn: 'Deflects enemy turret lasers & rockets',
+    descRu: 'Радиопомехи сбивают наведение турелей и соперников, снижая получаемый урон на 22%.',
+    descEn: 'Electronic countermeasures reduce incoming turret & rival damage by 22%.',
   },
   {
     moduleId: 'near_miss_turbo',
@@ -321,8 +340,10 @@ const MODULE_SEEDS: ModuleSeed[] = [
     titleEn: 'Adrenaline Skim',
     subtitleRu: '+18% буст за риск',
     subtitleEn: '+18% boost on skim',
-    descRu: 'Каждый опасный манёвр или чистый пролёт сквозь преграду даёт +18% форсажа и +15 км/ч.',
-    descEn: 'Every near-miss or clean obstacle pass grants +18% nitro and +15 km/h flow.',
+    protectsRu: 'Бонус скорости за опасные облёты астероидов',
+    protectsEn: 'Turbo boost on close asteroid dodges',
+    descRu: 'Каждый опасный облёт метеорита или барьера даёт +18% форсажа и рывок скорости.',
+    descEn: 'Every close dodge grants +18% nitro and a speed burst.',
   },
   {
     moduleId: 'risk_jackpot',
@@ -332,7 +353,9 @@ const MODULE_SEEDS: ModuleSeed[] = [
     titleEn: 'Risk = Jackpot',
     subtitleRu: '+55% Flys без урона',
     subtitleEn: '+55% Flys clean hull',
-    descRu: 'Если дойти до финиша с целым корпусом (HP ≥ 95%), итоговая награда Flys растёт на +55%!',
+    protectsRu: 'Максимальная награда за чистый пролёт',
+    protectsEn: 'Massive +55% bonus on clean finish',
+    descRu: 'Если дойти до портала с целым корпусом (HP ≥ 95%), награда Flys растёт на +55%!',
     descEn: 'Finish with hull HP ≥ 95% to earn a massive +55% bonus Flys payout!',
   },
   {
@@ -343,7 +366,9 @@ const MODULE_SEEDS: ModuleSeed[] = [
     titleEn: 'Heavy Warhead',
     subtitleRu: '+1 ракета · ×1.5 босс',
     subtitleEn: '+1 missile · ×1.5 boss',
-    descRu: 'Даёт +1 дополнительную ракету в каждый вылет и увеличивает урон по боссам и щитам на 50%.',
+    protectsRu: 'Пробивает босса Гелиоса и щиты ×1.5',
+    protectsEn: 'Crushes Boss Helios & shields ×1.5',
+    descRu: 'Добавляет +1 ракету в каждый вылет и усиливает урон по боссам и генераторам на 50%.',
     descEn: 'Grants +1 bonus starting missile every sortie and +50% damage vs bosses & shields.',
   },
   {
@@ -354,7 +379,9 @@ const MODULE_SEEDS: ModuleSeed[] = [
     titleEn: 'Apex Overdrive',
     subtitleRu: '+7% скорость · +15% броня',
     subtitleEn: '+7% speed · +15% armor',
-    descRu: 'Легендарный модуль флагмана: +7% к скорости и форсажу плюс +15% к максимальной броне.',
+    protectsRu: 'Максимальная скорость и защита флагмана',
+    protectsEn: 'Flagship top speed + armor shield',
+    descRu: 'Легендарный модуль флагмана #10: +7% к скорости и форсажу плюс +15% к броне.',
     descEn: 'Legendary flagship core: +7% top & boost speed plus +15% max armor.',
   },
 ];
@@ -366,24 +393,24 @@ function buildAllCollectibleCards(): CollectibleCardDef[] {
   for (const seed of BLUEPRINT_SEEDS) {
     const plane = getPlaneById(seed.shipId);
     const meta = CARD_RARITY_META[seed.rarity];
-    const thumb = PLANE_CARD_ART[seed.shipId]?.src;
     seed.parts.forEach((part, idx) => {
+      const cardId = `bp_${seed.shipId}_${idx + 1}`;
       cards.push({
-        id: `bp_${seed.shipId}_${idx + 1}`,
+        id: cardId,
         number: num++,
         kind: 'blueprint',
         rarity: seed.rarity,
         titleRu: part.ru,
         titleEn: part.en,
-        subtitleRu: `${plane.name} · Чертёж ${idx + 1}/${seed.parts.length}`,
-        subtitleEn: `${plane.modelCode} · Blueprint ${idx + 1}/${seed.parts.length}`,
+        subtitleRu: `${plane.name} · Деталь ${idx + 1}/${seed.parts.length}`,
+        subtitleEn: `${plane.modelCode} · Part ${idx + 1}/${seed.parts.length}`,
         descRu: part.descRu,
         descEn: part.descEn,
         shipId: seed.shipId,
         partIndex: idx + 1,
         partCode: part.code,
         accentHex: seed.accentHex,
-        imageSrc: thumb,
+        imageSrc: `/assets/cards/blueprints/${cardId}.png?v=1`,
         shardValue: meta.shardValue,
         craftCost: meta.craftCost,
       });
@@ -392,8 +419,9 @@ function buildAllCollectibleCards(): CollectibleCardDef[] {
 
   for (const mod of MODULE_SEEDS) {
     const meta = CARD_RARITY_META[mod.rarity];
+    const cardId = `mod_${mod.moduleId}`;
     cards.push({
-      id: `mod_${mod.moduleId}`,
+      id: cardId,
       number: num++,
       kind: 'module',
       rarity: mod.rarity,
@@ -401,10 +429,13 @@ function buildAllCollectibleCards(): CollectibleCardDef[] {
       titleEn: mod.titleEn,
       subtitleRu: mod.subtitleRu,
       subtitleEn: mod.subtitleEn,
+      protectsRu: mod.protectsRu,
+      protectsEn: mod.protectsEn,
       descRu: mod.descRu,
       descEn: mod.descEn,
       moduleId: mod.moduleId,
       accentHex: mod.accentHex,
+      imageSrc: `/assets/cards/modules/${cardId}.png?v=1`,
       shardValue: meta.shardValue,
       craftCost: meta.craftCost,
     });
@@ -687,7 +718,7 @@ export function rollCardDrops(opts: CardDropRollOptions): {
 export function getLocalizedCardText(
   card: CollectibleCardDef,
   lang: AppLang
-): { title: string; subtitle: string; desc: string; rarityLabel: string } {
+): { title: string; subtitle: string; desc: string; rarityLabel: string; protects?: string } {
   const meta = CARD_RARITY_META[card.rarity];
   return lang === 'en'
     ? {
@@ -695,12 +726,14 @@ export function getLocalizedCardText(
         subtitle: card.subtitleEn,
         desc: card.descEn,
         rarityLabel: meta.labelEn,
+        protects: card.protectsEn,
       }
     : {
         title: card.titleRu,
         subtitle: card.subtitleRu,
         desc: card.descRu,
         rarityLabel: meta.labelRu,
+        protects: card.protectsRu,
       };
 }
 

@@ -156,6 +156,8 @@ export type AirEngineMode = 'hangar' | 'countdown' | 'playing' | 'paused' | 'pod
 
 export interface UpcomingRouteHint {
   kind:
+    | 'component_pickup'
+    | 'core_pickup'
     | 'rocket_high'
     | 'rocket_water'
     | 'rocket_lava'
@@ -1225,6 +1227,12 @@ export class AirRaceEngine {
     this.rimLight.position.set(-210, 135, -280);
     this.applyLightingForMode();
     this.world = buildRaceWorld(map, this.worldTextures, this.worldGroup, this.cloudGroup, this.lang);
+    const previewAllowCargo = getMissionContractByMapId(map.id).enableCargoHeist;
+    if (this.world.cargoNode) {
+      this.world.cargoNode.platformGroup.visible = previewAllowCargo;
+      this.world.cargoNode.crateGroup.visible = previewAllowCargo;
+      this.world.cargoNode.pointerArrowGroup.visible = previewAllowCargo;
+    }
     this.world.spline.getPointAt(0.992, this.finishWorldPos);
     const skyMaterial = this.world.skyMesh.material as THREE.MeshBasicMaterial | THREE.ShaderMaterial;
     const skyTexture =
@@ -1853,8 +1861,8 @@ export class AirRaceEngine {
     this.eventBanner =
       gameMode === 'free_flight'
         ? this.lang === 'en'
-          ? 'FREE FLIGHT · HUNT HOLO-CARD CAPSULES!'
-          : 'СВОБОДНЫЙ ПОЛЁТ · ИЩИ ГОЛО-КАРТЫ!'
+          ? 'FREE FLIGHT · COLLECT GLOWING SHIP PARTS!'
+          : 'СВОБОДНЫЙ ПОЛЁТ · СОБИРАЙ СВЕТЯЩИЕСЯ ДЕТАЛИ!'
         : gameMode === 'risk_run'
         ? this.lang === 'en'
           ? 'RISK RUN WAVE 1 · GREEN: CASH OUT / RED: ×2!'
@@ -1955,6 +1963,7 @@ export class AirRaceEngine {
     if (cn) {
       cn.state = allowCargo ? 'waiting' : 'collected';
       cn.pullProgress = 0;
+      cn.platformGroup.visible = allowCargo;
       cn.crateGroup.visible = allowCargo;
       cn.pointerArrowGroup.visible = allowCargo;
       cn.crateGroup.scale.setScalar(CARGO_PLATFORM_CRATE_SCALE);
@@ -3904,8 +3913,8 @@ export class AirRaceEngine {
         this.audio.playPurchaseFanfare();
         this.showBanner(
           this.lang === 'en'
-            ? `+1 HOLO-CARD FOUND! (${this.cardsCollectedInFlight})`
-            : `+1 ГОЛО-КАРТА НАЙДЕНА! (${this.cardsCollectedInFlight})`,
+            ? `+1 SHIP COMPONENT COLLECTED! (${this.cardsCollectedInFlight})`
+            : `+1 ДЕТАЛЬ КОРАБЛЯ СОБРАНА! (${this.cardsCollectedInFlight})`,
           'gold',
           1.7
         );
@@ -6804,9 +6813,48 @@ export class AirRaceEngine {
     const str = getEngineStrings(this.lang);
     const dangerSurface = getMapSurfaceDangerKind(this.mapDef);
 
-    // 1. High-priority Collectible Rockets ahead in true 3D free flight (shown strictly at TOP of HUD!)
+    // 1. High-priority Collectible Ship Components, Energy Cores & Rockets ahead (single crisp top arrow!)
     if (this.playerRig) {
       const pPos = this.playerRig.root.position;
+      // 1a. Nearest glowing Ship Component capsule ahead
+      let bestComp: { dir: 'left' | 'right' | 'up' | 'down'; distM: number } | null = null;
+      for (const cap of this.holoCapsules) {
+        if (cap.collected) continue;
+        const rel = computeRelativeTargetDirection(pPos, this.playerForward, cap.group.position);
+        if (!rel.isAhead || rel.distM > 720) continue;
+        if (!bestComp || rel.distM < bestComp.distM) {
+          bestComp = { dir: rel.dir, distM: rel.distM };
+        }
+      }
+      if (bestComp) {
+        return {
+          kind: 'component_pickup',
+          dir: bestComp.dir,
+          distM: bestComp.distM,
+          label: this.lang === 'en' ? 'SHIP PART' : 'ДЕТАЛЬ КОРАБЛЯ',
+          tone: 'cyan',
+        };
+      }
+      // 1b. Nearest Quantum Energy Core (Map 7) ahead
+      let bestCore: { dir: 'left' | 'right' | 'up' | 'down'; distM: number } | null = null;
+      for (const prop of this.missionProps) {
+        if (prop.resolved || prop.kind !== 'energy_core') continue;
+        const rel = computeRelativeTargetDirection(pPos, this.playerForward, prop.group.position);
+        if (!rel.isAhead || rel.distM > 720) continue;
+        if (!bestCore || rel.distM < bestCore.distM) {
+          bestCore = { dir: rel.dir, distM: rel.distM };
+        }
+      }
+      if (bestCore) {
+        return {
+          kind: 'core_pickup',
+          dir: bestCore.dir,
+          distM: bestCore.distM,
+          label: this.lang === 'en' ? 'ENERGY CORE' : 'ЭНЕРГОЯДРО',
+          tone: 'gold',
+        };
+      }
+      // 1c. Nearest collectible Rocket ahead
       let bestGate: {
         gate: BuiltWorld['gates'][number];
         dir: 'left' | 'right' | 'up' | 'down';

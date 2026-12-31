@@ -858,7 +858,7 @@ export function toggleEquipModuleCard(
     current.splice(idx, 1);
     return { ok: true, equipped: false, save: { ...save, equippedModules: current } };
   }
-  if (current.length >= MAX_EQUIPPED_MODULES) {
+  while (current.length >= MAX_EQUIPPED_MODULES) {
     // Replace oldest equipped slot cleanly so swapping takes 1 click
     current.shift();
   }

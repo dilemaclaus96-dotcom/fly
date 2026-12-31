@@ -1054,9 +1054,9 @@ export function run1000BalanceSimulation(): Full1000BalanceReport {
       armorLevels: { [upgradedPlane.id]: armorLvUp },
       equippedModules:
         mIdx >= 6
-          ? ['mod_energy_shield', 'mod_stealth_jammer']
+          ? ['mod_stealth_jammer']
           : mIdx >= 3
-          ? ['mod_energy_shield', 'mod_armor_plating']
+          ? ['mod_armor_plating']
           : ['mod_energy_shield'],
     };
 
@@ -1125,16 +1125,16 @@ export function run1000BalanceSimulation(): Full1000BalanceReport {
         MAPS[Math.min(MAPS.length - 1, save.ownedMaps.length - 1)];
       const bestPlane = [...PLANES].reverse().find((p) => save.ownedPlanes.includes(p.id)) ?? PLANES[0];
 
-      // Auto-equip best unlocked defensive/combat modules (up to 2 slots)
+      // Auto-equip best unlocked defensive/combat module (1 active slot)
       const ownedMods = save.collectedCards.filter((id) => id.startsWith('mod_'));
       const priorityMods = [
-        'mod_energy_shield',
         'mod_stealth_jammer',
-        'mod_armor_plating',
         'mod_apex_overdrive',
+        'mod_armor_plating',
+        'mod_energy_shield',
         'mod_twin_warhead',
       ];
-      const nextEquipped = priorityMods.filter((m) => ownedMods.includes(m)).slice(0, 2);
+      const nextEquipped = priorityMods.filter((m) => ownedMods.includes(m)).slice(0, 1);
       save = { ...save, selectedPlaneId: bestPlane.id, equippedModules: nextEquipped };
 
       const run = simulateMissionContractRun({

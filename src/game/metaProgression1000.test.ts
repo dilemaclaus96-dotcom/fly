@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { MAPS, PLANES } from './airCatalog';
 import {
@@ -49,10 +51,22 @@ test('Initial progression starts with 3 free starter ships (#1-#3) and 1 free tr
   assert.equal(isPlaneUnlockedByMissions(save, 'yastreb_m'), false);
 });
 
-test('50-card system defines 38 Ship Blueprints (#4-#10) + 12 Tactical Modules with crafting & 2-slot equipping', () => {
+test('50-card system defines 38 unique Ship Part Blueprints (#4-#10) + 12 Helios Tactical Modules with 1-slot equipping', () => {
   assert.equal(COLLECTIBLE_CARDS.length, 50);
   assert.equal(BLUEPRINT_CARDS.length, 38);
   assert.equal(MODULE_CARDS.length, 12);
+  assert.equal(MAX_EQUIPPED_MODULES, 1);
+
+  // Every single one of the 50 cards must have a UNIQUE image path pointing to an existing Blender PNG on disk!
+  const imgPaths = new Set<string>();
+  for (const card of COLLECTIBLE_CARDS) {
+    assert.ok(card.imageSrc, `Card ${card.id} must define imageSrc`);
+    const cleanRel = card.imageSrc.split('?')[0].replace(/^\/+/, '');
+    assert.equal(imgPaths.has(cleanRel), false, `Duplicate image path: ${cleanRel}`);
+    imgPaths.add(cleanRel);
+    const fullDiskPath = path.join(process.cwd(), 'public', cleanRel);
+    assert.equal(fs.existsSync(fullDiskPath), true, `Missing rendered PNG on disk: ${fullDiskPath}`);
+  }
 
   // Blueprint counts per locked ship match 4,4,5,5,6,6,8 = 38
   assert.equal(getShipBlueprintCards('yastreb_m').length, 4);
@@ -77,16 +91,16 @@ test('50-card system defines 38 Ship Blueprints (#4-#10) + 12 Tactical Modules w
   assert.equal(isPlaneUnlockedByMissions(save, 'yastreb_m'), true);
   assert.equal(getShipBlueprintProgress(save.collectedCards, 'yastreb_m').complete, true);
 
-  // Equipping up to 2 tactical modules applies real combat stat boosts
+  // Single-slot module swap replaces active module seamlessly in 1 click and applies combat stat boosts
   const armorModRes = craftCollectibleCard(save, 'mod_armor_plating');
   assert.equal(armorModRes.ok, true);
   const eqRes = toggleEquipModuleCard(armorModRes.save, 'mod_armor_plating');
   assert.equal(eqRes.ok, true);
   assert.equal(eqRes.equipped, true);
-  assert.equal(eqRes.save.equippedModules.length, MAX_EQUIPPED_MODULES);
+  assert.deepEqual(eqRes.save.equippedModules, ['mod_armor_plating']);
 
   const bonuses = computeModuleBonuses(eqRes.save.equippedModules);
-  assert.equal(bonuses.firstHitShield, true);
+  assert.equal(bonuses.firstHitShield, false);
   assert.ok(bonuses.armorBonusPct >= 0.22);
 
   const statsWithMods = computePlaneCombatStats('strizh_1', eqRes.save);

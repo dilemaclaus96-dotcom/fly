@@ -1066,7 +1066,7 @@ export function App() {
         />
       )}
 
-      {/* 50-Card Blueprint & Tactical Module Album Modal */}
+      {/* 50-Card Ship Parts & Tactical Module Album Modal (No Creature Atlas!) */}
       {cardAlbumOpen && (
         <CardAlbumModal
           save={save}
@@ -1078,10 +1078,6 @@ export function App() {
           onToggleModule={handleToggleModule}
           onCraftCard={handleCraftCard}
           onOpenAdCapsule={handleOpenAdCapsule}
-          onOpenAlienAtlas={() => {
-            setCardAlbumOpen(false);
-            setAtlasOpen(true);
-          }}
         />
       )}
 
@@ -1104,6 +1100,7 @@ export function App() {
           map={activeMap}
           planeName={activePlaneLocName}
           flysBalance={save.flys}
+          save={save}
           finishInput={lastFinish ?? undefined}
           payout={lastPayout ?? undefined}
           recommendation={crashRecommendation}

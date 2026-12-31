@@ -334,23 +334,30 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
           </div>
         </div>
 
-        {/* TOP-CENTER ONLY Rocket Pickup Indicator with TWO animated directional chevrons (ZERO side arrows!) */}
+        {/* TOP-CENTER Single Crisp Directional Arrow for Ship Components, Energy Cores & Rockets */}
         {hud.mode === 'playing' &&
           !hud.slowMoActive &&
           hud.upcomingHint &&
-          (hud.upcomingHint.kind === 'rocket_high' ||
+          (hud.upcomingHint.kind === 'component_pickup' ||
+            hud.upcomingHint.kind === 'core_pickup' ||
+            hud.upcomingHint.kind === 'rocket_high' ||
             hud.upcomingHint.kind === 'rocket_low' ||
             hud.upcomingHint.kind === 'rocket_lava' ||
             hud.upcomingHint.kind === 'rocket_water' ||
             hud.upcomingHint.kind === 'tunnel_rocket') && (
             <div
               data-hud-rocket-top-indicator="true"
-              className="pointer-events-none absolute top-0 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-sm border border-amber-400/55 bg-[#071124]/82 px-3 py-1.5 shadow-[0_0_18px_rgba(251,191,36,0.28)] backdrop-blur-md"
+              className={`pointer-events-none absolute top-11 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-xl border bg-[#06132b]/88 px-3.5 py-1.5 shadow-[0_6px_22px_rgba(0,0,0,0.48)] backdrop-blur-md ${
+                hud.upcomingHint.kind === 'component_pickup'
+                  ? 'border-cyan-400/65'
+                  : hud.upcomingHint.kind === 'core_pickup'
+                  ? 'border-fuchsia-400/65'
+                  : 'border-amber-400/55'
+              }`}
             >
-              <div className="pointer-events-none absolute top-0 left-1/2 h-[1px] w-14 -translate-x-1/2 bg-amber-300/80" />
-              {/* Pair of animated glowing directional chevrons (two arrows strictly in TOP HUD!) */}
+              {/* Single sleek directional arrow (replaces double chevron!) */}
               <span
-                className="flex items-center text-amber-300"
+                className="flex items-center"
                 style={{
                   transform:
                     hud.upcomingHint.dir === 'right'
@@ -362,39 +369,39 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
                       : 'rotate(0deg)',
                 }}
               >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                   <path
-                    d="M6 12L12 6L18 12"
-                    stroke="#fbbf24"
-                    strokeWidth="2.6"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="animate-pulse"
-                  />
-                  <path
-                    d="M6 18.5L12 12.5L18 18.5"
-                    stroke="#f97316"
-                    strokeWidth="2.6"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
+                    d="M12 4L19 14H14.5V20H9.5V14H5L12 4Z"
+                    fill={
+                      hud.upcomingHint.kind === 'component_pickup'
+                        ? '#38e8ff'
+                        : hud.upcomingHint.kind === 'core_pickup'
+                        ? '#e879f9'
+                        : '#fbbf24'
+                    }
                   />
                 </svg>
               </span>
-              {/* Minimalist glowing rocket silhouette */}
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="shrink-0">
-                <path
-                  d="M19.8 4.2L15.4 5.1L8.1 12.4L11.6 15.9L18.9 8.6L19.8 4.2Z"
-                  fill="#fbbf24"
-                />
-                <path
-                  d="M8.1 12.4L4.4 12.8L6.8 15.2L8.8 17.2L11.2 19.6L11.6 15.9"
-                  stroke="#fde68a"
-                  strokeWidth="1.5"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              <span className="font-mono-num text-[11px] font-bold tracking-wider text-amber-100 uppercase">
-                {lang === 'en' ? 'MISSILE' : 'РАКЕТА'}
+              <span
+                className={`font-mono-num text-[11px] font-bold tracking-wider uppercase ${
+                  hud.upcomingHint.kind === 'component_pickup'
+                    ? 'text-cyan-100'
+                    : hud.upcomingHint.kind === 'core_pickup'
+                    ? 'text-fuchsia-100'
+                    : 'text-amber-100'
+                }`}
+              >
+                {hud.upcomingHint.kind === 'component_pickup'
+                  ? lang === 'en'
+                    ? 'SHIP PART'
+                    : 'ДЕТАЛЬ КОРАБЛЯ'
+                  : hud.upcomingHint.kind === 'core_pickup'
+                  ? lang === 'en'
+                    ? 'ENERGY CORE'
+                    : 'ЭНЕРГОЯДРО'
+                  : lang === 'en'
+                  ? 'MISSILE'
+                  : 'РАКЕТА'}
                 {typeof hud.upcomingHint.distM === 'number' ? ` · ${hud.upcomingHint.distM}M` : ''}
               </span>
             </div>
