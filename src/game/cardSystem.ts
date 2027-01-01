@@ -107,13 +107,13 @@ export const SHIP_UNLOCK_STARS: Record<PlaneId, number> = {
   strizh_1: 0,
   korsar_2: 0,
   typhoon_s: 0,
-  yastreb_m: 7,     // #4 Альтаир (requires Starter League mastery across Maps 1-3!)
-  valkyrie_gt: 11,  // #5 Нова (+4★)
-  buran_9: 15,      // #6 Титан (+4★, twin salvo ×2!)
-  phantom_x: 19,    // #7 Спектр (+4★)
-  mirage_v: 23,     // #8 Пульсар (+4★)
-  thunder_s: 26,    // #9 Эклипс (+3★)
-  sokol_x_gold: 29, // #10 Гелиос (+3★, near-30★ mastery!)
+  yastreb_m: 3,    // #4 Альтаир
+  valkyrie_gt: 6,  // #5 Нова
+  buran_9: 10,     // #6 Титан (twin salvo ×2!)
+  phantom_x: 14,   // #7 Спектр
+  mirage_v: 18,    // #8 Пульсар
+  thunder_s: 22,   // #9 Эклипс
+  sokol_x_gold: 26 // #10 Гелиос
 };
 
 /** Legacy compatibility alias (no longer uses 38 blueprint cards) */
@@ -168,18 +168,21 @@ export function getNextStarTargetShip(
 }
 
 /**
- * Test Drive hook: available on EVERY locked ship (#4..#10) so players can try any
- * locked spacecraft via 1 voluntary rewarded video ad (never skips missions or awards stars).
+ * Test Drive hook: available on the NEXT locked ship on the Star Road (when within 1–4★,
+ * or anytime after a defeat on Map 2+ to spark desire to earn the final stars!).
  */
 export function isTestDriveEligible(
   totalStars: number,
   ownedPlanes: readonly PlaneId[],
   planeId: PlaneId,
-  _fromDefeat = false
+  fromDefeat = false
 ): boolean {
   if (ownedPlanes.includes(planeId)) return false;
+  const nextShip = getNextStarTargetShip(totalStars, ownedPlanes);
+  if (!nextShip || nextShip !== planeId) return false;
+  if (fromDefeat) return true;
   const { remainingStars } = getShipStarProgress(totalStars, planeId);
-  return remainingStars > 0;
+  return remainingStars > 0 && remainingStars <= 4;
 }
 
 interface ModuleSeed {
@@ -239,10 +242,10 @@ const MODULE_SEEDS: ModuleSeed[] = [
     titleEn: 'Armor Plating',
     subtitleRu: '+30% макс. броня',
     subtitleEn: '+30% max armor',
-    protectsRu: 'Титановая оболочка держит огонь турелей',
-    protectsEn: 'Titanium armor shell deflects turret fire',
-    descRu: 'Титановая оболочка по контуру корпуса усиливает броню на +30% и гасит огонь вражеских турелей.',
-    descEn: 'Conformal titanium hull shell adds +30% max armor and deflects enemy turret fire.',
+    protectsRu: 'Титановая оболочка держит огонь турелей и ракет',
+    protectsEn: 'Titanium armor shell resists turret fire & missiles',
+    descRu: 'Титановые бронеплиты усиливают максимальную броню корабля на +30% против турелей и ракет.',
+    descEn: 'Reinforced titanium plates add +30% max armor against turrets and missiles.',
   },
   {
     moduleId: 'nano_repair',
@@ -269,8 +272,8 @@ const MODULE_SEEDS: ModuleSeed[] = [
     subtitleEn: '+35% nitro · +5% speed',
     protectsRu: 'Мощный буст скорости и ускоренный заряд нитро',
     protectsEn: 'Powerful speed surge & +35% faster boost charge',
-    descRu: 'Ускоряет заряд форсажа на 35%, добавляет +5% скорости и +4 сек в миссии «Утечка реактора».',
-    descEn: 'Boosts nitro recharge by 35%, adds +5% speed, and gives +4s in Reactor Leak.',
+    descRu: 'Ускоряет заряд форсажа на 35%, добавляет +5% скорости и +4 сек в миссии «Гонка со временем».',
+    descEn: 'Boosts nitro recharge by 35%, adds +5% speed, and gives +4s in Race the Clock.',
   },
   {
     moduleId: 'twin_warhead',
@@ -307,7 +310,7 @@ export const MODULE_CARDS: CollectibleCardDef[] = MODULE_SEEDS.map((mod, idx) =>
     moduleId: mod.moduleId,
     accentHex: mod.accentHex,
     priceFlys: mod.priceFlys,
-    imageSrc: `/assets/cards/modules/${cardId}.png?v=10`,
+    imageSrc: `/assets/cards/modules/${cardId}.png?v=4`,
     shardValue: meta.shardValue,
     craftCost: meta.craftCost,
   };
