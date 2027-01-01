@@ -695,7 +695,7 @@ export function simulateCareer(
       finishTimeSec: strongRun ? Math.min(sim.finishTimeSec, 44) : sim.finishTimeSec,
       survived: sim.survived,
       reachedFinish: sim.survived,
-      kills: Math.max(sim.kills, strongRun ? 2 : 0),
+      kills: Math.max(sim.kills, strongRun ? 3 : sim.survived ? 1 : 0),
       ringsPassed: sim.coinsCollected,
       coinsCollected: sim.coinsCollected,
       stuntsPassed: sim.survived ? estStunts : Math.floor(estStunts * 0.4),

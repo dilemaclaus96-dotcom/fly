@@ -135,8 +135,10 @@ import {
   yawPitchFromForward,
 } from './flightControlLogic';
 import {
+  computeCoinFarmPlacement,
   computeRiskRunWaveHaul,
   GameMode,
+  getCoinFarmConfigByMapId,
   getLocalizedMissionContract,
   getMissionContractByMapId,
   getRiskRunWaveConfig,
@@ -203,6 +205,7 @@ export interface AirHudSnapshot {
   salvoSize: 0 | 1 | 2;
   lockedTargetName: string | null;
   lockedTargetDistM: number;
+  lockedTargetKind?: 'rival' | 'turret' | 'drone' | null;
   placement: number;
   totalRacers: number;
   kills: number;
@@ -249,6 +252,11 @@ export interface AirHudSnapshot {
   riskRunBankFlys: number;
   riskRunBankCards: number;
   riskRunForkActive: boolean;
+  // Coin Farm timed harvest telemetry
+  coinFarmRemainingSec: number;
+  coinFarmDurationSec: number;
+  coinFarmEarnedFlys: number;
+  coinFarmMaxFlys: number;
 }
 
 export interface AirEngineCallbacks {
@@ -684,6 +692,60 @@ export class AirRaceEngine {
   private riskRunAccumulatedFlys = 0;
   private riskRunAccumulatedCards = 0;
   private riskRunForkActive = false;
+  private freeFlightOrigin = new THREE.Vector3();
+  private freeFlightDir = new THREE.Vector3(0, 0, 1);
+  private freeFlightRight = new THREE.Vector3(1, 0, 0);
+  private freeFlightUp = new THREE.Vector3(0, 1, 0);
+  private freeFlightGuideYaw = 0;
+  private freeFlightGuidePitch = 0;
+  private freeFlightTravelDist = 0;
+  private freeFlightSavedPlanet: {
+    obj: THREE.Object3D;
+    origPos: THREE.Vector3;
+    relForward: number;
+    relRight: number;
+    relUp: number;
+  } | null = null;
+  private freeFlightSavedBackdrop: Array<{
+    obj: THREE.Object3D;
+    origPos: THREE.Vector3;
+    parallax: number;
+  }> = [];
+  private freeFlightSavedAsteroids: Array<{
+    obj: THREE.Object3D;
+    origBaseX: number;
+    origBaseY: number;
+    origBaseZ: number;
+    isCorridorLane: boolean;
+    hitCooldown: number;
+    approxRadius: number;
+    realRadius: number;
+  }> = [];
+  // Timed Coin Farm (3D spinning golden Flys coin pool + countdown)
+  private coinFarmGroup = new THREE.Group();
+  private coinFarmDurationSec = 60;
+  private coinFarmRemainingSec = 60;
+  private coinFarmEarnedFlys = 0;
+  private coinFarmMaxFlys = 500;
+  private coinFarmCoinValue = 1;
+  private coinFarmSpacing = 52;
+  private coinFarmNextSpawnDist = 110;
+  private coinFarmRibbonIndex = 0;
+  private coinFarmRibbonLat = 0;
+  private coinFarmRibbonVert = 0;
+  private coinFarmCoins: Array<{
+    group: THREE.Group;
+    basePos: THREE.Vector3;
+    spinPhase: number;
+    collected: boolean;
+  }> = [];
+  private coinFarmFaceTex: THREE.CanvasTexture | null = null;
+  private coinFarmBodyGeo: THREE.CylinderGeometry | null = null;
+  private coinFarmFaceGeo: THREE.PlaneGeometry | null = null;
+  private coinFarmHaloGeo: THREE.TorusGeometry | null = null;
+  private coinFarmRimMat: THREE.MeshStandardMaterial | null = null;
+  private coinFarmFaceMat: THREE.MeshStandardMaterial | null = null;
+  private coinFarmHaloMat: THREE.MeshBasicMaterial | null = null;
 
   // Slow-mo kill cam & visual feedback
   private slowMoTimer = 0;
@@ -1184,6 +1246,10 @@ export class AirRaceEngine {
     this.spaceEnvironmentTexture?.dispose();
     this.spaceEnvironmentTexture = null;
     this.scene.environment = null;
+    this.freeFlightSavedPlanet = null;
+    this.freeFlightSavedBackdrop = [];
+    this.freeFlightSavedAsteroids = [];
+    this.freeFlightTravelDist = 0;
     this.clearGroup(this.worldGroup);
     this.repulsionArcRibbons = [];
     this.clearGroup(this.cloudGroup);
@@ -1332,15 +1398,33 @@ export class AirRaceEngine {
 
   private updateTrail(t: TrailRibbon | null, worldPos: THREE.Vector3, width: number): void {
     if (!t) return;
+    // If wingtip anchor jumped (e.g. GLB finished loading or flight reset), re-prime cleanly
+    if (t.points[0].distanceToSquared(worldPos) > 900) {
+      this.resetTrail(t, worldPos);
+    }
+    const fx = this.playerForward.x;
+    const fy = this.playerForward.y;
+    const fz = this.playerForward.z;
     for (let i = TRAIL_SEGMENTS - 1; i > 0; i--) {
       t.points[i].copy(t.points[i - 1]);
     }
     t.points[0].copy(worldPos);
+    // Guarantee no historical ribbon vertex ever sits forward of the current wingtip plane
+    for (let i = 1; i < TRAIL_SEGMENTS; i++) {
+      const pt = t.points[i];
+      const ahead =
+        (pt.x - worldPos.x) * fx + (pt.y - worldPos.y) * fy + (pt.z - worldPos.z) * fz;
+      if (ahead > 0) {
+        pt.x -= fx * ahead;
+        pt.y -= fy * ahead;
+        pt.z -= fz * ahead;
+      }
+    }
     for (let i = 0; i < TRAIL_SEGMENTS; i++) {
       const pt = t.points[i];
       const frac = i / Math.max(1, TRAIL_SEGMENTS - 1);
       // Softly tapered vapor ribbon (starts delicate at wingtip and wisps away cleanly)
-      const w = width * 0.62 * Math.pow(1 - frac, 0.85);
+      const w = width * 0.54 * Math.pow(1 - frac, 0.85);
       const base = i * 6;
       t.positions[base] = pt.x;
       t.positions[base + 1] = pt.y - w;
@@ -1463,6 +1547,11 @@ export class AirRaceEngine {
       this.scene.remove(r.rig.root);
     }
     this.rivals = [];
+    if (this.gameMode === 'free_flight') {
+      this.bossRivalId = null;
+      this.bossMaxHp = 0;
+      return;
+    }
 
     // Spread rivals across 5 strictly distinct aircraft models calibrated to plane tier & map difficulty
     const tier = map.difficultyTier ?? Math.min(10, map.index);
@@ -1489,7 +1578,9 @@ export class AirRaceEngine {
     this.bossRivalId = null;
     this.bossMaxHp = 0;
 
+    const isHeliosDuel = isBossMission && contract.contractId === 'boss_helios';
     getLocalizedRivalCallsigns(this.lang).forEach((name, idx) => {
+      if (isHeliosDuel && idx > 0) return;
       const isBossUnit = isBossMission && idx === 0;
       const refPlane = PLANES[rivalModelIndices[idx]];
       void buildAircraftRig;
@@ -1657,13 +1748,553 @@ export class AirRaceEngine {
       }
     }
 
-    // 3. Risk Run Twin Portal Fork at t = 0.94 (Green Left = Cash Out, Red Right = Push ×2!)
-    if (this.gameMode === 'risk_run') {
-      const { pos, tangent } = placeAt(0.955, 0, 0);
-      const portals = createRiskTwinPortalsNode(pos, tangent);
-      this.missionGroup.add(portals.group);
-      this.riskTwinPortals = portals;
+    // 3. Risk Run Twin Portal Fork disabled (mode removed)
+  }
+
+  private restoreFreeFlightWorldState(): void {
+    if (this.freeFlightSavedPlanet) {
+      this.freeFlightSavedPlanet.obj.position.copy(this.freeFlightSavedPlanet.origPos);
+      this.freeFlightSavedPlanet = null;
     }
+    for (const item of this.freeFlightSavedBackdrop) {
+      item.obj.position.copy(item.origPos);
+    }
+    this.freeFlightSavedBackdrop = [];
+    for (const ast of this.freeFlightSavedAsteroids) {
+      const orbit = ast.obj.userData.orbitAsteroid as OrbitAsteroidSpec | undefined;
+      if (orbit) {
+        orbit.baseX = ast.origBaseX;
+        orbit.baseY = ast.origBaseY;
+        orbit.baseZ = ast.origBaseZ;
+      }
+      ast.obj.position.set(ast.origBaseX, ast.origBaseY, ast.origBaseZ);
+    }
+    this.freeFlightSavedAsteroids = [];
+    this.freeFlightTravelDist = 0;
+    this.clearCoinFarmCoins();
+  }
+
+  private ensureCoinFarmAssets(): void {
+    if (this.coinFarmBodyGeo) return;
+    if (typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        // Transparent background so the hexagonal coin face clips seamlessly inside the 3D beveled hex rim
+        ctx.clearRect(0, 0, 256, 256);
+        const s = 256 / 24;
+        const hexPath = (pts: Array<[number, number]>) => {
+          ctx.beginPath();
+          pts.forEach(([x, y], i) => {
+            if (i === 0) ctx.moveTo(x * s, y * s);
+            else ctx.lineTo(x * s, y * s);
+          });
+          ctx.closePath();
+        };
+
+        // Exact vertical-pointy FlysCoin outer beveled metallic gold hexagon
+        const outerHex: Array<[number, number]> = [
+          [12, 1.4],
+          [21.1, 6.7],
+          [21.1, 17.3],
+          [12, 22.6],
+          [2.9, 17.3],
+          [2.9, 6.7],
+        ];
+        const rimGrad = ctx.createLinearGradient(3 * s, 2 * s, 21 * s, 22 * s);
+        rimGrad.addColorStop(0, '#fff3b0');
+        rimGrad.addColorStop(0.42, '#f5b832');
+        rimGrad.addColorStop(1, '#9a5607');
+        hexPath(outerHex);
+        ctx.fillStyle = rimGrad;
+        ctx.fill();
+
+        // Recessed dark metallic inner honeycomb chamber
+        const innerHex: Array<[number, number]> = [
+          [12, 3.7],
+          [19.1, 7.8],
+          [19.1, 16.2],
+          [12, 20.3],
+          [4.9, 16.2],
+          [4.9, 7.8],
+        ];
+        const coreGrad = ctx.createLinearGradient(5 * s, 4 * s, 19 * s, 20 * s);
+        coreGrad.addColorStop(0, '#462806');
+        coreGrad.addColorStop(1, '#1e1103');
+        hexPath(innerHex);
+        ctx.fillStyle = coreGrad;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(253, 230, 138, 0.55)';
+        ctx.lineWidth = 0.65 * s;
+        ctx.stroke();
+
+        // Aerospace winged-diamond Flys credit insignia (upper + lower chevron)
+        const wingGrad = ctx.createLinearGradient(7 * s, 6 * s, 17 * s, 18 * s);
+        wingGrad.addColorStop(0, '#fff9d6');
+        wingGrad.addColorStop(0.55, '#fbbf24');
+        wingGrad.addColorStop(1, '#d97706');
+        ctx.fillStyle = wingGrad;
+
+        ctx.beginPath();
+        ctx.moveTo(12 * s, 5.9 * s);
+        ctx.lineTo(16.8 * s, 12.1 * s);
+        ctx.lineTo(12 * s, 10.6 * s);
+        ctx.lineTo(7.2 * s, 12.1 * s);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.globalAlpha = 0.92;
+        ctx.beginPath();
+        ctx.moveTo(12 * s, 12.4 * s);
+        ctx.lineTo(15.1 * s, 13.4 * s);
+        ctx.lineTo(12 * s, 18.1 * s);
+        ctx.lineTo(8.9 * s, 13.4 * s);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 1;
+
+        this.coinFarmFaceTex = new THREE.CanvasTexture(c);
+        this.coinFarmFaceTex.colorSpace = THREE.SRGBColorSpace;
+      }
+    }
+    // 6-sided vertical-pointy hexagonal gold coin body + upright dual emblem planes + hex halo ring
+    this.coinFarmBodyGeo = new THREE.CylinderGeometry(4.2, 4.2, 1.08, 6);
+    this.coinFarmFaceGeo = new THREE.PlaneGeometry(8.5, 8.5);
+    this.coinFarmHaloGeo = new THREE.TorusGeometry(5.1, 0.24, 6, 6);
+    this.coinFarmRimMat = new THREE.MeshStandardMaterial({
+      color: 0xf5b832,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.62,
+      metalness: 0.88,
+      roughness: 0.2,
+    });
+    this.coinFarmFaceMat = new THREE.MeshStandardMaterial({
+      map: this.coinFarmFaceTex ?? undefined,
+      color: 0xffffff,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.34,
+      metalness: 0.55,
+      roughness: 0.28,
+      transparent: true,
+      alphaTest: 0.25,
+    });
+    this.coinFarmHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+  }
+
+  private clearCoinFarmCoins(): void {
+    while (this.coinFarmGroup.children.length > 0) {
+      this.coinFarmGroup.remove(this.coinFarmGroup.children[0]);
+    }
+    if (this.coinFarmGroup.parent) {
+      this.coinFarmGroup.parent.remove(this.coinFarmGroup);
+    }
+    this.coinFarmCoins = [];
+  }
+
+  private placeCoinFarmNodeAtDist(
+    node: { group: THREE.Group; basePos: THREE.Vector3; spinPhase: number; collected: boolean },
+    alongDist: number
+  ): void {
+    // Balanced, flowing 3D exploration slalom — exciting to carve among meteorites,
+    // without impossible ±84 unit teleports between consecutive coins!
+    const placed = computeCoinFarmPlacement({
+      mapIndex: this.mapDef.index,
+      coinIndex: this.coinFarmRibbonIndex,
+      prevLat: this.coinFarmRibbonLat,
+      prevVert: this.coinFarmRibbonVert,
+    });
+    this.coinFarmRibbonLat = placed.nextAnchorLat;
+    this.coinFarmRibbonVert = placed.nextAnchorVert;
+    this.coinFarmRibbonIndex++;
+
+    node.basePos
+      .copy(this.freeFlightOrigin)
+      .addScaledVector(this.freeFlightDir, alongDist)
+      .addScaledVector(this.freeFlightRight, placed.lat)
+      .addScaledVector(this.freeFlightUp, placed.vert);
+    node.group.position.copy(node.basePos);
+    node.collected = false;
+    node.group.visible = this.coinFarmEarnedFlys < this.coinFarmMaxFlys;
+  }
+
+  private initCoinFarmCoins(): void {
+    this.clearCoinFarmCoins();
+    this.ensureCoinFarmAssets();
+    if (
+      !this.coinFarmBodyGeo ||
+      !this.coinFarmFaceGeo ||
+      !this.coinFarmRimMat ||
+      !this.coinFarmFaceMat ||
+      !this.coinFarmHaloGeo ||
+      !this.coinFarmHaloMat
+    ) {
+      return;
+    }
+
+    const cfg = getCoinFarmConfigByMapId(this.mapDef.id);
+    const searchParams =
+      typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const overrideSec = Number(searchParams?.get('testCoinFarmSec') ?? '0');
+    this.coinFarmDurationSec =
+      Number.isFinite(overrideSec) && overrideSec > 0 ? overrideSec : cfg.durationSec;
+    this.coinFarmRemainingSec = this.coinFarmDurationSec;
+    this.coinFarmEarnedFlys = 0;
+    this.coinFarmMaxFlys = cfg.maxFlys;
+    this.coinFarmCoinValue = cfg.coinValueFlys;
+    this.coinFarmSpacing = cfg.coinSpacingUnits;
+    this.coinFarmNextSpawnDist = 115;
+    this.coinFarmRibbonIndex = 0;
+    this.coinFarmRibbonLat = 0;
+    this.coinFarmRibbonVert = 0;
+
+    this.scene.add(this.coinFarmGroup);
+    const poolCount = 44;
+    for (let i = 0; i < poolCount; i++) {
+      const g = new THREE.Group();
+      const rim = new THREE.Mesh(this.coinFarmBodyGeo, this.coinFarmRimMat);
+      rim.rotation.x = Math.PI / 2;
+      g.add(rim);
+      const frontFace = new THREE.Mesh(this.coinFarmFaceGeo, this.coinFarmFaceMat);
+      frontFace.position.z = 0.56;
+      g.add(frontFace);
+      const backFace = new THREE.Mesh(this.coinFarmFaceGeo, this.coinFarmFaceMat);
+      backFace.position.z = -0.56;
+      backFace.rotation.y = Math.PI;
+      g.add(backFace);
+      const halo = new THREE.Mesh(this.coinFarmHaloGeo, this.coinFarmHaloMat);
+      halo.rotation.z = Math.PI / 6;
+      g.add(halo);
+      const node = {
+        group: g,
+        basePos: new THREE.Vector3(),
+        spinPhase: i * 0.53,
+        collected: false,
+      };
+      this.placeCoinFarmNodeAtDist(node, this.coinFarmNextSpawnDist);
+      this.coinFarmNextSpawnDist += this.coinFarmSpacing * (0.75 + ((i * 37) % 10) * 0.055);
+      this.coinFarmGroup.add(g);
+      this.coinFarmCoins.push(node);
+    }
+  }
+
+  private initSeamlessFreeFlightWorld(): void {
+    this.restoreFreeFlightWorldState();
+    this.freeFlightOrigin.copy(this.playerFreePos);
+    this.freeFlightDir.copy(this.playerForward).normalize();
+    this.freeFlightRight.crossVectors(this.freeFlightDir, WORLD_UP);
+    if (this.freeFlightRight.lengthSq() < 1e-4) this.freeFlightRight.set(1, 0, 0);
+    this.freeFlightRight.normalize();
+    this.freeFlightUp.crossVectors(this.freeFlightRight, this.freeFlightDir).normalize();
+    const { yaw, pitch } = yawPitchFromForward(this.freeFlightDir);
+    this.freeFlightGuideYaw = yaw;
+    this.freeFlightGuidePitch = pitch;
+    this.freeFlightTravelDist = 0;
+
+    let seed = this.mapDef.index * 7919 + 421;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+
+    const rawAsteroids: THREE.Object3D[] = [];
+    const tmpRel = new THREE.Vector3();
+    const tmpBox = new THREE.Box3();
+    const tmpSphere = new THREE.Sphere();
+
+    for (const child of this.worldGroup.children) {
+      const name = child.name || '';
+      if (name.startsWith('space-body-')) {
+        tmpRel.subVectors(child.position, this.freeFlightOrigin);
+        let relF = tmpRel.dot(this.freeFlightDir);
+        let relR = tmpRel.dot(this.freeFlightRight);
+        let relU = tmpRel.dot(this.freeFlightUp);
+        if (relF < 1500) relF = 2450;
+        else if (relF > 4400) relF = 4000;
+        relR = THREE.MathUtils.clamp(relR, -2100, 2100);
+        relU = THREE.MathUtils.clamp(relU, -550, 1250);
+        this.freeFlightSavedPlanet = {
+          obj: child,
+          origPos: child.position.clone(),
+          relForward: relF,
+          relRight: relR,
+          relUp: relU,
+        };
+        child.position
+          .copy(this.freeFlightOrigin)
+          .addScaledVector(this.freeFlightDir, relF)
+          .addScaledVector(this.freeFlightRight, relR)
+          .addScaledVector(this.freeFlightUp, relU);
+      } else if (
+        name.startsWith('deep-space-star-layer-') ||
+        name.startsWith('distant-star-clusters-') ||
+        name.startsWith('distant-spiral-galaxy-') ||
+        name.startsWith('volumetric-nebula-') ||
+        Boolean(child.userData.volumetricCloud)
+      ) {
+        this.freeFlightSavedBackdrop.push({
+          obj: child,
+          origPos: child.position.clone(),
+          parallax: 1.0,
+        });
+      } else if (name.startsWith('orbital-moon-')) {
+        this.freeFlightSavedBackdrop.push({
+          obj: child,
+          origPos: child.position.clone(),
+          parallax: 0.985,
+        });
+      } else if (name.startsWith('space-structure-') || name.startsWith('space-hero-')) {
+        this.freeFlightSavedBackdrop.push({
+          obj: child,
+          origPos: child.position.clone(),
+          parallax: 0.94,
+        });
+      } else if (child.userData.orbitAsteroid) {
+        rawAsteroids.push(child);
+      }
+    }
+
+    const total = rawAsteroids.length;
+    for (let i = 0; i < total; i++) {
+      const child = rawAsteroids[i];
+      const orbit = child.userData.orbitAsteroid as OrbitAsteroidSpec;
+      tmpBox.setFromObject(child);
+      const realRadius = tmpBox.isEmpty()
+        ? Math.max(child.scale.x, child.scale.y, child.scale.z) * 1.4
+        : tmpBox.getBoundingSphere(tmpSphere).radius;
+      const approxRadius = THREE.MathUtils.clamp(realRadius, 3.0, 14);
+      // Strictly keep ONLY small nimble meteorites inside the weaveable corridor;
+      // medium & giant far-belt rocks keep their authentic Mission flanking/deep-space distances!
+      const isCorridorLane = realRadius <= 11.5 && i % 2 === 0;
+
+      const along = 280 + (i / Math.max(1, total)) * 3200 + (rand() - 0.5) * 90;
+      let lat: number;
+      let vert: number;
+      if (isCorridorLane) {
+        lat = (rand() * 2 - 1) * 44;
+        vert = (rand() * 2 - 1) * 18;
+        // Keep the immediate spawn sightline clear so frame 1 is open and scenic
+        if (along < 440 && Math.abs(lat) < 18) {
+          lat = lat < 0 ? -26 : 26;
+        }
+      } else if (realRadius > 28) {
+        // Giant distant asteroid belt monoliths stay WAY out in deep space just like Missions
+        const side = rand() < 0.5 ? -1 : 1;
+        lat = side * (440 + realRadius * 2.4 + rand() * 900);
+        vert = (rand() * 2 - 1) * 420;
+      } else {
+        // Normal/medium flanking asteroids stay at authentic Mission corridor margin
+        const side = rand() < 0.5 ? -1 : 1;
+        lat = side * (105 + realRadius * 1.85 + rand() * 250);
+        vert = (rand() * 2 - 1) * 175;
+      }
+
+      const newX =
+        this.freeFlightOrigin.x +
+        this.freeFlightDir.x * along +
+        this.freeFlightRight.x * lat +
+        this.freeFlightUp.x * vert;
+      const newY =
+        this.freeFlightOrigin.y +
+        this.freeFlightDir.y * along +
+        this.freeFlightRight.y * lat +
+        this.freeFlightUp.y * vert;
+      const newZ =
+        this.freeFlightOrigin.z +
+        this.freeFlightDir.z * along +
+        this.freeFlightRight.z * lat +
+        this.freeFlightUp.z * vert;
+
+      this.freeFlightSavedAsteroids.push({
+        obj: child,
+        origBaseX: orbit.baseX,
+        origBaseY: orbit.baseY,
+        origBaseZ: orbit.baseZ,
+        isCorridorLane,
+        hitCooldown: 0,
+        approxRadius,
+        realRadius,
+      });
+
+      orbit.baseX = newX;
+      orbit.baseY = newY;
+      orbit.baseZ = newZ;
+      child.position.set(newX, newY, newZ);
+    }
+
+    this.initCoinFarmCoins();
+  }
+
+  private updateSeamlessFreeFlightWorld(dt: number): boolean {
+    const px = this.playerFreePos.x;
+    const py = this.playerFreePos.y;
+    const pz = this.playerFreePos.z;
+    const dx = px - this.freeFlightOrigin.x;
+    const dy = py - this.freeFlightOrigin.y;
+    const dz = pz - this.freeFlightOrigin.z;
+    const travel =
+      dx * this.freeFlightDir.x + dy * this.freeFlightDir.y + dz * this.freeFlightDir.z;
+    this.freeFlightTravelDist = travel;
+
+    // 1. Keep the colossal hero planet gliding majestically forever with subtle orbital wave
+    if (this.freeFlightSavedPlanet) {
+      const p = this.freeFlightSavedPlanet;
+      const waveR = Math.sin(travel * 0.00014) * 320;
+      const waveU = Math.cos(travel * 0.00011) * 110;
+      p.obj.position
+        .copy(this.playerFreePos)
+        .addScaledVector(this.freeFlightDir, p.relForward)
+        .addScaledVector(this.freeFlightRight, p.relRight + waveR)
+        .addScaledVector(this.freeFlightUp, p.relUp + waveU);
+    }
+
+    // 2. Co-move deep-space stars, galaxies, nebulae, and moons so space is truly infinite
+    for (const item of this.freeFlightSavedBackdrop) {
+      item.obj.position
+        .copy(item.origPos)
+        .addScaledVector(this.freeFlightDir, travel * item.parallax);
+    }
+
+    // 3. Silently recycle the map's real authentic meteorites ahead of the ship
+    const shipPos = this.playerFreePos;
+    for (const ast of this.freeFlightSavedAsteroids) {
+      if (ast.hitCooldown > 0) ast.hitCooldown = Math.max(0, ast.hitCooldown - dt);
+      const orbit = ast.obj.userData.orbitAsteroid as OrbitAsteroidSpec | undefined;
+      if (!orbit) continue;
+
+      const along =
+        (orbit.baseX - px) * this.freeFlightDir.x +
+        (orbit.baseY - py) * this.freeFlightDir.y +
+        (orbit.baseZ - pz) * this.freeFlightDir.z;
+
+      if (along < -170) {
+        const ahead = 2200 + Math.random() * 1450;
+        let lat: number;
+        let vert: number;
+        if (ast.isCorridorLane) {
+          lat = (Math.random() * 2 - 1) * 44;
+          vert = (Math.random() * 2 - 1) * 18;
+        } else if (ast.realRadius > 28) {
+          const side = Math.random() < 0.5 ? -1 : 1;
+          lat = side * (440 + ast.realRadius * 2.4 + Math.random() * 900);
+          vert = (Math.random() * 2 - 1) * 420;
+        } else {
+          const side = Math.random() < 0.5 ? -1 : 1;
+          lat = side * (105 + ast.realRadius * 1.85 + Math.random() * 250);
+          vert = (Math.random() * 2 - 1) * 175;
+        }
+        orbit.baseX =
+          px +
+          this.freeFlightDir.x * ahead +
+          this.freeFlightRight.x * lat +
+          this.freeFlightUp.x * vert;
+        orbit.baseY =
+          py +
+          this.freeFlightDir.y * ahead +
+          this.freeFlightRight.y * lat +
+          this.freeFlightUp.y * vert;
+        orbit.baseZ =
+          pz +
+          this.freeFlightDir.z * ahead +
+          this.freeFlightRight.z * lat +
+          this.freeFlightUp.z * vert;
+      }
+
+      if (ast.isCorridorLane && ast.hitCooldown <= 0 && shipPos) {
+        const hitDist = ast.approxRadius + 4.0;
+        if (shipPos.distanceToSquared(ast.obj.position) <= hitDist * hitDist) {
+          ast.hitCooldown = 1.4;
+          this.cameraTrauma = Math.min(0.58, this.cameraTrauma + 0.36);
+          this.hitFlash = 'armor';
+          this.hitFlashTimer = 0.2;
+          this.speedKmh = Math.max(this.stats.topSpeedKmh * 0.72, this.speedKmh * 0.86);
+          this.spawnExplosion(ast.obj.position, false);
+          this.audio.playExplosion(false);
+          this.hitWobbleTime = 0;
+          this.hitWobbleStrength = 0.13;
+          const relLat =
+            (ast.obj.position.x - px) * this.freeFlightRight.x +
+            (ast.obj.position.y - py) * this.freeFlightRight.y +
+            (ast.obj.position.z - pz) * this.freeFlightRight.z;
+          this.hitWobbleDirection = relLat >= 0 ? -1 : 1;
+        }
+      }
+    }
+
+    // 4. Timed Coin Farm: tick countdown, animate & magnetically collect 3D golden Flys coins!
+    this.coinFarmRemainingSec = Math.max(0, this.coinFarmRemainingSec - dt);
+    const magnetRadius =
+      (this.stats.moduleBonuses?.pickupRadiusMul ?? 1) > 1 ? 40 : 31;
+    const magnetSq = magnetRadius * magnetRadius;
+    const collectSq = 13.0 * 13.0;
+
+    for (const coin of this.coinFarmCoins) {
+      const along =
+        (coin.basePos.x - px) * this.freeFlightDir.x +
+        (coin.basePos.y - py) * this.freeFlightDir.y +
+        (coin.basePos.z - pz) * this.freeFlightDir.z;
+
+      if (coin.collected || along < -65) {
+        if (this.coinFarmEarnedFlys < this.coinFarmMaxFlys) {
+          const targetAlong = Math.max(
+            this.coinFarmNextSpawnDist,
+            travel + 2200
+          );
+          this.placeCoinFarmNodeAtDist(coin, targetAlong);
+          this.coinFarmNextSpawnDist = targetAlong + this.coinFarmSpacing;
+        } else {
+          coin.group.visible = false;
+        }
+        continue;
+      }
+
+      if (!coin.group.visible) continue;
+      coin.spinPhase += dt * 2.6;
+      coin.group.rotation.y = coin.spinPhase;
+
+      if (shipPos) {
+        let dSq = coin.group.position.distanceToSquared(shipPos);
+        if (dSq > collectSq && dSq <= magnetSq) {
+          coin.group.position.lerp(shipPos, Math.min(1, dt * 11.5));
+          dSq = coin.group.position.distanceToSquared(shipPos);
+        } else if (dSq > magnetSq) {
+          const bob = Math.sin(coin.spinPhase * 1.4) * 1.25;
+          coin.group.position
+            .copy(coin.basePos)
+            .addScaledVector(this.freeFlightUp, bob);
+          dSq = coin.group.position.distanceToSquared(shipPos);
+        }
+
+        if (dSq <= collectSq) {
+          coin.collected = true;
+          coin.group.visible = false;
+          this.ringsPassed++;
+          this.coinComboTimer = 2.8;
+          this.audio.playCoinPickup(this.coinCombo);
+          this.coinCombo++;
+          this.coinFarmEarnedFlys = Math.min(
+            this.coinFarmMaxFlys,
+            this.coinFarmEarnedFlys + this.coinFarmCoinValue
+          );
+        }
+      }
+    }
+
+    if (
+      this.coinFarmRemainingSec <= 0 ||
+      this.coinFarmEarnedFlys >= this.coinFarmMaxFlys
+    ) {
+      return true;
+    }
+    return false;
   }
 
   // PUBLIC API FOR REACT UI
@@ -1712,12 +2343,14 @@ export class AirRaceEngine {
     missileStock: number,
     gameMode: GameMode = 'missions'
   ): void {
+    this.restoreFreeFlightWorldState();
     this.clearCombatFx();
     this.podiumCeremony.hide();
     this.worldGroup.visible = true;
     this.cloudGroup.visible = true;
+    const isFreeFlight = gameMode === 'free_flight';
     this.gameMode = gameMode;
-    this.mode = 'countdown';
+    this.mode = isFreeFlight ? 'playing' : 'countdown';
     const contract = getMissionContractByMapId(this.mapDef.id);
     const searchParams =
       typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
@@ -1731,7 +2364,7 @@ export class AirRaceEngine {
           searchParams.get('testTurretFire') === '1' ||
           isMissileTurretTest)
     );
-    this.countdownSec = skipCountdownForTest ? 0.05 : 1.85;
+    this.countdownSec = isFreeFlight ? 0 : skipCountdownForTest ? 0.05 : 1.85;
     this.lastCountdownInt = 4;
     this.elapsedSec = isMissileTurretTest ? 3.0 : 0;
     this.playerT = 0.004;
@@ -1754,10 +2387,11 @@ export class AirRaceEngine {
     this.hp = this.stats.maxHp;
     this.ammo = ammoReserve;
     this.startAmmo = ammoReserve;
-    const bonusModMissiles = this.stats.moduleBonuses?.extraStartingMissiles ?? 0;
-    this.raceMissiles = this.stats.hasMissiles
-      ? Math.min(this.stats.missileCarryCap, missileStock + bonusModMissiles)
-      : 0;
+    const bonusModMissiles = isFreeFlight ? 0 : this.stats.moduleBonuses?.extraStartingMissiles ?? 0;
+    this.raceMissiles =
+      !isFreeFlight && this.stats.hasMissiles
+        ? Math.min(this.stats.missileCarryCap, missileStock + bonusModMissiles)
+        : 0;
     this.startMissiles = this.raceMissiles;
     this.tempPickedMissiles = bonusModMissiles;
     this.hangarMissilesFired = 0;
@@ -1804,17 +2438,13 @@ export class AirRaceEngine {
     this.hitFlashTimer = 0;
     this.cameraTrauma = 0;
     const locContract = getLocalizedMissionContract(contract, this.lang);
-    this.eventBanner =
-      gameMode === 'free_flight'
-        ? this.lang === 'en'
-          ? 'FREE FLIGHT · PRACTICE & FLYS!'
-          : 'СВОБОДНЫЙ ПОЛЁТ · ТРЕНИРОВКА И FLYS!'
-        : gameMode === 'risk_run'
-        ? this.lang === 'en'
-          ? 'RISK RUN WAVE 1 · GREEN: CASH OUT / RED: ×2!'
-          : 'КУШ-ЗАБЕГ · ВОЛНА 1 · ЗЕЛЁНЫЙ: КУШ / КРАСНЫЙ: ×2!'
-        : `${locContract.badge} · ${locContract.title.toUpperCase()}`;
-    this.eventTone = gameMode === 'risk_run' ? 'rose' : 'gold';
+    const farmCfg = getCoinFarmConfigByMapId(this.mapDef.id);
+    this.eventBanner = isFreeFlight
+      ? this.lang === 'en'
+        ? `COIN FARM · ${farmCfg.durationMin} MIN · UP TO ${farmCfg.maxFlys.toLocaleString('en-US')} FLYS`
+        : `ФАРМ МОНЕТ · ${farmCfg.durationMin} МИН · ДО ${farmCfg.maxFlys.toLocaleString('ru-RU')} FLYS`
+      : `${locContract.badge} · ${locContract.title.toUpperCase()}`;
+    this.eventTone = 'gold';
     this.eventBannerTimer = 2.2;
     this.keys.clear();
     this.touchSteer = { x: 0, y: 0, boost: false };
@@ -1858,16 +2488,18 @@ export class AirRaceEngine {
 
     const diffProfile = getMapDifficultyProfile(this.mapDef.difficultyTier);
     this.enemyRocketCooldown =
-      diffProfile.enemyRocketIntervalSec > 0 ? Math.max(6.0, diffProfile.enemyRocketIntervalSec * 0.68) : 999;
+      diffProfile.enemyRocketIntervalSec > 0 ? Math.max(2.6, diffProfile.enemyRocketIntervalSec * 0.34) : 999;
     this.incomingAlertTimer = 0;
     for (const g of this.world.gates) {
-      g.passed = false;
-      g.group.visible = true;
+      const hideGate = isFreeFlight;
+      g.passed = hideGate;
+      g.group.visible = !hideGate;
     }
     for (const o of this.world.obstacles) {
-      o.spec.resolved = false;
-      o.group.visible = true;
-      if (o.bonusVisual) o.bonusVisual.visible = true;
+      const hideObs = isFreeFlight;
+      o.spec.resolved = hideObs;
+      o.group.visible = !hideObs;
+      if (o.bonusVisual) o.bonusVisual.visible = !isFreeFlight;
     }
     for (const t of this.world.turrets) {
       t.cooldown = isMissileTurretTest ? 0.08 : 0.45;
@@ -1885,8 +2517,11 @@ export class AirRaceEngine {
       t.muzzleFlashMats[0].color.setHex(0xff2d48);
       t.muzzleFlashMats[1].color.setHex(0xff2d48);
       t.hp = t.maxHp;
-      t.alive = true;
-      t.group.visible = true;
+      t.alive = !isFreeFlight;
+      t.group.visible = !isFreeFlight;
+    }
+    if (this.world.finishLandmark) {
+      this.world.finishLandmark.group.visible = !isFreeFlight;
     }
     for (const ev of this.world.militaryBlastEvents) {
       ev.triggered = false;
@@ -1938,6 +2573,9 @@ export class AirRaceEngine {
     this.syncCockpitMeshVisibility();
     this.resetFreeFlightStartPose();
     this.applyFreeFlightTransform();
+    if (isFreeFlight) {
+      this.initSeamlessFreeFlightWorld();
+    }
     if (this.playerRig) {
       this.playerRig.root.updateMatrixWorld(true);
       this.playerRig.wingtipLeft.getWorldPosition(_v1);
@@ -1963,6 +2601,8 @@ export class AirRaceEngine {
       this.releaseFlightPointerLock();
       this.clearCombatFx();
       this.clearMissionObjects();
+      this.restoreFreeFlightWorldState();
+      if (this.world?.finishLandmark) this.world.finishLandmark.group.visible = true;
       this.podiumCeremony.hide();
       this.worldGroup.visible = true;
       this.cloudGroup.visible = true;
@@ -2052,8 +2692,36 @@ export class AirRaceEngine {
     }
   }
 
-  public showPodiumPreview(placement: PodiumRank, initialElapsedSec = 0): void {
-    this.enterPodiumCeremony(placement, initialElapsedSec);
+  public showPodiumPreview(_placement: PodiumRank, _initialElapsedSec = 0): void {
+    // Clean map backdrop preview with ZERO fireworks or podium void: frame the real played map!
+    this.clearCombatFx();
+    this.podiumCeremony.hide();
+    this.riskRunForkActive = false;
+    this.hangarPlatformGroup.visible = false;
+    this.worldGroup.visible = true;
+    this.cloudGroup.visible = true;
+    this.sunGlare = 0;
+    this.underwaterMode = false;
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.setHex(this.mapDef.palette.fogColor);
+      this.scene.fog.density = this.mapDef.palette.fogDensity;
+    }
+    this.scene.background = new THREE.Color(this.mapDef.palette.fogColor);
+    if (this.playerRig && this.world) {
+      this.playerRig.root.visible = true;
+      const previewT = 0.34;
+      this.playerT = previewT;
+      this.world.spline.getPointAt(previewT, this.playerFreePos);
+      this.world.spline.getTangentAt(previewT, this.playerForward).normalize();
+      this.playerFreePos.y += 4.5;
+      this.bankRoll = 0.08;
+      this.pitchAngle = 0.02;
+      this.applyFreeFlightTransform();
+      this.snapFlightCamera();
+    }
+    this.mode = 'finished';
+    this.applyLightingForMode();
+    this.renderFrame();
     this.emitHud();
   }
 
@@ -2261,7 +2929,7 @@ export class AirRaceEngine {
   }
 
   public fireMissileAction(): void {
-    if (this.mode !== 'playing') return;
+    if (this.mode !== 'playing' || this.gameMode === 'free_flight') return;
     const t = getEngineStrings(this.lang);
     if (this.raceMissiles <= 0) {
       this.showBanner(
@@ -2290,14 +2958,15 @@ export class AirRaceEngine {
       !primaryTarget && !fallbackTurret
         ? this.lockedDrone || this.findBestForwardDrone().drone
         : null;
-    // Allow locking and firing missiles directly at shooting turrets on ANY map!
     const isShieldBreach =
       this.gameMode === 'missions' &&
       getMissionContractByMapId(this.mapDef.id).contractId === 'shield_breach';
+    // Strictly honor deliberate turret lock (aiming at a turret locks it!) or Map 3 shield_breach;
+    // otherwise default cleanly to the locked rival ship when one exists.
     const prioritizeTurret =
       Boolean(this.lockedTurret) ||
       (isShieldBreach && Boolean(fallbackTurret)) ||
-      (Boolean(fallbackTurret) && (!primaryTarget || turretLookup.distM <= 260));
+      (Boolean(fallbackTurret) && !primaryTarget);
 
     const lateralOffsets = launchCount >= 2 ? [-1.95, 1.95] : [0];
 
@@ -2394,8 +3063,8 @@ export class AirRaceEngine {
         target,
         targetTurret,
         targetDrone: target || targetTurret ? null : fallbackDrone,
-        vel: forward.multiplyScalar(335),
-        life: 4.2,
+        vel: forward.multiplyScalar(435),
+        life: 18.0,
         smokeAccum: 0,
       });
     }
@@ -2598,6 +3267,19 @@ export class AirRaceEngine {
     }
 
     if (e.target instanceof HTMLElement && e.target.closest('button')) return;
+    if (!this.mouseSteerActive) {
+      if (this.lastPointerClientX === null || this.lastPointerClientY === null) {
+        this.lastPointerClientX = e.clientX;
+        this.lastPointerClientY = e.clientY;
+        return;
+      }
+      const movedSq =
+        (e.clientX - this.lastPointerClientX) * (e.clientX - this.lastPointerClientX) +
+        (e.clientY - this.lastPointerClientY) * (e.clientY - this.lastPointerClientY);
+      if (movedSq < 64) {
+        return;
+      }
+    }
     this.lastPointerClientX = e.clientX;
     this.lastPointerClientY = e.clientY;
 
@@ -3824,7 +4506,7 @@ export class AirRaceEngine {
     return { drone: best, distM: bestDist };
   }
 
-  private findBestForwardTurret(): {
+  private findBestForwardTurret(minDot = 0.78, maxRange = 520): {
     turret: BuiltWorld['turrets'][number] | null;
     distM: number;
   } {
@@ -3840,9 +4522,9 @@ export class AirRaceEngine {
       if (!turret.alive || !turret.group.visible) continue;
       _v3.subVectors(turret.pos, pPos);
       const dist = _v3.length();
-      if (dist < 18 || dist > 440) continue;
+      if (dist < 14 || dist > maxRange) continue;
       const dot = _v3.normalize().dot(pFwd);
-      if (dot < 0.78) continue;
+      if (dot < minDot) continue;
       const score = dist * (1.22 - dot);
       if (score < bestScore) {
         bestScore = score;
@@ -4400,8 +5082,19 @@ export class AirRaceEngine {
       this.stormPitchRad = 0;
     }
 
-    const worldSpeedUnits = this.speedKmh * 0.32 * (stormAero ? stormAero.speedDragMult : 1);
-    const guide = this.computeSoftCourseGuide();
+    const isFreeFlight = this.gameMode === 'free_flight';
+    const worldSpeedUnits =
+      this.speedKmh * (isFreeFlight ? 0.24 : 0.32) * (stormAero ? stormAero.speedDragMult : 1);
+
+    // Free Flight uses the EXACT SAME Mission corridor steering, bounds, camera & feel 1-to-1,
+    // gliding along an infinite straight orbital corridor with zero teleport/reload!
+    if (isFreeFlight && !this.boostLatched) {
+      this.nitroPct = Math.min(100, this.nitroPct + 14 * dt);
+    }
+
+    const guide = isFreeFlight
+      ? { yaw: this.freeFlightGuideYaw, pitch: this.freeFlightGuidePitch }
+      : this.computeSoftCourseGuide();
 
     const { next: nextFlight, forward: nextFwd, bankNorm, pitchNorm } = stepGuidedFreeFlightState({
       state: {
@@ -4439,7 +5132,23 @@ export class AirRaceEngine {
     this.playerPitchVel = nextFlight.pitchVel;
     this.playerForward.set(nextFwd.x, nextFwd.y, nextFwd.z).normalize();
 
-    this.projectFreePosToSpline();
+    if (isFreeFlight) {
+      const dx = this.playerFreePos.x - this.freeFlightOrigin.x;
+      const dy = this.playerFreePos.y - this.freeFlightOrigin.y;
+      const dz = this.playerFreePos.z - this.freeFlightOrigin.z;
+      this.offsetX =
+        dx * this.freeFlightRight.x + dy * this.freeFlightRight.y + dz * this.freeFlightRight.z;
+      this.offsetY =
+        dx * this.freeFlightUp.x + dy * this.freeFlightUp.y + dz * this.freeFlightUp.z;
+      this.playerT = 0.05;
+      this.prevPlayerT = 0.05;
+      if (this.updateSeamlessFreeFlightWorld(dt)) {
+        this.finishRace(true, true);
+        return;
+      }
+    } else {
+      this.projectFreePosToSpline();
+    }
 
     // Silky spacious banking & nose attitude matching true 3D flight
     const stormDamp = stormAero ? stormAero.controlDampMult : 1;
@@ -4456,10 +5165,11 @@ export class AirRaceEngine {
       dt
     );
 
-    // 3. Finish Portal Arrival Check
+    // 3. Finish Portal Arrival Check (Missions only — Free Flight is seamlessly infinite!)
     if (
-      this.playerT >= 0.992 ||
-      hasReachedFreeFlightFinish(this.playerFreePos, this.finishWorldPos, this.playerT, 148)
+      !isFreeFlight &&
+      (this.playerT >= 0.992 ||
+        hasReachedFreeFlightFinish(this.playerFreePos, this.finishWorldPos, this.playerT, 148))
     ) {
       this.playerT = 0.992;
       if (this.gameMode === 'risk_run') {
@@ -4876,16 +5586,20 @@ export class AirRaceEngine {
       : this.lockedDrone
       ? `d:${this.lockedDrone.spec.id}`
       : null;
-    const canLock = this.stats.hasMissiles || this.raceMissiles > 0;
+    const canLock = this.gameMode !== 'free_flight' && (this.stats.hasMissiles || this.raceMissiles > 0);
     const isShieldBreach =
       this.gameMode === 'missions' &&
       getMissionContractByMapId(this.mapDef.id).contractId === 'shield_breach';
-    const turretRes = canLock ? this.findBestForwardTurret() : { turret: null, distM: 0 };
+    // Aiming your nose directly at a turret (dot >= 0.90) locks that turret intuitively without affecting steering!
+    const aimedTurretRes = canLock ? this.findBestForwardTurret(0.90, 540) : { turret: null, distM: 0 };
+    const turretRes = canLock ? this.findBestForwardTurret(0.78, 480) : { turret: null, distM: 0 };
     const lockRes = canLock ? this.findBestLockTarget() : { rival: null, distM: 0 };
-    if (
-      turretRes.turret &&
-      (isShieldBreach || !lockRes.rival || turretRes.distM <= Math.min(280, lockRes.distM + 45))
-    ) {
+    if (aimedTurretRes.turret) {
+      this.lockedTurret = aimedTurretRes.turret;
+      this.lockedTarget = null;
+      this.lockedDrone = null;
+      this.lockedDistM = aimedTurretRes.distM;
+    } else if (isShieldBreach && turretRes.turret) {
       this.lockedTurret = turretRes.turret;
       this.lockedTarget = null;
       this.lockedDrone = null;
@@ -4923,10 +5637,12 @@ export class AirRaceEngine {
       this.audio.playTargetLock();
     }
 
-    // 5. Collect Spinning 3D Flys Coins (+10 Flys + Nitro boost on pickup!) & Check Obstacles!
-    this.checkBonusRings();
-    if (this.checkObstacles()) {
-      return;
+    // 5. Collect Spinning 3D Flys Coins & Check Obstacles (Missions only)
+    if (!isFreeFlight) {
+      this.checkBonusRings();
+      if (this.checkObstacles()) {
+        return;
+      }
     }
 
     // Track player's true 3D free-flight velocity vector so rival guns & missiles lead accurately
@@ -4937,7 +5653,9 @@ export class AirRaceEngine {
     }
 
     // 6. Update Rivals, AA Defense Turrets, Enemy Missiles, Projectiles, Damage Smoke/Fire & Explosions
-    this.updateRivals(dt, false);
+    if (!isFreeFlight) {
+      this.updateRivals(dt, false);
+    }
     // Keep original long red pointer arrow, full-scale towed cargo & clean electric discharge tether (no crate wrap!) synced with zero frame lag!
     const liveCn = this.world.cargoNode;
     if (liveCn && liveCn.state === 'rival_towing' && this.cargoInterception.carrier === 'rival') {
@@ -5013,7 +5731,9 @@ export class AirRaceEngine {
     } else {
       this.rivalTractorBeam.hide();
     }
-    this.updateTurrets(dt);
+    if (!isFreeFlight) {
+      this.updateTurrets(dt);
+    }
     this.updateCombatProjectiles(dt);
     // Module: Nano-Repair passive hull armor regeneration (+2 armor/sec in flight)
     const armorRegen = this.stats.moduleBonuses?.armorRegenPerSec ?? 0;
@@ -5118,7 +5838,7 @@ export class AirRaceEngine {
         if (res.flysBonus) {
           this.encounterBonusFlys += res.flysBonus;
         }
-        if (res.missileBonus) {
+        if (res.missileBonus && this.gameMode !== 'free_flight') {
           if (obs.bonusVisual) obs.bonusVisual.visible = false;
           const pickupRes = tryCollectTrackMissile(this.raceMissiles, this.stats.missileCarryCap);
           if (pickupRes.collected) {
@@ -5284,7 +6004,7 @@ export class AirRaceEngine {
           obs.group.visible = false;
           this.spawnExplosion(obs.group.position, false);
         }
-        if (obs.spec.lethal || res.damage >= 999) {
+        if (this.gameMode !== 'free_flight' && (obs.spec.lethal || res.damage >= 999)) {
           this.armor = 0;
           this.hp = 0;
           this.hitFlash = 'hull';
@@ -5296,6 +6016,18 @@ export class AirRaceEngine {
           this.emitHud();
           this.finishRace(false, false);
           return true;
+        }
+        if (this.gameMode === 'free_flight') {
+          this.obstacleHitCooldown = 1.05;
+          this.speedKmh = Math.max(this.stats.topSpeedKmh * 0.72, this.speedKmh * 0.85);
+          this.hitFlash = 'armor';
+          this.hitFlashTimer = 0.22;
+          this.cameraTrauma = Math.min(0.65, this.cameraTrauma + 0.4);
+          this.hitWobbleTime = 0;
+          this.hitWobbleStrength = 0.14;
+          this.hitWobbleDirection = res.pushX >= 0 ? 1 : -1;
+          this.audio.playExplosion(false);
+          continue;
         }
         this.obstacleHitsCount++;
         this.obstacleHitCooldown = 1.05;
@@ -5506,7 +6238,9 @@ export class AirRaceEngine {
           }
           targetKmh = this.cargoCarrierSmoothedSpeedKmh;
         }
-        const units = targetKmh * 0.32;
+        // Compensate spline-locked rivals for free-flight S-bend chord cutting (~7%) so passive players don't effortlessly cruise into P1
+        const curveComp = isCargoCarrier ? 1.0 : 1.07;
+        const units = targetKmh * 0.32 * curveComp;
         r.splineT = Math.min(0.996, r.splineT + (units * dt) / this.world.splineLength);
         // Hard invariant: while carrying the cargo, the rival & towed cargo NEVER fall behind the player —
         // once caught up, they stay ~5% visibly ahead right in front of the player's nose until [SHIFT] intercept!
@@ -5547,10 +6281,10 @@ export class AirRaceEngine {
         }
         if (r.splineT >= 0.992) r.finished = true;
 
-        // Rival AI fires ONLY FORWARD when chasing behind the player (calibrated intensity across all 10 tracks)
+        // Rival AI fires ONLY FORWARD when chasing behind the player (real lethal threat if un-upgraded/passive!)
         const profile = getMapDifficultyProfile(this.mapDef.difficultyTier);
         const combat = computeCombatIntensityProfile(this.planeDef.index, this.mapDef.difficultyTier);
-        const startGraceClear = this.elapsedSec >= 6.5 && this.playerT >= 0.1;
+        const startGraceClear = this.elapsedSec >= 2.2 && this.playerT >= 0.04;
         r.fireCooldown -= dt;
         if (
           this.gameMode !== 'free_flight' &&
@@ -5568,26 +6302,26 @@ export class AirRaceEngine {
               r.rig.root.position,
               _tangent,
               pPos,
-              28,
-              340
+              24,
+              390
             )
           ) {
             const dist = r.rig.root.position.distanceTo(pPos);
-            const durationPacingMul = Math.min(2.15, Math.max(1.0, this.mapDef.courseLengthMeters / 10000));
+            const durationPacingMul = Math.min(1.35, Math.max(0.85, this.mapDef.courseLengthMeters / 14000));
             r.fireCooldown = Math.max(
-              1.35,
-              ((2.45 - effectiveAggression * 0.55) * profile.enemyFireIntervalMul + Math.random() * 0.55) *
+              0.82,
+              ((1.65 - effectiveAggression * 0.48) * profile.enemyFireIntervalMul + Math.random() * 0.35) *
                 combat.rivalCooldownMul *
                 durationPacingMul
             );
-            this.rivalFireGlobalCooldown = combat.globalFireGapSec;
+            this.rivalFireGlobalCooldown = combat.globalFireGapSec * 0.72;
             const boltSpeed = combat.boltSpeed;
             const tof = dist / boltSpeed;
             const isManeuvering = Math.hypot(this.velX, this.velY) >= 16 || this.barrelRollTimer > 0;
-            const spread = combat.aimSpread * (isManeuvering ? 1.32 : 1.0);
+            const spread = combat.aimSpread * (isManeuvering ? 1.4 : 0.78);
             const aimTarget = _v1
               .copy(pPos)
-              .addScaledVector(this.playerWorldVel, tof * (isManeuvering ? 0.68 : 0.90));
+              .addScaledVector(this.playerWorldVel, tof * (isManeuvering ? 0.62 : 0.94));
             aimTarget.x += (Math.random() - 0.5) * spread;
             aimTarget.y += (Math.random() - 0.5) * spread * 0.72;
             aimTarget.z += (Math.random() - 0.5) * spread;
@@ -5607,7 +6341,7 @@ export class AirRaceEngine {
               });
             }
           } else {
-            r.fireCooldown = 0.42;
+            r.fireCooldown = 0.32;
           }
         }
       }
@@ -5789,26 +6523,28 @@ export class AirRaceEngine {
       this.animateAircraftParts(r.rig, dt, targetKmh / 440, r.boosting, r.rig.root.rotation.z);
     }
 
-    // Telegraphed Enemy Homing Missile Attacks (Maps 1..10): chasing rivals OR forward AA defense turrets lock on!
+    // Telegraphed Enemy Homing Missile Attacks (Maps 1..10): chasing rivals OR forward AA defense batteries lock on!
     if (
       this.gameMode !== 'free_flight' &&
       !freezeAtStart &&
       pPos &&
       this.mode === 'playing' &&
-      this.elapsedSec >= 9.0 &&
-      this.playerT >= 0.14
+      this.elapsedSec >= 3.8 &&
+      this.playerT >= 0.06
     ) {
       const profile = getMapDifficultyProfile(this.mapDef.difficultyTier);
       const combat = computeCombatIntensityProfile(this.planeDef.index, this.mapDef.difficultyTier);
       if (profile.enemyRocketIntervalSec > 0) {
         this.enemyRocketCooldown -= dt;
         if (this.enemyRocketCooldown <= 0) {
-          const rocketPacingMul = Math.min(2.15, Math.max(1.0, this.mapDef.courseLengthMeters / 10000));
-          this.enemyRocketCooldown =
+          const rocketPacingMul = Math.min(1.35, Math.max(0.85, this.mapDef.courseLengthMeters / 14000));
+          this.enemyRocketCooldown = Math.max(
+            4.2,
             profile.enemyRocketIntervalSec *
-            (0.88 + Math.random() * 0.22) *
-            combat.rocketCooldownMul *
-            rocketPacingMul;
+              (0.76 + Math.random() * 0.22) *
+              combat.rocketCooldownMul *
+              rocketPacingMul
+          );
           const shooter = this.rivals.find((r) => {
             if (r.state !== 'alive') return false;
             this.world.spline.getTangentAt(Math.min(0.999, Math.max(0.001, r.splineT)), _tangent);
@@ -5818,26 +6554,37 @@ export class AirRaceEngine {
               r.rig.root.position,
               _tangent,
               pPos,
-              36,
-              390
+              30,
+              430
             );
           });
           const rocketDmg = profile.enemyRocketDamage * combat.tierDamageMul;
           if (shooter) {
             this.spawnEnemyHomingMissile(shooter.rig.root.position, pPos, rocketDmg);
-          } else if (this.playerT >= 0.18) {
-            // Forward AA turrets intercept leaders across all 10 tracks!
+          } else if (this.playerT >= 0.1) {
+            // Forward AA turrets or corridor defense batteries intercept pilots across all 10 tracks!
             const forwardTurret = this.world.turrets.find((turret) => {
+              if (!turret.alive) return false;
               const aheadT = turret.t - this.playerT;
-              return aheadT > 0.016 && aheadT < 0.09 && turret.pos.distanceTo(pPos) <= 440;
+              return aheadT > 0.008 && aheadT < 0.16 && turret.pos.distanceTo(pPos) <= 560;
             });
             if (forwardTurret) {
               this.spawnEnemyHomingMissile(forwardTurret.pos, pPos, rocketDmg);
             } else {
-              this.enemyRocketCooldown = 1.2;
+              // Flanking orbital defense battery launches from ahead-left/right so slow/passive pilots stay under genuine pressure
+              const launchT = Math.min(0.96, this.playerT + 0.042);
+              this.world.spline.getPointAt(launchT, _v3);
+              this.world.spline.getTangentAt(launchT, _v4).normalize();
+              _right.crossVectors(_v4, WORLD_UP);
+              if (_right.lengthSq() < 1e-4) _right.set(1, 0, 0);
+              _right.normalize();
+              const side = Math.random() < 0.5 ? -1 : 1;
+              _v3.addScaledVector(_right, side * 34);
+              _v3.y += 10;
+              this.spawnEnemyHomingMissile(_v3, pPos, rocketDmg);
             }
           } else {
-            this.enemyRocketCooldown = 1.2;
+            this.enemyRocketCooldown = 1.0;
           }
         }
       }
@@ -6045,19 +6792,19 @@ export class AirRaceEngine {
       }
 
       const dist = turret.pos.distanceTo(pPos);
-      if (dist > 490) continue;
+      if (dist > 560) continue;
 
       // Articulated twin-barrel laser head tracks the player smoothly in 3D space
       turret.headGroup.lookAt(pPos);
 
-      if (!isTurretTest && this.elapsedSec < 1.6) continue;
+      if (!isTurretTest && this.elapsedSec < 1.2) continue;
 
       // Fire rapid alternating twin-barrel heavy plasma laser cannon volley
       if (turret.burstShotsRemaining > 0) {
         turret.burstShotTimer -= dt;
-        if (turret.burstShotTimer <= 0 && dist >= 28 && dist <= 465) {
+        if (turret.burstShotTimer <= 0 && dist >= 22 && dist <= 540) {
           turret.burstShotsRemaining -= 1;
-          turret.burstShotTimer = 0.14;
+          turret.burstShotTimer = 0.12;
           turret.barrelToggle = !turret.barrelToggle;
           turret.laserFlashTimer = 0.11;
 
@@ -6071,14 +6818,14 @@ export class AirRaceEngine {
           const muzzleObj = turret.barrelToggle ? turret.muzzleRight : turret.muzzleLeft;
           muzzleObj.getWorldPosition(_v3);
 
-          const boltSpeed = Math.max(365, combat.boltSpeed * 1.15);
+          const boltSpeed = Math.max(395, combat.boltSpeed * 1.18);
           const tof = dist / boltSpeed;
           const aimPos = _v1
             .copy(pPos)
-            .addScaledVector(this.playerWorldVel, tof * (isManeuvering ? 0.56 : 0.82));
-          const spread = combat.aimSpread * (isManeuvering ? 1.38 : 1.02);
+            .addScaledVector(this.playerWorldVel, tof * (isManeuvering ? 0.52 : 0.92));
+          const spread = combat.aimSpread * (isManeuvering ? 1.48 : 0.72);
           aimPos.x += (Math.random() - 0.5) * spread;
-          aimPos.y += (Math.random() - 0.5) * spread * 0.72;
+          aimPos.y += (Math.random() - 0.5) * spread * 0.7;
 
           const dir = _v2.subVectors(aimPos, _v3).normalize();
           this.spawnTurretMuzzleBurst(_v3, dir);
@@ -6086,7 +6833,7 @@ export class AirRaceEngine {
             _v3,
             dir,
             boltSpeed,
-            profile.enemyBurstDamage * 0.58 * combat.tierDamageMul
+            profile.enemyBurstDamage * 1.05 * combat.tierDamageMul
           );
 
           // Crisp stereo-panned laser gunfire sound on EVERY shot!
@@ -6111,12 +6858,12 @@ export class AirRaceEngine {
       }
 
       if (turret.cooldown > 0) continue;
-      if (dist < 32 || dist > 455) continue;
+      if (dist < 24 || dist > 530) continue;
 
       // Queue a rapid 3-to-4-shot twin-barrel laser gunfire volley!
-      turret.burstShotsRemaining = Math.min(4, Math.max(3, combat.burstCount + 1));
+      turret.burstShotsRemaining = Math.min(4, Math.max(3, combat.burstCount + 2));
       turret.burstShotTimer = 0;
-      turret.cooldown = Math.max(0.95, 1.38 * profile.enemyFireIntervalMul * combat.turretCooldownMul);
+      turret.cooldown = Math.max(0.62, 0.96 * profile.enemyFireIntervalMul * combat.turretCooldownMul);
     }
   }
 
@@ -6322,43 +7069,199 @@ export class AirRaceEngine {
       }
     }
 
-    // 2. Update Homing Missiles (tracks rivals or patrol drones actively + leaves white smoke trail!)
+    // 2. Update Guaranteed Homing Missiles (zero misses, swept segment collision, auto-retarget!)
+    const segDistSqToPoint = (
+      ax: number,
+      ay: number,
+      az: number,
+      bx: number,
+      by: number,
+      bz: number,
+      px: number,
+      py: number,
+      pz: number
+    ): number => {
+      const abx = bx - ax;
+      const aby = by - ay;
+      const abz = bz - az;
+      const abLenSq = abx * abx + aby * aby + abz * abz;
+      const t =
+        abLenSq > 1e-6
+          ? Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby + (pz - az) * abz) / abLenSq))
+          : 0;
+      const dx = px - (ax + abx * t);
+      const dy = py - (ay + aby * t);
+      const dz = pz - (az + abz * t);
+      return dx * dx + dy * dy + dz * dz;
+    };
+
     for (let i = this.missiles.length - 1; i >= 0; i--) {
       const m = this.missiles[i];
-      m.life -= dt;
       m.smokeAccum += dt;
       if (m.smokeAccum >= 0.03) {
         m.smokeAccum = 0;
         this.spawnSmokePuff(m.mesh.position, false);
       }
 
-      if (m.target && m.target.state === 'alive') {
-        const desired = _v1.subVectors(m.target.rig.root.position, m.mesh.position).normalize();
-        const curDir = m.vel.clone().normalize();
-        curDir.lerp(desired, Math.min(1, dt * 8.5)).normalize();
-        m.vel.copy(curDir).multiplyScalar(365);
-        m.mesh.lookAt(m.mesh.position.clone().add(curDir));
-      } else if (m.targetTurret && m.targetTurret.alive && m.targetTurret.group.visible) {
-        const desired = _v1.subVectors(m.targetTurret.pos, m.mesh.position).normalize();
-        const curDir = m.vel.clone().normalize();
-        curDir.lerp(desired, Math.min(1, dt * 8.2)).normalize();
-        m.vel.copy(curDir).multiplyScalar(365);
-        m.mesh.lookAt(m.mesh.position.clone().add(curDir));
-      } else if (m.targetDrone && !m.targetDrone.spec.resolved && m.targetDrone.group.visible) {
-        const desired = _v1.subVectors(m.targetDrone.group.position, m.mesh.position).normalize();
-        const curDir = m.vel.clone().normalize();
-        curDir.lerp(desired, Math.min(1, dt * 8.0)).normalize();
-        m.vel.copy(curDir).multiplyScalar(365);
-        m.mesh.lookAt(m.mesh.position.clone().add(curDir));
+      // Auto-retarget if original locked target was destroyed mid-flight
+      let hasLiveTarget =
+        Boolean(m.target && m.target.state === 'alive') ||
+        Boolean(m.targetTurret && m.targetTurret.alive && m.targetTurret.group.visible) ||
+        Boolean(m.targetDrone && !m.targetDrone.spec.resolved && m.targetDrone.group.visible);
+
+      if (!hasLiveTarget) {
+        let bestR: RivalUnit | null = null;
+        let bestRSq = Infinity;
+        for (const r of this.rivals) {
+          if (r.state !== 'alive') continue;
+          const dSq = m.mesh.position.distanceToSquared(r.rig.root.position);
+          if (dSq < bestRSq) {
+            bestRSq = dSq;
+            bestR = r;
+          }
+        }
+        if (bestR) {
+          m.target = bestR;
+          m.targetTurret = null;
+          m.targetDrone = null;
+          hasLiveTarget = true;
+        } else {
+          let bestT: BuiltWorld['turrets'][number] | null = null;
+          let bestTSq = Infinity;
+          for (const t of this.world.turrets) {
+            if (!t.alive || !t.group.visible) continue;
+            const dSq = m.mesh.position.distanceToSquared(t.pos);
+            if (dSq < bestTSq) {
+              bestTSq = dSq;
+              bestT = t;
+            }
+          }
+          if (bestT) {
+            m.targetTurret = bestT;
+            m.target = null;
+            m.targetDrone = null;
+            hasLiveTarget = true;
+          }
+        }
+      }
+
+      // Never expire prematurely while locked onto a live target!
+      if (hasLiveTarget) {
+        m.life = Math.max(m.life - dt * 0.25, 2.0);
+      } else {
+        m.life -= dt;
+      }
+
+      const prevX = m.mesh.position.x;
+      const prevY = m.mesh.position.y;
+      const prevZ = m.mesh.position.z;
+
+      const targetPos =
+        m.target && m.target.state === 'alive'
+          ? m.target.rig.root.position
+          : m.targetTurret && m.targetTurret.alive && m.targetTurret.group.visible
+          ? m.targetTurret.pos
+          : m.targetDrone && !m.targetDrone.spec.resolved && m.targetDrone.group.visible
+          ? m.targetDrone.group.position
+          : null;
+
+      if (targetPos) {
+        const toTarget = _v1.subVectors(targetPos, m.mesh.position);
+        const dist = toTarget.length();
+        const desired = dist > 1e-4 ? toTarget.divideScalar(dist) : m.vel.clone().normalize();
+        const speed = dist < 120 ? 560 : 485;
+        if (dist < 42) {
+          m.vel.copy(desired).multiplyScalar(speed);
+        } else {
+          const curDir = m.vel.clone().normalize();
+          curDir.lerp(desired, Math.min(1, dt * 22)).normalize();
+          m.vel.copy(curDir).multiplyScalar(speed);
+        }
+        m.mesh.lookAt(m.mesh.position.clone().add(m.vel));
       }
 
       m.mesh.position.addScaledVector(m.vel, dt);
+      const currX = m.mesh.position.x;
+      const currY = m.mesh.position.y;
+      const currZ = m.mesh.position.z;
+
+      const destroyTurret = (turret: BuiltWorld['turrets'][number]): void => {
+        const isShieldBreachMission =
+          this.gameMode === 'missions' &&
+          getMissionContractByMapId(this.mapDef.id).contractId === 'shield_breach';
+        // Standard missiles destroy turrets in 2 hits (1 hit on Shield Breach or with Heavy Warhead x1.65)!
+        const turretDmg =
+          isShieldBreachMission || (this.stats.moduleBonuses?.bossDamageMul ?? 1) >= 1.5 ? 2 : 1;
+        turret.hp = Math.max(0, turret.hp - turretDmg);
+
+        if (turret.hp > 0) {
+          turret.beaconMat.color.setHex(0xff5500);
+          this.spawnExplosion(turret.pos, false);
+          this.audio.playExplosion(false);
+          this.showBanner(
+            this.lang === 'en'
+              ? `TURRET DAMAGED (${turret.hp}/${turret.maxHp}) — HIT AGAIN!`
+              : `ТУРЕЛЬ ПОВРЕЖДЕНА (${turret.hp}/${turret.maxHp}) — ДОБЕЙ РАКЕТОЙ!`,
+            'cyan',
+            1.35
+          );
+          this.emitHud();
+          return;
+        }
+
+        turret.alive = false;
+        turret.group.visible = false;
+        this.kills++;
+        this.generatorsDestroyed++;
+        this.encounterBonusFlys += 25;
+        const killNitro = this.stats.moduleBonuses?.killNitroBonus ?? 0;
+        if (killNitro > 0) {
+          this.nitroPct = Math.min(100, this.nitroPct + killNitro);
+        }
+        const killArmor = this.stats.moduleBonuses?.killArmorRepair ?? 0;
+        if (killArmor > 0 && this.hp > 0) {
+          this.armor = Math.min(this.stats.maxArmor, this.armor + killArmor);
+        }
+        if (
+          this.gameMode === 'missions' &&
+          getMissionContractByMapId(this.mapDef.id).contractId === 'reactor_drain' &&
+          this.reactorTimerSec > 0
+        ) {
+          this.reactorTimerSec = Math.min(35, this.reactorTimerSec + 4);
+        }
+        this.spawnExplosion(turret.pos, true);
+        this.audio.playExplosion(true);
+        const contract = getMissionContractByMapId(this.mapDef.id);
+        const bannerMsg =
+          this.gameMode === 'missions' && contract.contractId === 'shield_breach'
+            ? this.lang === 'en'
+              ? `TURRET DESTROYED (${this.generatorsDestroyed}/${contract.generatorsRequired})!`
+              : `ТУРЕЛЬ УНИЧТОЖЕНА (${this.generatorsDestroyed}/${contract.generatorsRequired})!`
+            : getEngineStrings(this.lang).turretDestroyed;
+        this.showBanner(bannerMsg, 'gold', 1.6);
+        this.emitHud();
+      };
 
       let detonated = m.life <= 0;
+      if (!detonated && m.target && m.target.state === 'alive') {
+        const rp = m.target.rig.root.position;
+        if (segDistSqToPoint(prevX, prevY, prevZ, currX, currY, currZ, rp.x, rp.y, rp.z) <= 256) {
+          this.damageRival(m.target, 999, true);
+          detonated = true;
+        }
+      }
+      if (!detonated && m.targetTurret && m.targetTurret.alive && m.targetTurret.group.visible) {
+        const tp = m.targetTurret.pos;
+        if (segDistSqToPoint(prevX, prevY, prevZ, currX, currY, currZ, tp.x, tp.y, tp.z) <= 324) {
+          destroyTurret(m.targetTurret);
+          detonated = true;
+        }
+      }
       if (!detonated) {
         for (const r of this.rivals) {
           if (r.state !== 'alive') continue;
-          if (m.mesh.position.distanceToSquared(r.rig.root.position) < 120) {
+          const rp = r.rig.root.position;
+          if (segDistSqToPoint(prevX, prevY, prevZ, currX, currY, currZ, rp.x, rp.y, rp.z) <= 256) {
             this.damageRival(r, 999, true); // Instant dramatic missile kill (or scaled Boss chunk) + Slow-Mo!
             detonated = true;
             break;
@@ -6368,58 +7271,9 @@ export class AirRaceEngine {
       if (!detonated) {
         for (const turret of this.world.turrets) {
           if (!turret.alive || !turret.group.visible) continue;
-          if (m.mesh.position.distanceToSquared(turret.pos) < 165) {
-            // Standard missiles destroy turrets in 2 hits; Heavy Warhead (x1.65) destroys them in 1 hit!
-            const turretDmg = (this.stats.moduleBonuses?.bossDamageMul ?? 1) >= 1.5 ? 2 : 1;
-            turret.hp = Math.max(0, turret.hp - turretDmg);
-
-            if (turret.hp > 0) {
-              turret.beaconMat.color.setHex(0xff5500);
-              this.spawnExplosion(turret.pos, false);
-              this.audio.playExplosion(false);
-              this.showBanner(
-                this.lang === 'en'
-                  ? `TURRET DAMAGED (${turret.hp}/${turret.maxHp}) — HIT AGAIN!`
-                  : `ТУРЕЛЬ ПОВРЕЖДЕНА (${turret.hp}/${turret.maxHp}) — ДОБЕЙ РАКЕТОЙ!`,
-                'cyan',
-                1.35
-              );
-              this.emitHud();
-              detonated = true;
-              break;
-            }
-
-            turret.alive = false;
-            turret.group.visible = false;
-            this.kills++;
-            this.generatorsDestroyed++;
-            this.encounterBonusFlys += 25;
-            const killNitro = this.stats.moduleBonuses?.killNitroBonus ?? 0;
-            if (killNitro > 0) {
-              this.nitroPct = Math.min(100, this.nitroPct + killNitro);
-            }
-            const killArmor = this.stats.moduleBonuses?.killArmorRepair ?? 0;
-            if (killArmor > 0 && this.hp > 0) {
-              this.armor = Math.min(this.stats.maxArmor, this.armor + killArmor);
-            }
-            if (
-              this.gameMode === 'missions' &&
-              getMissionContractByMapId(this.mapDef.id).contractId === 'reactor_drain' &&
-              this.reactorTimerSec > 0
-            ) {
-              this.reactorTimerSec = Math.min(35, this.reactorTimerSec + 4);
-            }
-            this.spawnExplosion(turret.pos, true);
-            this.audio.playExplosion(true);
-            const contract = getMissionContractByMapId(this.mapDef.id);
-            const bannerMsg =
-              this.gameMode === 'missions' && contract.contractId === 'shield_breach'
-                ? this.lang === 'en'
-                  ? `TURRET DESTROYED (${this.generatorsDestroyed}/${contract.generatorsRequired})!`
-                  : `ТУРЕЛЬ УНИЧТОЖЕНА (${this.generatorsDestroyed}/${contract.generatorsRequired})!`
-                : getEngineStrings(this.lang).turretDestroyed;
-            this.showBanner(bannerMsg, 'gold', 1.6);
-            this.emitHud();
+          const tp = turret.pos;
+          if (segDistSqToPoint(prevX, prevY, prevZ, currX, currY, currZ, tp.x, tp.y, tp.z) <= 324) {
+            destroyTurret(turret);
             detonated = true;
             break;
           }
@@ -6433,7 +7287,8 @@ export class AirRaceEngine {
             !obs.group.visible
           )
             continue;
-          if (m.mesh.position.distanceToSquared(obs.group.position) < 130) {
+          const dp = obs.group.position;
+          if (segDistSqToPoint(prevX, prevY, prevZ, currX, currY, currZ, dp.x, dp.y, dp.z) <= 256) {
             obs.spec.resolved = true;
             obs.group.visible = false;
             this.encounterBonusFlys += 15;
@@ -6696,6 +7551,7 @@ export class AirRaceEngine {
   ): void {
     this.releaseFlightPointerLock();
     this.audio.stopEngine();
+    this.riskRunForkActive = false;
     const placement = survived && reachedFinish ? this.computePlacement() : 6;
     const isPodium =
       this.gameMode === 'risk_run'
@@ -6703,11 +7559,11 @@ export class AirRaceEngine {
         : shouldShowPodiumCeremony(survived, reachedFinish, placement);
     this.audio.playFinishFanfare(isPodium);
 
-    if (isPodium && this.gameMode !== 'free_flight') {
-      this.enterPodiumCeremony((placement <= 3 ? placement : 1) as PodiumRank);
-    } else {
-      this.mode = 'finished';
-    }
+    // Keep the actual played 3D map cleanly visible in the background — ZERO fireworks or podium ceremony!
+    this.podiumCeremony.hide();
+    this.worldGroup.visible = true;
+    this.cloudGroup.visible = true;
+    this.mode = 'finished';
     this.emitHud();
 
     const finalArmorPct =
@@ -6780,6 +7636,7 @@ export class AirRaceEngine {
       riskRunCashedOut,
       riskRunAccumulatedFlys: liveRiskFlys,
       riskRunAccumulatedCards: this.riskRunAccumulatedCards,
+      coinFarmEarnedFlys: this.gameMode === 'free_flight' ? this.coinFarmEarnedFlys : undefined,
     });
   }
 
@@ -7008,8 +7865,8 @@ export class AirRaceEngine {
     let missionObjectiveText = '';
     if (this.gameMode === 'free_flight') {
       missionObjectiveText = en
-        ? 'FREE FLIGHT · OPEN CRUISE'
-        : 'СВОБОДНЫЙ ПОЛЁТ · СВОБОДНАЯ ТРАССА';
+        ? 'COIN FARM'
+        : 'ФАРМ МОНЕТ';
     } else if (this.gameMode === 'risk_run') {
       missionObjectiveText = en
         ? `WAVE ${this.riskRunWave} · ×${riskCfg.multiplier} · BANK ${this.riskRunAccumulatedFlys} F`
@@ -7032,14 +7889,9 @@ export class AirRaceEngine {
         case 'shield_breach':
           missionObjectiveText = `${locContract.hudLabel}: ${this.generatorsDestroyed}/${contract.generatorsRequired}`;
           break;
-        case 'meteor_storm': {
-          const armorPctHud = Math.max(
-            0,
-            Math.round((this.armor / Math.max(1, this.stats.maxArmor)) * 100)
-          );
-          missionObjectiveText = `${locContract.hudLabel}: ${armorPctHud}%`;
+        case 'meteor_storm':
+          missionObjectiveText = `${locContract.hudLabel}: ${this.obstacleHitsCount}`;
           break;
-        }
         case 'fugitive_hunt':
           missionObjectiveText = this.bossDefeated
             ? en
@@ -7069,12 +7921,21 @@ export class AirRaceEngine {
       }
     }
 
+    const isFreeMode = this.gameMode === 'free_flight';
+    const remSec = Math.ceil(this.coinFarmRemainingSec);
+    const ffMins = Math.floor(remSec / 60);
+    const ffSecs = Math.floor(remSec % 60);
+    const ffClock = `${String(ffMins).padStart(2, '0')}:${String(ffSecs).padStart(2, '0')}`;
+    if (isFreeMode) {
+      missionObjectiveText = ffClock;
+    }
+
     this.callbacks.onHudUpdate({
       mode: this.mode,
       mouseCursorX: this.mouseNormX,
       mouseCursorY: this.mouseNormY,
       mouseSteerActive: this.mouseSteerActive,
-      countdownVal: Math.max(0, Math.ceil(this.countdownSec)),
+      countdownVal: isFreeMode ? 0 : Math.max(0, Math.ceil(this.countdownSec)),
       speedKmh: Math.round(this.speedKmh),
       maxSpeedKmh: this.stats.boostSpeedKmh,
       nitroPct: Math.round(this.nitroPct),
@@ -7083,26 +7944,37 @@ export class AirRaceEngine {
       maxArmor: this.stats.maxArmor,
       hp: Math.round(this.hp),
       maxHp: this.stats.maxHp,
-      missiles: this.raceMissiles,
-      maxMissiles: this.stats.missileCarryCap,
-      hasMissiles: this.stats.hasMissiles,
-      salvoSize: this.stats.salvoSize,
-      lockedTargetName: hudTargetName,
-      lockedTargetDistM: this.lockedDistM,
+      missiles: isFreeMode ? 0 : this.raceMissiles,
+      maxMissiles: isFreeMode ? 0 : this.stats.missileCarryCap,
+      hasMissiles: isFreeMode ? false : this.stats.hasMissiles,
+      salvoSize: isFreeMode ? 0 : this.stats.salvoSize,
+      lockedTargetName: isFreeMode ? null : hudTargetName,
+      lockedTargetDistM: isFreeMode ? 0 : this.lockedDistM,
+      lockedTargetKind: isFreeMode
+        ? null
+        : this.lockedTarget
+        ? 'rival'
+        : this.lockedTurret
+        ? 'turret'
+        : this.lockedDrone
+        ? 'drone'
+        : null,
       placement,
-      totalRacers: this.rivals.filter((r) => r.state === 'alive').length + 1,
+      totalRacers: isFreeMode ? 1 : this.rivals.filter((r) => r.state === 'alive').length + 1,
       kills: this.kills,
       ringsPassed: this.ringsPassed,
       coinsCollected: this.ringsPassed,
       coinFlys: this.ringsPassed * 10 + this.encounterBonusFlys,
       elapsedSec: this.elapsedSec,
-      progressPct,
-      distToFinishKm,
-      slowMoActive: this.slowMoTimer > 0,
-      hitFlash: this.hitFlash,
-      incomingAlert: this.incomingAlertTimer > 0 || this.enemyMissiles.some((m) => !m.evaded),
-      sunGlare: Number(this.sunGlare.toFixed(2)),
-      underwaterMode: this.underwaterMode,
+      progressPct: isFreeMode ? 0 : progressPct,
+      distToFinishKm: isFreeMode ? 0 : distToFinishKm,
+      slowMoActive: isFreeMode ? false : this.slowMoTimer > 0,
+      hitFlash: isFreeMode ? 'none' : this.hitFlash,
+      incomingAlert: isFreeMode
+        ? false
+        : this.incomingAlertTimer > 0 || this.enemyMissiles.some((m) => !m.evaded),
+      sunGlare: isFreeMode ? 0 : Number(this.sunGlare.toFixed(2)),
+      underwaterMode: isFreeMode ? false : this.underwaterMode,
       missionCurrent: mEval.current,
       missionTarget: mEval.target,
       missionCompleted: mEval.completed,
@@ -7115,34 +7987,33 @@ export class AirRaceEngine {
       eventBanner: this.eventBanner,
       eventTone: this.eventTone,
       takedownSeq: this.takedownSeq,
-      takedownBadgeActive: this.takedownBadgeTimer > 0,
-      upcomingHint: this.computeUpcomingRouteHint(),
-      cargoGrabPrompt: this.mode === 'playing' ? this.cargoGrabPrompt : 'none',
-      cargoGrabDistM: this.cargoGrabDistM,
+      takedownBadgeActive: isFreeMode ? false : this.takedownBadgeTimer > 0,
+      upcomingHint: isFreeMode ? null : this.computeUpcomingRouteHint(),
+      cargoGrabPrompt: !isFreeMode && this.mode === 'playing' ? this.cargoGrabPrompt : 'none',
+      cargoGrabDistM: isFreeMode ? 0 : this.cargoGrabDistM,
       gameMode: this.gameMode,
       missionContractId: contract.contractId,
-      missionBadge:
-        this.gameMode === 'free_flight'
-          ? en
-            ? 'FREE FLIGHT'
-            : 'СВОБОДНЫЙ ПОЛЁТ'
-          : this.gameMode === 'risk_run'
-          ? en
-            ? `RISK RUN · W${this.riskRunWave}`
-            : `КУШ-ЗАБЕГ · В${this.riskRunWave}`
-          : locContract.badge,
+      missionBadge: isFreeMode
+        ? en
+          ? 'COIN FARM'
+          : 'ФАРМ МОНЕТ'
+        : locContract.badge,
       missionObjectiveText,
       cardsCollectedInFlight: this.cardsCollectedInFlight,
-      energyShieldActive: this.energyShieldReady || this.reviveInvulnTimer > 0,
-      bossName: bossRival && bossRival.state === 'alive' ? bossRival.name : null,
-      bossHpPct,
+      energyShieldActive: isFreeMode ? false : this.energyShieldReady || this.reviveInvulnTimer > 0,
+      bossName: !isFreeMode && bossRival && bossRival.state === 'alive' ? bossRival.name : null,
+      bossHpPct: isFreeMode ? 0 : bossHpPct,
       reactorTimerSec: Number(this.reactorTimerSec.toFixed(1)),
       eliminationTimerSec: Number(this.eliminationTimerSec.toFixed(1)),
       riskRunWave: this.riskRunWave,
       riskRunMultiplier: riskCfg.multiplier,
       riskRunBankFlys: this.riskRunAccumulatedFlys,
       riskRunBankCards: this.riskRunAccumulatedCards,
-      riskRunForkActive: this.riskRunForkActive,
+      riskRunForkActive: false,
+      coinFarmRemainingSec: Math.max(0, Number(this.coinFarmRemainingSec.toFixed(1))),
+      coinFarmDurationSec: this.coinFarmDurationSec,
+      coinFarmEarnedFlys: this.coinFarmEarnedFlys,
+      coinFarmMaxFlys: this.coinFarmMaxFlys,
     });
   }
 
@@ -7163,6 +8034,7 @@ export class AirRaceEngine {
     this.releaseFlightPointerLock();
 
     this.audio.stopEngine();
+    this.restoreFreeFlightWorldState();
     this.disposeTrail(this.leftTrail);
     this.disposeTrail(this.rightTrail);
     this.tractorBeam.dispose();
@@ -7205,6 +8077,12 @@ export class AirRaceEngine {
     this.flameTex.dispose();
     this.emberTex.dispose();
     this.goldAuraTex.dispose();
+    this.coinFarmFaceTex?.dispose();
+    this.coinFarmBodyGeo?.dispose();
+    this.coinFarmHaloGeo?.dispose();
+    this.coinFarmRimMat?.dispose();
+    this.coinFarmFaceMat?.dispose();
+    this.coinFarmHaloMat?.dispose();
     this.worldTextures.skyCanyon?.dispose();
     this.worldTextures.skySunset?.dispose();
     this.worldTextures.skyDramatic?.dispose();

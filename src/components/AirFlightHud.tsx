@@ -4,8 +4,10 @@ import {
   Shield,
 } from 'lucide-react';
 import { MapDef, PlaneDef } from '../game/airCatalog';
-import { AppLang, getUiStrings } from '../game/airI18n';
+import { AppLang, getNumberLocale, getUiStrings } from '../game/airI18n';
 import { AirHudSnapshot } from '../game/airRaceEngine';
+import { clearBannerAd, requestResponsiveBannerAd } from '../game/crazyGamesSdk';
+import { FlysCoin } from './FlysCoin';
 
 interface AirFlightHudProps {
   hud: AirHudSnapshot;
@@ -73,16 +75,27 @@ function getSpeedoSegmentColor(index: number, total: number): string {
   return '#ef4444';
 }
 
+const PLACEMENT_PALETTE = {
+  color: 'rgba(102, 174, 204, 0.84)', // Calm telemetry teal (4th-place tone across all ranks)
+  line: 'rgba(56, 189, 248, 0.34)',
+  glow: 'rgba(14, 165, 233, 0.18)',
+} as const;
+
+function getPlacementPalette(_placement: number): { color: string; line: string; glow: string } {
+  return PLACEMENT_PALETTE;
+}
+
 export const AirFlightHud: React.FC<AirFlightHudProps> = ({
   hud,
   plane,
   lang,
+  onPause,
   onTouchSteer,
   onTriggerBoost,
   onFireMissile,
   onGrabCargo,
-  onRiskDecision,
 }) => {
+  const isFreeFlight = hud.gameMode === 'free_flight';
   const ui = getUiStrings(lang);
   const [sensor, setSensor] = useState<TouchSensorState>({
     active: false,
@@ -98,6 +111,20 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
 
   const steerCbRef = useRef(onTouchSteer);
   steerCbRef.current = onTouchSteer;
+
+  // Mount a top-center responsive CrazyGames banner ad exclusively during Coin Farm flight
+  const showCoinFarmBanner = isFreeFlight && hud.mode !== 'hangar';
+  useEffect(() => {
+    if (!showCoinFarmBanner) return;
+    const bannerId = 'coin-farm-banner-ad';
+    const raf = window.requestAnimationFrame(() => {
+      void requestResponsiveBannerAd(bannerId);
+    });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      clearBannerAd(bannerId);
+    };
+  }, [showCoinFarmBanner]);
 
   useEffect(() => {
     if (hud.mode !== 'playing') {
@@ -256,225 +283,168 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
         />
       )}
 
-      {/* TOP ROW — Compact Sleek Sapphire-Glass HP/Armor Bars + Minimalist Missile Frame (No Pause Button!) */}
+      {/* TOP ROW — Compact HP/Armor/Missile Vitals + Frameless Live Rank & Kills */}
       <div className="relative z-20 flex items-start justify-between gap-3">
-        {/* Compact Vitals Module matching Bottom-Left Speedometer's hairline cyan glass language */}
-        <div
-          data-hud-vitals="true"
-          className={`relative flex w-[184px] flex-col gap-1.5 rounded-sm border bg-[#051024]/72 px-2.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.42)] backdrop-blur-md transition-colors sm:w-[216px] sm:px-3 ${
-            hud.hitFlash === 'armor'
-              ? 'border-sky-400/90 shadow-[0_0_16px_rgba(56,189,248,0.45)]'
-              : hud.hitFlash === 'hull'
-              ? 'border-rose-500/90 shadow-[0_0_16px_rgba(244,63,94,0.45)]'
-              : 'border-cyan-400/26'
-          }`}
-        >
-          <div className="pointer-events-none absolute top-0 left-3 h-[1px] w-10 bg-cyan-300/65" />
-
-          {/* Top Bar: HP */}
-          <div className="flex items-center gap-2">
-            <span className={`flex shrink-0 items-center ${hpTextClass}`}>
-              <Heart className={`h-3 w-3 shrink-0 ${hpPct < 30 ? 'animate-pulse' : ''}`} />
-            </span>
-            <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+        {/* Coin Farm shows crisp timer + Flys haul; Missions shows HP, Armor & blinking Missile indicator */}
+        {isFreeFlight ? (
+          (() => {
+            const rem = Math.max(0, Math.ceil(hud.coinFarmRemainingSec));
+            const mins = Math.floor(rem / 60);
+            const secs = rem % 60;
+            const clockStr = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+            const numLoc = getNumberLocale(lang);
+            const farmPct =
+              hud.coinFarmMaxFlys > 0
+                ? Math.min(100, Math.round((hud.coinFarmEarnedFlys / hud.coinFarmMaxFlys) * 100))
+                : 0;
+            const lowTime = rem > 0 && rem <= 10;
+            return (
               <div
-                data-hp-bar="true"
-                className={`h-full rounded-full transition-all duration-150 ${hpPct < 30 ? 'animate-pulse' : ''}`}
-                style={{
-                  width: `${hpPct}%`,
-                  background: getHpGradient(hpPct),
-                  boxShadow:
-                    hpPct < 35
-                      ? '0 0 8px rgba(239,68,68,0.75)'
-                      : '0 0 6px rgba(16,185,129,0.4)',
-                }}
-              />
-            </div>
-            <span
-              className={`font-mono-num w-7 text-right text-[10px] font-bold leading-none ${
-                hpPct < 35 ? 'text-rose-400' : 'text-slate-100/95'
-              }`}
-            >
-              {hud.hp}
-            </span>
-          </div>
-
-          {/* Bottom Bar: Armor */}
-          <div className="flex items-center gap-2">
-            <span className={`flex shrink-0 items-center ${armorTextClass}`}>
-              <Shield className={`h-3 w-3 shrink-0 ${armorPct > 0 && armorPct < 28 ? 'animate-pulse' : ''}`} />
-            </span>
-            <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
-              <div
-                data-armor-bar="true"
-                className={`h-full rounded-full transition-all duration-150 ${armorPct > 0 && armorPct < 25 ? 'animate-pulse' : ''}`}
-                style={{
-                  width: `${armorPct}%`,
-                  background: getArmorGradient(armorPct),
-                  boxShadow:
-                    armorPct > 0 && armorPct < 32
-                      ? '0 0 8px rgba(234,88,12,0.7)'
-                      : armorPct > 0
-                      ? '0 0 6px rgba(56,189,248,0.35)'
-                      : undefined,
-                }}
-              />
-            </div>
-            <span
-              className={`font-mono-num w-7 text-right text-[10px] font-bold leading-none ${
-                armorPct > 0 && armorPct < 32
-                  ? 'text-orange-400'
-                  : armorPct <= 0
-                  ? 'text-white/30'
-                  : 'text-slate-100/95'
-              }`}
-            >
-              {hud.armor}
-            </span>
-          </div>
-        </div>
-
-        {/* TOP-CENTER Single Crisp Directional Arrow for Track Rockets */}
-        {hud.mode === 'playing' &&
-          !hud.slowMoActive &&
-          hud.upcomingHint &&
-          (hud.upcomingHint.kind === 'rocket_high' ||
-            hud.upcomingHint.kind === 'rocket_low' ||
-            hud.upcomingHint.kind === 'rocket_lava' ||
-            hud.upcomingHint.kind === 'rocket_water' ||
-            hud.upcomingHint.kind === 'tunnel_rocket') && (
-            <div
-              data-hud-rocket-top-indicator="true"
-              className="pointer-events-none absolute top-11 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-xl border border-amber-400/55 bg-[#06132b]/88 px-3.5 py-1.5 shadow-[0_6px_22px_rgba(0,0,0,0.48)] backdrop-blur-md"
-            >
-              {/* Single sleek directional arrow */}
-              <span
-                className="flex items-center"
-                style={{
-                  transform:
-                    hud.upcomingHint.dir === 'right'
-                      ? 'rotate(90deg)'
-                      : hud.upcomingHint.dir === 'left'
-                      ? 'rotate(-90deg)'
-                      : hud.upcomingHint.dir === 'down'
-                      ? 'rotate(180deg)'
-                      : 'rotate(0deg)',
-                }}
+                data-hud-coin-farm-badge="true"
+                className="relative overflow-hidden rounded-sm border border-amber-400/45 bg-[#051024]/78 px-3.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.48)] backdrop-blur-md"
               >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path d="M12 4L19 14H14.5V20H9.5V14H5L12 4Z" fill="#fbbf24" />
-                </svg>
-              </span>
-              <span className="font-mono-num text-[11px] font-bold tracking-wider uppercase text-amber-100">
-                {lang === 'en' ? 'MISSILE' : 'РАКЕТА'}
-                {typeof hud.upcomingHint.distM === 'number' ? ` · ${hud.upcomingHint.distM}M` : ''}
-              </span>
-            </div>
-          )}
-
-        {/* Compact Sapphire-Glass Mission Objective / Boss HP Tracker */}
-        {hud.mode === 'playing' && !hud.slowMoActive && hud.missionObjectiveText && (
-          <div
-            data-hud-mission-pill="true"
-            className="pointer-events-none mx-auto hidden flex-col items-center gap-1 rounded-sm border border-cyan-400/30 bg-[#051024]/76 px-3.5 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md sm:flex"
-          >
-            <div className="flex items-center gap-2.5 text-[10px] font-bold uppercase tracking-[0.12em]">
-              <span className="text-cyan-300/90">{hud.missionBadge}</span>
-              <span className="h-2.5 w-px bg-white/15" />
-              <span className="font-mono-num text-white">{hud.missionObjectiveText}</span>
-              {hud.energyShieldActive && (
-                <>
-                  <span className="h-2.5 w-px bg-white/15" />
-                  <span className="text-sky-300">
-                    {lang === 'en' ? 'SHIELD' : 'ЩИТ'}
+                <div className="flex items-center gap-2.5">
+                  <span className="h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.85)]" />
+                  <span className="font-racing text-[11px] font-extrabold uppercase tracking-[0.12em] text-amber-200">
+                    {lang === 'en' ? 'COIN FARM' : 'ФАРМ МОНЕТ'}
                   </span>
-                </>
-              )}
-            </div>
-            {hud.bossName && hud.bossHpPct > 0 && (
-              <div className="flex w-52 items-center gap-2">
-                <span className="font-racing text-[9px] font-extrabold uppercase tracking-wider text-rose-300">
-                  {hud.bossName}
-                </span>
-                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/12">
+                  <span className="h-3 w-px bg-white/15" />
+                  <span
+                    data-coin-farm-timer="true"
+                    className={`font-mono-num text-xs font-extrabold ${
+                      lowTime ? 'animate-pulse text-amber-300' : 'text-white/95'
+                    }`}
+                  >
+                    {clockStr}
+                  </span>
+                  <span className="h-3 w-px bg-white/15" />
+                  <span
+                    data-coin-farm-earned="true"
+                    className="font-mono-num inline-flex items-center gap-1 text-xs font-extrabold text-[#fde047]"
+                  >
+                    <FlysCoin size="xs" />
+                    <span>
+                      {hud.coinFarmEarnedFlys.toLocaleString(numLoc)} /{' '}
+                      {hud.coinFarmMaxFlys.toLocaleString(numLoc)}
+                    </span>
+                  </span>
+                </div>
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-white/10">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-rose-500 via-pink-500 to-amber-300 transition-all duration-150"
-                    style={{ width: `${hud.bossHpPct}%` }}
+                    className="h-full bg-gradient-to-r from-amber-400 to-[#fde047] transition-all duration-150"
+                    style={{ width: `${farmPct}%` }}
                   />
                 </div>
               </div>
-            )}
+            );
+          })()
+        ) : (
+        <div className="flex flex-col items-start gap-2">
+          {/* HP & Armor Vitals Box (clean — ONLY HP and Armor bars inside) */}
+          <div
+            data-hud-vitals="true"
+            className={`pointer-events-auto relative flex w-[184px] flex-col gap-1.5 rounded-sm border bg-[#051024]/72 px-2.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.42)] backdrop-blur-md transition-colors sm:w-[216px] sm:px-3 ${
+              hud.hitFlash === 'armor'
+                ? 'border-sky-400/90 shadow-[0_0_16px_rgba(56,189,248,0.45)]'
+                : hud.hitFlash === 'hull'
+                ? 'border-rose-500/90 shadow-[0_0_16px_rgba(244,63,94,0.45)]'
+                : 'border-cyan-400/26'
+            }`}
+          >
+            <div className="pointer-events-none absolute top-0 left-3 h-[1px] w-10 bg-cyan-300/65" />
+
+            {/* Top Bar: HP */}
+            <div className="flex items-center gap-2">
+              <span className={`flex shrink-0 items-center ${hpTextClass}`}>
+                <Heart className={`h-3 w-3 shrink-0 ${hpPct < 30 ? 'animate-pulse' : ''}`} />
+              </span>
+              <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+                <div
+                  data-hp-bar="true"
+                  className={`h-full rounded-full transition-all duration-150 ${hpPct < 30 ? 'animate-pulse' : ''}`}
+                  style={{
+                    width: `${hpPct}%`,
+                    background: getHpGradient(hpPct),
+                    boxShadow:
+                      hpPct < 35
+                        ? '0 0 8px rgba(239,68,68,0.75)'
+                        : '0 0 6px rgba(16,185,129,0.4)',
+                  }}
+                />
+              </div>
+              <span
+                className={`font-mono-num w-7 text-right text-[10px] font-bold leading-none ${
+                  hpPct < 35 ? 'text-rose-400' : 'text-slate-100/95'
+                }`}
+              >
+                {hud.hp}
+              </span>
+            </div>
+
+            {/* Bottom Bar: Armor */}
+            <div className="flex items-center gap-2">
+              <span className={`flex shrink-0 items-center ${armorTextClass}`}>
+                <Shield className={`h-3 w-3 shrink-0 ${armorPct > 0 && armorPct < 28 ? 'animate-pulse' : ''}`} />
+              </span>
+              <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+                <div
+                  data-armor-bar="true"
+                  className={`h-full rounded-full transition-all duration-150 ${armorPct > 0 && armorPct < 25 ? 'animate-pulse' : ''}`}
+                  style={{
+                    width: `${armorPct}%`,
+                    background: getArmorGradient(armorPct),
+                    boxShadow:
+                      armorPct > 0 && armorPct < 32
+                        ? '0 0 8px rgba(234,88,12,0.7)'
+                        : armorPct > 0
+                        ? '0 0 6px rgba(56,189,248,0.35)'
+                        : undefined,
+                  }}
+                />
+              </div>
+              <span
+                className={`font-mono-num w-7 text-right text-[10px] font-bold leading-none ${
+                  armorPct > 0 && armorPct < 32
+                    ? 'text-orange-400'
+                    : armorPct <= 0
+                    ? 'text-white/30'
+                    : 'text-slate-100/95'
+                }`}
+              >
+                {hud.armor}
+              </span>
+            </div>
+          </div>
+        </div>
+        )}
+
+        {/* Top-Center Slot: CrazyGames Banner Ad exclusively in Coin Farm (Missions top-center is completely clean!) */}
+        {showCoinFarmBanner && (
+          <div className="pointer-events-auto fixed top-2.5 left-1/2 z-20 flex max-w-[calc(100vw-460px)] -translate-x-1/2 items-center justify-center sm:top-3">
+            <div
+              id="coin-farm-banner-ad"
+              data-coin-farm-banner="true"
+              className="flex min-h-[50px] min-w-[320px] items-center justify-center overflow-hidden rounded-sm sm:w-[468px] lg:max-w-[728px]"
+            />
           </div>
         )}
 
-        {/* Top-Right Corner: Sleek Precision Missile Counter (matches speedometer glass, NO Pause button!) */}
+        {/* Top-Right Corner: Clean Hangar Exit in Coin Farm */}
         <div
           data-hud-top-right="true"
           className="pointer-events-auto flex shrink-0 items-center"
         >
-          <button
-            type="button"
-            tabIndex={-1}
-            data-fire-missile="true"
-            data-hud-missiles-top="true"
-            aria-label={ui.fireMissileAria}
-            onClick={blurClick(onFireMissile)}
-            className={`group relative flex h-[36px] min-w-[104px] cursor-pointer select-none items-center justify-between gap-2.5 rounded-sm border bg-[#051024]/74 px-3 shadow-[0_8px_24px_rgba(0,0,0,0.42)] backdrop-blur-md transition active:scale-95 sm:h-[38px] sm:min-w-[114px] ${
-              missilesReady && hud.lockedTargetName
-                ? 'border-rose-400/80 shadow-[0_0_16px_rgba(244,63,94,0.42)]'
-                : missilesReady
-                ? 'border-cyan-400/34 shadow-[0_0_14px_rgba(34,211,238,0.2)]'
-                : 'border-white/12 opacity-60'
-            }`}
-          >
-            <div className="pointer-events-none absolute top-0 right-2.5 h-[1px] w-7 bg-cyan-300/60" />
-            <span className="relative z-10 flex items-center gap-1">
-              {/* Ultra-clean minimalist geometric vector missile silhouette */}
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                aria-hidden="true"
-                className="shrink-0"
-              >
-                <path
-                  d="M19.8 4.2L15.4 5.1L8.1 12.4L11.6 15.9L18.9 8.6L19.8 4.2Z"
-                  fill={missilesReady ? (hud.lockedTargetName ? '#fb7185' : '#22e6ff') : '#64748b'}
-                  fillOpacity={missilesReady ? '0.92' : '0.45'}
-                />
-                <path
-                  d="M8.1 12.4L4.4 12.8L6.8 15.2L8.8 17.2L11.2 19.6L11.6 15.9"
-                  stroke={missilesReady ? (hud.lockedTargetName ? '#fda4af' : '#bae6fd') : '#64748b'}
-                  strokeWidth="1.5"
-                  strokeLinejoin="round"
-                />
-                <line
-                  x1="5.2"
-                  y1="18.8"
-                  x2="3.2"
-                  y2="20.8"
-                  stroke={missilesReady ? '#f8fafc' : '#475569'}
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              </svg>
-              {hud.salvoSize >= 2 && (
-                <span className="font-mono-num text-[9px] font-extrabold text-cyan-300">×2</span>
-              )}
-            </span>
-            <span
-              className={`font-racing font-mono-num relative z-10 text-[16px] font-black italic leading-none tracking-[0.03em] sm:text-[18px] ${
-                missilesReady
-                  ? 'text-white drop-shadow-[0_0_8px_rgba(56,226,255,0.45)]'
-                  : 'text-white/40'
-              }`}
+          {isFreeFlight && (
+            <button
+              type="button"
+              tabIndex={-1}
+              data-free-flight-exit="true"
+              onClick={blurClick(onPause)}
+              className="font-racing flex h-[36px] cursor-pointer items-center gap-2 rounded-sm border border-cyan-400/35 bg-[#051024]/76 px-3.5 text-[11px] font-bold uppercase tracking-[0.1em] text-slate-100 shadow-[0_8px_24px_rgba(0,0,0,0.42)] backdrop-blur-md transition hover:border-cyan-300/70 hover:text-white active:scale-95"
             >
-              {hud.missiles}
-              <span className="mx-1 text-[11px] font-semibold not-italic text-cyan-300/65">/</span>
-              <span className="text-[13px] font-bold text-slate-300/85 sm:text-[14px]">{hud.maxMissiles}</span>
-            </span>
-          </button>
+              <span>{lang === 'en' ? 'HANGAR · ESC' : 'В АНГАР · ESC'}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -516,15 +486,15 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
                   <g>
                     <polygon
                       points="88,41 115,68 88,95 61,68"
-                      fill="rgba(244,63,94,0.08)"
-                      stroke="#f43f5e"
-                      strokeWidth="1.8"
+                      fill={hud.lockedTargetKind === 'turret' ? 'rgba(245,158,11,0.12)' : 'rgba(244,63,94,0.08)'}
+                      stroke={hud.lockedTargetKind === 'turret' ? '#f59e0b' : '#f43f5e'}
+                      strokeWidth="1.9"
                     />
                     <path
                       d="M72 48 L66 48 L66 54 M104 48 L110 48 L110 54 M72 88 L66 88 L66 82 M104 88 L110 88 L110 82"
                       fill="none"
-                      stroke="#fde047"
-                      strokeWidth="1.5"
+                      stroke={hud.lockedTargetKind === 'turret' ? '#fef08a' : '#fde047'}
+                      strokeWidth="1.6"
                     />
                   </g>
                 ) : (
@@ -542,7 +512,13 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
                   cx="88"
                   cy="68"
                   r="2.4"
-                  fill={hud.lockedTargetName && missilesReady ? '#f43f5e' : '#38bdf8'}
+                  fill={
+                    hud.lockedTargetName && missilesReady
+                      ? hud.lockedTargetKind === 'turret'
+                        ? '#fbbf24'
+                        : '#f43f5e'
+                      : '#38bdf8'
+                  }
                 />
               </svg>
             </div>
@@ -567,49 +543,11 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
 
       {/* Floating desktop mouse cursor ring intentionally removed for clean unobstructed flight */}
 
-      {/* RISK RUN («КУШ-ЗАБЕГ») TWIN PORTAL FORK CHOICE ([1] GREEN CASH OUT vs [2] RED ×2) */}
-      {hud.mode === 'playing' && !hud.slowMoActive && hud.riskRunForkActive && (
-        <div
-          data-hud-risk-fork="true"
-          className="pointer-events-auto fixed bottom-7 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 select-none"
-        >
-          <button
-            type="button"
-            tabIndex={-1}
-            data-risk-cashout="true"
-            onClick={blurClick(() => onRiskDecision?.('cashout'))}
-            className="flex cursor-pointer flex-col items-center rounded-xl border-2 border-emerald-400/85 bg-[#052019]/92 px-4 py-2.5 text-center shadow-[0_0_26px_rgba(16,185,129,0.45)] backdrop-blur-md transition hover:scale-105 active:scale-95"
-          >
-            <span className="font-mono-num text-[10px] font-black uppercase tracking-[0.16em] text-emerald-300">
-              [1] {lang === 'en' ? 'LEFT PORTAL' : 'ЛЕВЫЙ ПОРТАЛ'}
-            </span>
-            <span className="font-racing text-sm font-extrabold uppercase text-white">
-              {lang === 'en' ? 'CASH OUT SAFE' : 'ЗАБРАТЬ КУШ'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            tabIndex={-1}
-            data-risk-continue="true"
-            onClick={blurClick(() => onRiskDecision?.('continue'))}
-            className="flex cursor-pointer flex-col items-center rounded-xl border-2 border-[#ff245c]/90 bg-[#240612]/92 px-4 py-2.5 text-center shadow-[0_0_28px_rgba(255,36,92,0.52)] backdrop-blur-md transition hover:scale-105 active:scale-95"
-          >
-            <span className="font-mono-num text-[10px] font-black uppercase tracking-[0.16em] text-rose-300">
-              [2] {lang === 'en' ? 'RIGHT PORTAL' : 'ПРАВЫЙ ПОРТАЛ'}
-            </span>
-            <span className="font-racing text-sm font-extrabold uppercase text-white">
-              {lang === 'en' ? `PUSH ×2 (WAVE ${hud.riskRunWave + 1})` : `ДАЛЬШЕ ×2 (ВОЛНА ${hud.riskRunWave + 1})`}
-            </span>
-          </button>
-        </div>
-      )}
-
-      {/* GAME-DEV CARGO INTERCEPT PROMPT ([SHIFT] ПЕРЕХВАТИТЬ ГРУЗ) — Crimson-glass matching softened red arrow */}
-      {hud.mode === 'playing' && !hud.slowMoActive && hud.cargoGrabPrompt === 'rival' && (
+      {/* GAME-DEV CARGO INTERCEPT PROMPT ([SHIFT] ПЕРЕХВАТИТЬ ГРУЗ) — Missions only */}
+      {!isFreeFlight && hud.mode === 'playing' && !hud.slowMoActive && hud.cargoGrabPrompt === 'rival' && (
         <div
           data-hud-cargo-grab-prompt="true"
-          className="pointer-events-auto fixed bottom-6 left-1/2 z-30 -translate-x-1/2 select-none sm:bottom-8"
+          className="pointer-events-auto fixed bottom-16 left-1/2 z-30 -translate-x-1/2 select-none sm:bottom-20"
         >
           <button
             type="button"
@@ -736,8 +674,279 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
         })()}
       </div>
 
-      {/* BOTTOM-RIGHT CORNER: Ultra-Clean Precision Radial BOOST Dial (matches Speedometer's exact design grammar) */}
-      <div className="pointer-events-auto fixed right-3 bottom-3 z-30 select-none sm:right-5 sm:bottom-5">
+      {/* TOP-CENTER: Understated Frameless Live Race Placement (Missions only) */}
+      {!isFreeFlight && hud.mode !== 'hangar' && (() => {
+        const pal = getPlacementPalette(hud.placement);
+        const rankSuffix =
+          hud.placement === 1
+            ? 'ST'
+            : hud.placement === 2
+            ? 'ND'
+            : hud.placement === 3
+            ? 'RD'
+            : 'TH';
+        return (
+          <div
+            data-hud-live-placement="true"
+            data-placement-rank={hud.placement}
+            className="pointer-events-none fixed top-3 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center select-none sm:top-4"
+          >
+            <div
+              className="flex items-baseline gap-1.5 whitespace-nowrap transition-colors duration-500"
+              style={{
+                color: pal.color,
+                textShadow: `0 1px 10px rgba(4, 10, 24, 0.92), 0 0 12px ${pal.glow}`,
+              }}
+            >
+              <span className="font-racing font-mono-num text-[21px] font-extrabold leading-none tracking-[0.02em] sm:text-[24px]">
+                {lang === 'en' ? `${hud.placement}${rankSuffix}` : hud.placement}
+              </span>
+              <span className="font-racing text-[11px] font-bold uppercase leading-none tracking-[0.16em] opacity-85 sm:text-[12px]">
+                {lang === 'en' ? 'PLACE' : 'МЕСТО'}
+              </span>
+            </div>
+            <span
+              aria-hidden="true"
+              className="mt-1 h-[1.5px] w-14 rounded-full transition-colors duration-500 sm:w-16"
+              style={{
+                background: `linear-gradient(90deg, transparent 0%, ${pal.line} 50%, transparent 100%)`,
+              }}
+            />
+          </div>
+        );
+      })()}
+
+      {/* BOTTOM-RIGHT CORNER: Circular Missile Button right beside Precision Radial BOOST Dial */}
+      <div className="pointer-events-auto fixed right-3 bottom-3 z-30 flex items-end gap-2.5 select-none sm:right-5 sm:bottom-5 sm:gap-3">
+        {!isFreeFlight &&
+          (() => {
+            const totalSlots = Math.max(1, hud.maxMissiles);
+            const segCount = totalSlots <= 1 ? 6 : Math.min(totalSlots, 10);
+            const litSegs = missilesReady
+              ? totalSlots <= 1
+                ? segCount
+                : Math.min(segCount, Math.max(1, Math.round((hud.missiles / totalSlots) * segCount)))
+              : 0;
+            const mStartDeg = 144;
+            const mSweepDeg = 252;
+            const mStepDeg = mSweepDeg / segCount;
+            const mGapDeg = totalSlots <= 1 ? 6 : Math.min(8, 22 / segCount);
+
+            return (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-fire-missile="true"
+                data-hud-missile-indicator="true"
+                data-missile-state={missilesReady ? 'ready' : 'empty'}
+                aria-label={ui.fireMissileAria}
+                onClick={blurClick(onFireMissile)}
+                className="group pointer-events-auto relative mb-1 flex h-[76px] w-[76px] shrink-0 cursor-pointer items-center justify-center rounded-full transition-transform active:scale-95 sm:mb-2 sm:h-[88px] sm:w-[88px]"
+              >
+                {/* Expanding peripheral beacon ring (Green = Shoot now / Amber-Orange = Grab pickup crate) */}
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-[3px] rounded-full border-2 ${
+                    missilesReady
+                      ? 'missile-ping-green border-emerald-400/90 shadow-[0_0_16px_rgba(52,211,153,0.75)]'
+                      : 'missile-ping-red border-orange-400/95 shadow-[0_0_18px_rgba(251,146,60,0.85)]'
+                  }`}
+                />
+
+                <svg
+                  viewBox="0 0 100 100"
+                  className={`relative h-full w-full ${
+                    missilesReady ? 'missile-ready-blink' : 'missile-empty-sos'
+                  }`}
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <radialGradient id="missileGaugeBg" cx="50%" cy="46%" r="54%">
+                      {missilesReady ? (
+                        <>
+                          <stop offset="0%" stopColor="#083827" stopOpacity="0.94" />
+                          <stop offset="72%" stopColor="#041914" stopOpacity="0.92" />
+                          <stop offset="100%" stopColor="#020c09" stopOpacity="0.28" />
+                        </>
+                      ) : (
+                        <>
+                          <stop offset="0%" stopColor="#422006" stopOpacity="0.95" />
+                          <stop offset="72%" stopColor="#1c0d04" stopOpacity="0.94" />
+                          <stop offset="100%" stopColor="#0b0502" stopOpacity="0.3" />
+                        </>
+                      )}
+                    </radialGradient>
+                    <linearGradient id="missileReadyBody" x1="0%" y1="100%" x2="100%" y2="0%">
+                      <stop offset="0%" stopColor="#10b981" />
+                      <stop offset="55%" stopColor="#4ade80" />
+                      <stop offset="100%" stopColor="#ecfdf5" />
+                    </linearGradient>
+                    <linearGradient id="missilePickupBody" x1="0%" y1="100%" x2="100%" y2="0%">
+                      <stop offset="0%" stopColor="#f97316" />
+                      <stop offset="55%" stopColor="#fbbf24" />
+                      <stop offset="100%" stopColor="#fff7ed" />
+                    </linearGradient>
+                    <filter id="missileGaugeGlow" x="-30%" y="-30%" width="160%" height="160%">
+                      <feGaussianBlur stdDeviation="1.9" result="blur" />
+                      <feMerge>
+                        <feMergeNode in="blur" />
+                        <feMergeNode in="SourceGraphic" />
+                      </feMerge>
+                    </filter>
+                  </defs>
+
+                  {/* Deep radial cockpit dial backdrop */}
+                  <circle cx="50" cy="50" r="45.5" fill="url(#missileGaugeBg)" />
+
+                  {/* Open-bottom outer neon bezel ring (matches Speedometer & Boost dials) */}
+                  <path
+                    d={describeOpenArc(50, 50, 45.5, 132, 408)}
+                    fill="none"
+                    stroke={missilesReady ? 'rgba(74,222,128,0.92)' : 'rgba(251,146,60,0.95)'}
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                    filter="url(#missileGaugeGlow)"
+                  />
+
+                  {/* Segmented ordnance arc bars */}
+                  {Array.from({ length: segCount }, (_, idx) => {
+                    const sDeg = mStartDeg + idx * mStepDeg;
+                    const eDeg = sDeg + mStepDeg - mGapDeg;
+                    const isLit = idx < litSegs;
+                    return (
+                      <path
+                        key={idx}
+                        d={describeArcSegment(50, 50, 35.5, 41.8, sDeg, eDeg)}
+                        fill={
+                          isLit
+                            ? '#34d399'
+                            : missilesReady
+                            ? 'rgba(52, 211, 153, 0.2)'
+                            : 'rgba(249, 115, 22, 0.22)'
+                        }
+                        stroke={
+                          !missilesReady
+                            ? 'rgba(251, 191, 36, 0.52)'
+                            : isLit
+                            ? 'rgba(220, 252, 231, 0.45)'
+                            : 'none'
+                        }
+                        strokeWidth={!missilesReady ? 0.6 : 0.4}
+                        filter={isLit ? 'url(#missileGaugeGlow)' : undefined}
+                      />
+                    );
+                  })}
+
+                  {/* Inner reticle: crisp tactical brackets when ready / orange pickup crate when empty */}
+                  {missilesReady ? (
+                    <path
+                      d="M 31 32 L 31 27 L 36 27 M 64 27 L 69 27 L 69 32 M 69 59 L 69 64 L 64 64 M 36 64 L 31 64 L 31 59"
+                      fill="none"
+                      stroke="rgba(167,243,208,0.88)"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  ) : (
+                    <g>
+                      {/* Downward glowing chevron mirroring the floating arrow above the track pickup */}
+                      <path
+                        d="M 45.2 21.8 L 50 25.4 L 54.8 21.8"
+                        fill="none"
+                        stroke="#fbbf24"
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        filter="url(#missileGaugeGlow)"
+                      />
+                      {/* Outer orange square frame matching worldBuilder.ts pickup crate */}
+                      <rect
+                        x="33"
+                        y="29"
+                        width="34"
+                        height="34"
+                        rx="1.2"
+                        fill="rgba(249, 115, 22, 0.14)"
+                        stroke="#fb923c"
+                        strokeWidth="2.3"
+                        filter="url(#missileGaugeGlow)"
+                      />
+                      {/* Secondary thin inner cyan square hairline */}
+                      <rect
+                        x="37.4"
+                        y="33.4"
+                        width="25.2"
+                        height="25.2"
+                        fill="none"
+                        stroke="#38bdf8"
+                        strokeOpacity="0.82"
+                        strokeWidth="1"
+                      />
+                      {/* 4 crisp warm-white armored corner blocks */}
+                      <rect x="30.6" y="26.6" width="4.8" height="4.8" rx="0.6" fill="#fff7ed" />
+                      <rect x="64.6" y="26.6" width="4.8" height="4.8" rx="0.6" fill="#fff7ed" />
+                      <rect x="30.6" y="60.6" width="4.8" height="4.8" rx="0.6" fill="#fff7ed" />
+                      <rect x="64.6" y="60.6" width="4.8" height="4.8" rx="0.6" fill="#fff7ed" />
+                    </g>
+                  )}
+
+                  {/* Precision Vector Missile Silhouette (original green when ready / orange crate rocket when empty) */}
+                  <g
+                    transform={
+                      missilesReady
+                        ? 'translate(50 45.5) rotate(-45) scale(1.22) translate(-16 -16)'
+                        : 'translate(50 46) rotate(-45) scale(0.9) translate(-16 -16)'
+                    }
+                  >
+                    {/* Exhaust flame glow only when ready */}
+                    {missilesReady && (
+                      <path
+                        d="M 1 16 L 8.5 13 L 7 16 L 8.5 19 Z"
+                        fill="#fde047"
+                        filter="url(#missileGaugeGlow)"
+                      />
+                    )}
+                    {/* Upper/lower stabilizer fins */}
+                    <path
+                      d="M 9.5 12.5 L 5.5 8.5 L 12.5 11.2 Z M 9.5 19.5 L 5.5 23.5 L 12.5 20.8 Z"
+                      fill={missilesReady ? '#34d399' : '#f97316'}
+                      fillOpacity="0.96"
+                    />
+                    {/* Sleek warhead fuselage */}
+                    <path
+                      d="M 8 13.2 H 21.5 C 25.4 13.2 28.8 14.7 30.8 16 C 28.8 17.3 25.4 18.8 21.5 18.8 H 8 L 6.6 16 Z"
+                      fill={missilesReady ? 'url(#missileReadyBody)' : 'url(#missilePickupBody)'}
+                      stroke={missilesReady ? '#ecfdf5' : '#fff7ed'}
+                      strokeOpacity="0.96"
+                      strokeWidth="0.95"
+                      strokeLinejoin="round"
+                    />
+                    {/* Nose cone divider tick */}
+                    <line
+                      x1="21.5"
+                      y1="13.4"
+                      x2="21.5"
+                      y2="18.6"
+                      stroke={missilesReady ? '#065f46' : '#9a3412'}
+                      strokeWidth="1.1"
+                    />
+                  </g>
+                </svg>
+
+                {/* Crisp Bottom Open-Arc Ammo Count (0 in glowing orange / N in glowing emerald — zero words!) */}
+                <span
+                  data-hud-missile-count="true"
+                  className={`font-racing font-mono-num pointer-events-none absolute bottom-[5px] text-[15px] font-black leading-none sm:bottom-[6px] sm:text-[17px] ${
+                    missilesReady
+                      ? 'text-emerald-200 drop-shadow-[0_0_8px_rgba(52,211,153,0.95)]'
+                      : 'text-amber-300 drop-shadow-[0_0_9px_rgba(249,115,22,1)]'
+                  }`}
+                >
+                  {hud.missiles}
+                </span>
+              </button>
+            );
+          })()}
         {(() => {
           const boostSegCount = 20;
           const startDeg = 140;
