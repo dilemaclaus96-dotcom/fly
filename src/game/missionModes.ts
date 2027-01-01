@@ -404,6 +404,28 @@ export function getMissionContractByMapId(mapId: MapId): MissionContractDef {
   return CONTRACT_BY_MAP.get(mapId) ?? MISSION_CONTRACTS[0];
 }
 
+export interface MissionDifficultyEase {
+  isEased: boolean;
+  damageMul: number;
+  fireIntervalMul: number;
+  laserGateRadiusMul: number;
+}
+
+/**
+ * Eases combat and hazard pressure by 20% exclusively on Missions 3–10
+ * (20% less incoming/collision damage, 25% longer enemy fire/rocket intervals = 20% lower fire rate,
+ * and 20% wider laser-ring clearance on Map 9), leaving Missions 1–2 and Coin Farm unchanged.
+ */
+export function getMissionDifficultyEase(
+  gameMode: GameMode,
+  mapIndex: number
+): MissionDifficultyEase {
+  const isEased = gameMode === 'missions' && mapIndex >= 3 && mapIndex <= 10;
+  return isEased
+    ? { isEased: true, damageMul: 0.8, fireIntervalMul: 1.25, laserGateRadiusMul: 1.2 }
+    : { isEased: false, damageMul: 1, fireIntervalMul: 1, laserGateRadiusMul: 1 };
+}
+
 export function getLocalizedMissionContract(
   contract: MissionContractDef,
   lang: AppLang

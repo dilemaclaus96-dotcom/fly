@@ -428,11 +428,13 @@ export function createRiskTwinPortalsNode(
 }
 
 /**
- * Unified Realistic Glowing Solid Portal Finish used identically on ALL 10 maps:
- * - ZERO physical/metal ring or pylons
- * - ZERO empty hole in the middle — completely filled, softly shimmering liquid-light membrane
- * - Multi-layer domain-warped GLSL shaders with subtle pearlescent iridescent color shifting,
- *   3D parallax depth sheen, natural atmospheric glow veil, and gently drifting stardust motes
+ * Unified Realistic Iridescent Cosmic Portal Finish used identically on ALL 10 maps:
+ * - ZERO physical/metal ring or pylons (no TorusGeometry)
+ * - Deep cosmic dimensional wormhole interior (rich midnight indigo void + swirling
+ *   cyan/sapphire/violet/magenta/teal aurora ribbons & receding warp waves — NOT a white moon!)
+ * - Subtle, delicate living iridescent energy contour framing the aperture so pilots
+ *   instantly recognize it as a cosmic gateway to fly straight through
+ * - True 3D receding tunnel layers on +Z (along flight tangent) + inward-spiraling sparks
  */
 export function createUniqueMapFinishLandmark(
   kind: FinishLandmarkKind,
@@ -445,17 +447,20 @@ export function createUniqueMapFinishLandmark(
   group.lookAt(pos.clone().add(tangent));
   group.name = `unique-finish-${kind}`;
 
-  const accentColor = new THREE.Color(accentHex || 0x58d8ff);
-  // Blend map accent gently with a unified pearlescent-celestial cyan/indigo/opal core palette
-  // so every map's finish is unmistakably the same iconic, natural, photorealistic portal.
-  const coreTint = new THREE.Color(0x9ceeff).lerp(accentColor, 0.22);
+  const accentColor = new THREE.Color(accentHex || 0x22d3ee);
+  // Keep a vivid, unmistakable cosmic cyan/violet/magenta palette with a subtle map-accent hint
+  const portalAccent = new THREE.Color(0x00d8ff).lerp(accentColor, 0.25);
 
-  const portalNoiseChunk = /* glsl */ `
+  const portalGlslLib = /* glsl */ `
+    const float PI = 3.14159265359;
+    const float TAU = 6.28318530718;
+
     float hash21(vec2 p) {
-      p = fract(p * vec2(123.34, 456.21));
-      p += dot(p, p + 45.32);
+      p = fract(p * vec2(234.34, 435.345));
+      p += dot(p, p + 34.23);
       return fract(p.x * p.y);
     }
+
     float vnoise(vec2 p) {
       vec2 i = floor(p);
       vec2 f = fract(p);
@@ -466,25 +471,36 @@ export function createUniqueMapFinishLandmark(
         u.y
       );
     }
+
     float fbm(vec2 p) {
       float v = 0.0;
-      float a = 0.52;
+      float a = 0.5;
       mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
       for (int i = 0; i < 4; i++) {
         v += a * vnoise(p);
-        p = rot * p * 2.04 + vec2(7.1, 13.3);
+        p = rot * p * 2.03 + vec2(5.7, 11.3);
         a *= 0.5;
       }
       return v;
     }
+
+    // Cosine iridescent spectrum: deeply saturated cyan -> sapphire -> violet -> magenta -> teal
+    // Carefully tuned so jewel tones pop vividly without clipping into a flat white moon!
+    vec3 cosmicSpectrum(float t) {
+      vec3 a = vec3(0.28, 0.25, 0.56);
+      vec3 b = vec3(0.44, 0.42, 0.44);
+      vec3 c = vec3(1.0, 1.0, 1.0);
+      vec3 d = vec3(0.56, 0.82, 0.12);
+      return clamp(a + b * cos(TAU * (c * t + d)), 0.0, 1.0);
+    }
   `;
 
-  // 1. PRIMARY SOLID-CENTER SHIMMERING PORTAL MEMBRANE (NO hole, NO hard metal ring!)
+  // 1. PRIMARY DEEP COSMIC VORTEX MEMBRANE (rich dark indigo throat + iridescent spiral aurora + soft contour)
   const membraneMat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
       uProximity: { value: 0 },
-      uAccent: { value: coreTint },
+      uAccent: { value: portalAccent },
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
@@ -494,10 +510,12 @@ export function createUniqueMapFinishLandmark(
       void main() {
         vUv = uv;
         vec3 p = position;
-        float r = length(uv - vec2(0.5)) * 2.0;
-        // Subtle organic liquid breathing ripple across the portal face
-        float wave = sin(r * 7.5 - uTime * 1.45) * 1.25 + sin((uv.x - uv.y) * 9.0 + uTime * 1.1) * 0.6;
-        p.z += wave * (1.0 - smoothstep(0.65, 1.0, r));
+        vec2 c = (uv - vec2(0.5)) * 2.0;
+        float r = length(c);
+        // Funnel the interior slightly inward along +Z (away from approaching ship) for true concave portal depth!
+        float dish = (1.0 - smoothstep(0.0, 0.88, r)) * 18.0;
+        float ripple = sin(r * 12.0 + uTime * 2.4) * 1.15 * (1.0 - smoothstep(0.68, 0.96, r));
+        p.z += dish + ripple;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         vViewPos = mv.xyz;
         vNormalView = normalize(normalMatrix * normal);
@@ -511,103 +529,191 @@ export function createUniqueMapFinishLandmark(
       varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewPos;
-      ${portalNoiseChunk}
+      ${portalGlslLib}
 
       void main() {
         vec2 c = (vUv - vec2(0.5)) * 2.0;
         float r = length(c);
         if (r > 1.0) discard;
 
-        // Completely filled solid interior (alpha = 1.0 in center — ZERO hole!), smoothly feathering edge into space
-        float solidMask = 1.0 - smoothstep(0.72, 1.0, r);
-        float softEdge = 1.0 - smoothstep(0.52, 0.99, r);
+        // Subtle organic breathing warp on the aperture radius so edge feels alive like liquid space-time
+        float safeR = max(r, 0.001);
+        vec2 dir = c / safeR;
+        float rimWave = (fbm(dir * 3.0 + vec2(uTime * 0.22, -uTime * 0.17)) - 0.5) * 0.032;
+        float rEff = max(0.0, r + rimWave * smoothstep(0.55, 0.95, r));
 
-        // Singularity-free organic silk-like currents swirling smoothly (zero center pinch!)
-        float swirlAmt = smoothstep(0.0, 0.42, r) * 0.22;
-        mat2 swirlRot = mat2(cos(uTime * 0.14 + r * 0.9), -sin(uTime * 0.14 + r * 0.9),
-                             sin(uTime * 0.14 + r * 0.9),  cos(uTime * 0.14 + r * 0.9));
-        vec2 warpCoord = mix(c, swirlRot * c, swirlAmt) * 2.15;
-        float w1 = fbm(warpCoord + vec2(uTime * 0.16, -uTime * 0.11));
-        float w2 = fbm(warpCoord * 1.65 + vec2(-uTime * 0.12, uTime * 0.15) + (w1 - 0.5) * 1.35);
-        float shimmer = fbm(c * 4.2 + vec2(w2 * 1.4 - uTime * 0.22, w1 * 1.4 + uTime * 0.18));
+        // Singularity-free angle factor (smoothly fades out near center r < 0.14 so zero pinch!)
+        float ang = atan(c.y, c.x);
+        float angFade = smoothstep(0.02, 0.20, rEff);
 
-        // Gentle concentric luminous breath ripples drifting softly inward/outward
-        float ripple = 0.5 + 0.5 * sin(r * 10.5 - uTime * 1.7 + w1 * 3.8);
-        float caustic = pow(clamp(shimmer * 0.68 + w2 * 0.45, 0.0, 1.0), 2.1);
+        // Domain-warped polar/cartesian vortex coordinates pulling smoothly inward
+        float tunnelDepth = log(rEff + 0.12);
+        float twistAngle = ang + (1.0 - smoothstep(0.0, 1.0, rEff)) * 3.1 - uTime * 0.42;
+        mat2 swirlMat = mat2(cos(twistAngle - ang), -sin(twistAngle - ang),
+                             sin(twistAngle - ang),  cos(twistAngle - ang));
+        vec2 swirlUv = swirlMat * c;
 
-        // Subtle pearlescent iridescent palette:
-        // rich sapphire-indigo core depth -> natural cyan-aqua silk -> soft opal/lavender-gold shimmer glints
-        vec3 deepSapphire = vec3(0.07, 0.22, 0.50);
-        vec3 aquaSilk = mix(vec3(0.22, 0.66, 0.94), uAccent, 0.32);
-        vec3 opalMist = vec3(0.72, 0.84, 0.98);
-        vec3 pearlWarm = vec3(0.98, 0.92, 0.82);
-        vec3 violetTint = vec3(0.58, 0.52, 0.94);
+        // Organic cosmic gas & aurora silk curtains spiraling into the gateway
+        float n1 = fbm(swirlUv * 2.55 + vec2(uTime * 0.20, -uTime * 0.16));
+        float n2 = fbm(swirlUv * 4.2 + vec2(-uTime * 0.26, uTime * 0.19) + (n1 - 0.5) * 1.45);
 
-        float irid = 0.5 + 0.5 * sin((c.x * 2.2 - c.y * 1.8) + w2 * 4.8 - uTime * 0.40 + r * 3.1);
-        vec3 col = mix(deepSapphire, aquaSilk, smoothstep(0.18, 0.82, w1 * 0.65 + w2 * 0.45));
-        col = mix(col, violetTint, smoothstep(0.58, 0.95, irid) * (0.20 + 0.22 * r));
-        col = mix(col, opalMist, caustic * 0.62 + ripple * 0.14);
+        // Three curved iridescent spiral arms streaming smoothly inward
+        float armPhase = twistAngle * 3.0 + tunnelDepth * 4.8 - uTime * 1.45 + n1 * 2.1;
+        float spiralArms = pow(0.5 + 0.5 * sin(armPhase), 2.1) * angFade;
+        float fineFilaments = pow(0.5 + 0.5 * sin(armPhase * 2.0 + n2 * 3.2 + uTime * 0.85), 3.4) * angFade;
 
-        // Luminous velvety center glow (completely filled, zero dark hole!)
-        float centerPearl = exp(-r * r * 3.0) * (0.58 + 0.20 * shimmer + 0.18 * uProximity);
-        col = mix(col, pearlWarm, clamp(centerPearl * 0.72, 0.0, 0.76));
+        // Concentric inward-moving warp waves guiding the eye straight into the portal throat
+        float inwardWave = 0.5 + 0.5 * sin(tunnelDepth * 15.0 - uTime * 3.4 + n1 * 1.8);
+        float warpBands = pow(inwardWave, 4.0) * smoothstep(0.06, 0.30, rEff) * (1.0 - smoothstep(0.82, 0.96, rEff));
 
-        // Natural soft atmospheric rim luminance (NO hard mechanical outline ring!)
-        float rimBand = exp(-pow((r - 0.72) / 0.18, 2.0)) * (0.46 + 0.26 * w2);
+        // Subtle curved gravitational lensing ripples inside the throat
+        float lensRing = exp(-pow((rEff - 0.52) / 0.16, 2.0)) * (0.4 + 0.6 * n2);
+
+        // Deep cosmic palette — rich midnight abyss center, luminous iridescent cyan/violet/magenta ribbons!
+        vec3 abyssVoid = vec3(0.015, 0.012, 0.065);
+        vec3 deepIndigo = vec3(0.06, 0.04, 0.24);
+        vec3 royalBlue = vec3(0.08, 0.34, 0.92);
+        vec3 elecCyan = mix(vec3(0.02, 0.82, 0.96), uAccent, 0.28);
+        vec3 cosmicViolet = vec3(0.52, 0.18, 0.96);
+        vec3 plasmaMagenta = vec3(0.92, 0.22, 0.72);
+        vec3 goldSpark = vec3(0.98, 0.74, 0.28);
+
+        // Continuous iridescent phase shifting across space and time
+        float iridT = tunnelDepth * 0.62 + (ang / TAU) * 1.0 * angFade + n1 * 0.45 - uTime * 0.18;
+        vec3 iridColor = cosmicSpectrum(iridT);
+        iridColor = mix(iridColor, mix(elecCyan, plasmaMagenta, 0.5 + 0.5 * sin(iridT * TAU + 1.2)), 0.35);
+
+        // Start from deep cosmic void inside the portal (so it reads as an OPENING into another world, NOT a moon!)
+        vec3 col = mix(abyssVoid, deepIndigo, smoothstep(0.0, 0.72, rEff) * 0.85 + n1 * 0.25);
+
+        // Distant faint stars & nebula glimpsed deep inside the other dimension
+        vec2 starGrid = swirlUv * 13.0 + vec2(uTime * 0.08, -uTime * 0.06);
+        vec2 starCell = floor(starGrid);
+        vec2 starF = fract(starGrid) - 0.5;
+        float starH = hash21(starCell);
+        float starD = length(starF - (vec2(fract(starH * 17.3), fract(starH * 31.7)) - 0.5) * 0.6);
+        float star = step(0.84, starH) * exp(-starD * starD * 95.0) * (1.0 - smoothstep(0.52, 0.86, rEff));
+        float starTwinkle = 0.6 + 0.4 * sin(uTime * 3.8 + starH * 40.0);
+        vec3 starCol = mix(elecCyan, vec3(0.86, 0.72, 1.0), fract(starH * 53.1));
+        col += starCol * star * starTwinkle * 1.15;
+
+        // Swirl the deep royal-blue & violet nebula volume
+        col += mix(royalBlue, cosmicViolet, n2) * (0.20 + 0.44 * n1) * smoothstep(0.05, 0.88, rEff);
+
+        // Layer the bold iridescent spiral energy arms & delicate filaments
+        col += iridColor * spiralArms * (0.60 + 0.42 * smoothstep(0.10, 0.84, rEff));
+        col += mix(elecCyan, plasmaMagenta, n2) * fineFilaments * 0.52;
+
+        // Layer receding inward warp waves so the eye feels pulled INSIDE the portal
+        col += mix(elecCyan, cosmicViolet, 0.5 + 0.5 * sin(tunnelDepth * 8.0 + uTime)) * warpBands * 0.70;
+        col += iridColor * lensRing * 0.24;
+
+        // Subtle glowing cyan-violet event-horizon inner lip (NOT pure white!)
+        float innerRiftGlow = exp(-pow((rEff - 0.14) / 0.11, 2.0)) * (0.40 + 0.26 * sin(uTime * 2.2));
+        col += mix(cosmicViolet, elecCyan, 0.6) * innerRiftGlow * 0.50;
+
+        // Keep very center dark-indigo/sapphire gateway eye with tiny crisp cyan pinpoint (anti-moon contrast!)
+        float coreEye = smoothstep(0.22, 0.0, rEff);
+        col = mix(col, abyssVoid + vec3(0.02, 0.10, 0.26) * (0.6 + 0.4 * sin(uTime * 3.0)), coreEye * 0.76);
+        float riftSpark = exp(-rEff * rEff * 210.0) * (0.65 + 0.35 * sin(uTime * 4.2));
+        col += mix(elecCyan, goldSpark, 0.32) * riftSpark * 0.66;
+
+        // Delicate, crisp iridescent energy CONTOUR right along rEff ~ 0.855 (tells pilot "fly here!" without white blowout)
+        float contourMain = exp(-pow((rEff - 0.855) / 0.023, 2.0));
+        float contourGlow = exp(-pow((rEff - 0.855) / 0.080, 2.0));
+        float contourWave = 0.74 + 0.26 * sin(ang * 5.0 - uTime * 2.3 + n1 * 4.0);
+        vec3 contourHue = cosmicSpectrum(ang / TAU + uTime * 0.15 + n2 * 0.22);
+        contourHue = mix(contourHue, elecCyan, 0.22);
+        col += contourHue * contourGlow * 0.56 * contourWave;
+        col += contourHue * contourMain * 0.68;
+
+        // Thin secondary inner harmonic echo contour (adds intricate cosmic lensing realism)
+        float innerContour = exp(-pow((rEff - 0.765 + 0.014 * sin(ang * 3.0 + uTime * 1.6)) / 0.015, 2.0));
+        col += mix(plasmaMagenta, elecCyan, 0.5 + 0.5 * sin(ang * 2.0 - uTime * 1.2)) * innerContour * 0.42;
+
+        // Soft outer feather immediately past the contour (ZERO foggy moon halo!)
+        float apertureMask = 1.0 - smoothstep(0.84, 0.96, rEff);
+        float alpha = clamp(apertureMask * 0.97 + contourMain * 0.86 + contourGlow * 0.42, 0.0, 1.0);
+        alpha *= 1.0 - smoothstep(0.94, 1.0, r);
+
+        // Fresnel sheen subtly intensifies iridescent contour when viewed at oblique flight angles
         vec3 viewDir = normalize(-vViewPos);
-        float fresnel = pow(1.0 - abs(dot(viewDir, vNormalView)), 1.6);
-        col += (aquaSilk * 0.62 + opalMist * 0.36) * (rimBand * 0.62 + fresnel * 0.22);
+        float fresnel = pow(1.0 - abs(dot(viewDir, vNormalView)), 2.2);
+        col += iridColor * fresnel * 0.24 * apertureMask;
 
-        // Fine sparkling micro-caustic glints drifting organically inside the portal surface
-        float glint = pow(clamp(fbm(c * 11.0 + vec2(uTime * 0.24, -uTime * 0.19)), 0.0, 1.0), 6.0);
-        col += pearlWarm * glint * 0.85 * softEdge;
+        // Proximity excitation when approaching final stretch
+        col *= 1.02 + uProximity * 0.20;
 
-        // Smooth edge feathering into deep space while center stays lush and dense
-        float alpha = clamp(solidMask * (0.94 + 0.06 * w1) + rimBand * 0.24, 0.0, 1.0);
-        col *= 0.92 + uProximity * 0.20;
+        // Soft shoulder roll-off keeps cyan/violet/magenta jewel tones rich (zero white blowout)
+        col = col / (vec3(1.0) + max(vec3(0.0), col - vec3(0.72)) * 0.78);
 
         gl_FragColor = vec4(col, alpha);
       }
     `,
     transparent: true,
-    depthWrite: true,
+    depthWrite: false,
     side: THREE.DoubleSide,
   });
 
-  const membrane = new THREE.Mesh(new THREE.CircleGeometry(78, 72), membraneMat);
+  const membrane = new THREE.Mesh(new THREE.CircleGeometry(102, 96), membraneMat);
   membrane.name = 'portal-solid-membrane';
-  membrane.scale.set(1.0, 0.92, 1.0);
+  membrane.scale.set(1.0, 0.95, 1.0);
   membrane.renderOrder = 2;
   group.add(membrane);
 
-  // 2. DEEP PARALLAX BACK-SHEEN (offset on Z to create real 3D window depth on approach!)
-  const depthSheenMat = new THREE.ShaderMaterial({
+  // 2. SUBTLE FRONT IRIDESCENT ENERGY CONTOUR & WISPY FLARES (RingGeometry, NOT TorusGeometry!)
+  const contourMat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uAccent: { value: coreTint },
+      uProximity: { value: 0 },
+      uAccent: { value: portalAccent },
     },
     vertexShader: /* glsl */ `
-      varying vec2 vUv;
+      varying vec2 vLocal;
       void main() {
-        vUv = uv;
+        vLocal = position.xy;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform float uProximity;
       uniform vec3 uAccent;
-      varying vec2 vUv;
-      ${portalNoiseChunk}
+      varying vec2 vLocal;
+      ${portalGlslLib}
 
       void main() {
-        vec2 c = (vUv - vec2(0.5)) * 2.0;
-        float r = length(c);
-        if (r > 1.0) discard;
-        float fade = pow(clamp(1.0 - r, 0.0, 1.0), 1.65);
-        float n = fbm(c * 2.6 + vec2(-uTime * 0.14, uTime * 0.11));
-        vec3 col = mix(vec3(0.32, 0.62, 1.0), vec3(0.84, 0.72, 1.0), smoothstep(0.3, 0.85, n));
-        col = mix(col, uAccent, 0.25);
-        gl_FragColor = vec4(col * 0.95, fade * (0.28 + 0.22 * n));
+        float r = length(vLocal);
+        // Normalized across RingGeometry(80, 107) — aligns seamlessly with membrane contour at ~87.2m
+        float rn = (r - 80.0) / 27.0;
+        if (rn < 0.0 || rn > 1.0) discard;
+
+        float ang = atan(vLocal.y, vLocal.x);
+        float w = fbm(vec2(cos(ang) * 2.4, sin(ang) * 2.4) + vec2(uTime * 0.28, -uTime * 0.24));
+        float w2 = fbm(vec2(cos(ang) * 5.2 + 3.1, sin(ang) * 5.2 - 1.7) + vec2(-uTime * 0.38, uTime * 0.21));
+
+        // Delicate undulating iridescent rim filament around rn ~ 0.28 (vivid hue, NOT white ring!)
+        float centerPos = 0.28 + (w - 0.5) * 0.14;
+        float coreLine = exp(-pow((rn - centerPos) / 0.064, 2.0));
+        float outerMist = exp(-pow((rn - (centerPos + 0.09)) / 0.24, 2.0)) * (0.44 + 0.56 * w2);
+
+        // Delicate outward energy wisps licking tangentially off the rim
+        float arcBreak = smoothstep(0.28, 0.78, sin(ang * 4.0 - uTime * 1.65 + w * 4.2) * 0.5 + 0.5);
+        float secondaryStrand = exp(-pow((rn - (0.50 + 0.14 * sin(ang * 3.0 + uTime * 1.3))) / 0.056, 2.0)) * arcBreak;
+
+        // Smooth multi-spectral iridescent shift around contour (cyan -> sapphire -> violet -> magenta -> teal)
+        vec3 col = cosmicSpectrum(ang / TAU + uTime * 0.14 + w * 0.20);
+        col = mix(col, vec3(0.04, 0.94, 0.80), smoothstep(0.62, 0.95, sin(ang * 2.0 + uTime * 0.8 + w * 3.0) * 0.5 + 0.5) * 0.32);
+        col = mix(col, uAccent, 0.18);
+        vec3 rimCoreCol = mix(col, vec3(0.84, 0.92, 1.0), 0.08);
+
+        float edgeFade = smoothstep(0.0, 0.12, rn) * smoothstep(1.0, 0.72, rn);
+        vec3 finalCol = rimCoreCol * coreLine * 0.74 + col * (outerMist * 0.46 + secondaryStrand * 0.62);
+        float alpha = clamp((coreLine * 0.78 + outerMist * 0.36 + secondaryStrand * 0.54) * edgeFade, 0.0, 1.0);
+        alpha *= 0.90 + 0.10 * sin(uTime * 2.1 + ang * 2.0);
+        finalCol *= 1.0 + uProximity * 0.20;
+
+        gl_FragColor = vec4(finalCol, alpha);
       }
     `,
     transparent: true,
@@ -616,19 +722,89 @@ export function createUniqueMapFinishLandmark(
     side: THREE.DoubleSide,
   });
 
-  const depthSheen = new THREE.Mesh(new THREE.CircleGeometry(96, 56), depthSheenMat);
-  depthSheen.name = 'portal-depth-sheen';
-  depthSheen.scale.set(1.02, 0.94, 1.0);
-  depthSheen.position.z = -5.5;
-  depthSheen.renderOrder = 1;
-  group.add(depthSheen);
+  const eventContour = new THREE.Mesh(new THREE.RingGeometry(80, 107, 96, 1), contourMat);
+  eventContour.name = 'portal-event-contour';
+  eventContour.scale.set(1.0, 0.95, 1.0);
+  eventContour.position.z = -1.6;
+  eventContour.renderOrder = 3;
+  group.add(eventContour);
 
-  // 3. SOFT ATMOSPHERIC RADIANCE HALO (diffused cosmic bloom with NO hard ring!)
+  // 3. RECEDING 3D PARALLAX TUNNEL RINGS (+Z goes deeper along flight tangent away from ship!)
+  const makeTunnelRingMat = (
+    innerR: number,
+    outerR: number,
+    phaseOffset: number,
+    opacityScale: number
+  ) =>
+    new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uInnerR: { value: innerR },
+        uOuterR: { value: outerR },
+        uPhase: { value: phaseOffset },
+        uOpacity: { value: opacityScale },
+        uAccent: { value: portalAccent },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vLocal;
+        void main() {
+          vLocal = position.xy;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uInnerR;
+        uniform float uOuterR;
+        uniform float uPhase;
+        uniform float uOpacity;
+        uniform vec3 uAccent;
+        varying vec2 vLocal;
+        ${portalGlslLib}
+
+        void main() {
+          float r = length(vLocal);
+          float rn = clamp((r - uInnerR) / max(0.001, uOuterR - uInnerR), 0.0, 1.0);
+          float ang = atan(vLocal.y, vLocal.x);
+          float swirl = fbm(vec2(cos(ang) * 2.2, sin(ang) * 2.2) + vec2(uTime * 0.35 + uPhase, -uTime * 0.22));
+          float edgeSoft = sin(rn * PI);
+          // Feathered organic aurora arcs (never stiff neon hoops!)
+          float arc = 0.22 + 0.78 * pow(max(0.0, sin(ang * 3.0 - uTime * 2.1 + uPhase * 4.0 + swirl * 3.2) * 0.5 + 0.5), 1.6);
+          float soft = pow(max(0.0, edgeSoft), 2.2) * arc;
+          vec3 col = cosmicSpectrum(ang / TAU - uTime * 0.16 + uPhase * 0.36 + rn * 0.24 + swirl * 0.12);
+          col = mix(col, uAccent, 0.16);
+          float pulse = 0.78 + 0.22 * sin(uTime * 2.4 + uPhase * 6.0);
+          gl_FragColor = vec4(col, soft * uOpacity * pulse);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+
+  const depthRingMidMat = makeTunnelRingMat(54, 85, 0.35, 0.46);
+  const depthRingMid = new THREE.Mesh(new THREE.RingGeometry(54, 85, 72, 1), depthRingMidMat);
+  depthRingMid.name = 'portal-depth-sheen';
+  depthRingMid.scale.set(1.0, 0.95, 1.0);
+  depthRingMid.position.z = 13.5;
+  depthRingMid.renderOrder = 3;
+  group.add(depthRingMid);
+
+  const depthRingDeepMat = makeTunnelRingMat(27, 58, 1.1, 0.50);
+  const depthRingDeep = new THREE.Mesh(new THREE.RingGeometry(27, 58, 64, 1), depthRingDeepMat);
+  depthRingDeep.name = 'portal-depth-ring-deep';
+  depthRingDeep.scale.set(1.0, 0.95, 1.0);
+  depthRingDeep.position.z = 32.0;
+  depthRingDeep.renderOrder = 3;
+  group.add(depthRingDeep);
+
+  // 4. SUBTLE COLORED COSMIC AURA (deep sapphire/violet/magenta glow outside the rim — NEVER a white moon fog!)
   const haloMat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
       uProximity: { value: 0 },
-      uAccent: { value: coreTint },
+      uAccent: { value: portalAccent },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -642,17 +818,20 @@ export function createUniqueMapFinishLandmark(
       uniform float uProximity;
       uniform vec3 uAccent;
       varying vec2 vUv;
+      ${portalGlslLib}
+
       void main() {
         vec2 c = (vUv - vec2(0.5)) * 2.0;
         float r = length(c);
         if (r > 1.0) discard;
-        // Ultra-soft falloff reaching EXACT zero long before the disc border (ZERO circular cutoff!)
-        float edgeFade = smoothstep(0.96, 0.30, r);
-        float coreAura = exp(-r * r * 3.8) * edgeFade;
-        float pulse = 0.92 + 0.08 * sin(uTime * 1.4);
-        vec3 col = mix(vec3(0.24, 0.56, 0.96), vec3(0.76, 0.92, 1.0), exp(-r * r * 5.8));
-        col = mix(col, uAccent, 0.22);
-        float alpha = coreAura * (0.38 + 0.14 * uProximity) * pulse;
+        // Ring-hugging aura peaked right outside the portal rim, reaching EXACT zero well before edge!
+        float rimAura = exp(-pow((r - 0.62) / 0.18, 2.0)) * smoothstep(0.96, 0.56, r);
+        float ang = atan(c.y, c.x);
+        float w = 0.72 + 0.28 * fbm(vec2(cos(ang) * 2.2, sin(ang) * 2.2) + vec2(uTime * 0.16, -uTime * 0.14));
+        vec3 col = mix(vec3(0.18, 0.24, 0.96), cosmicSpectrum(ang / TAU + uTime * 0.09), 0.72);
+        col = mix(col, uAccent, 0.16);
+        float pulse = 0.90 + 0.10 * sin(uTime * 1.6);
+        float alpha = rimAura * w * (0.36 + 0.14 * uProximity) * pulse;
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -662,16 +841,16 @@ export function createUniqueMapFinishLandmark(
     side: THREE.DoubleSide,
   });
 
-  const halo = new THREE.Mesh(new THREE.PlaneGeometry(250, 232), haloMat);
+  const halo = new THREE.Mesh(new THREE.PlaneGeometry(300, 285), haloMat);
   halo.name = 'portal-atmospheric-halo';
-  halo.position.z = -2.0;
+  halo.position.z = 4.0;
   halo.renderOrder = 0;
   group.add(halo);
 
-  // 4. SUBTLE DRIFTING STARDUST MOTES suspended inside & around the portal glow
-  const moteCount = 64;
+  // 5. IRIDESCENT INWARD-SPIRALING PLASMA MOTES (drawn from outer rim into the vortex throat!)
+  const moteCount = 96;
   const motePositions = new Float32Array(moteCount * 3);
-  const moteSeeds = new Float32Array(moteCount * 3); // radius, angle, phase/speed
+  const moteSeeds = new Float32Array(moteCount * 4); // baseRadius, angle, phase, hueSeed
   for (let i = 0; i < moteCount; i++) {
     const h1 = Math.sin(i * 127.1 + 311.7) * 43758.5453;
     const f1 = h1 - Math.floor(h1);
@@ -679,48 +858,59 @@ export function createUniqueMapFinishLandmark(
     const f2 = h2 - Math.floor(h2);
     const h3 = Math.sin(i * 419.2 + 71.9) * 43758.5453;
     const f3 = h3 - Math.floor(h3);
-    const rad = Math.sqrt(f1) * 86;
+    const h4 = Math.sin(i * 631.7 + 41.3) * 43758.5453;
+    const f4 = h4 - Math.floor(h4);
+    const rad = 64 + f1 * 52;
     const ang = f2 * Math.PI * 2;
     motePositions[i * 3] = Math.cos(ang) * rad;
-    motePositions[i * 3 + 1] = Math.sin(ang) * rad * 0.92;
-    motePositions[i * 3 + 2] = (f3 - 0.5) * 32;
-    moteSeeds[i * 3] = rad;
-    moteSeeds[i * 3 + 1] = ang;
-    moteSeeds[i * 3 + 2] = f3;
+    motePositions[i * 3 + 1] = Math.sin(ang) * rad * 0.95;
+    motePositions[i * 3 + 2] = 0;
+    moteSeeds[i * 4] = rad;
+    moteSeeds[i * 4 + 1] = ang;
+    moteSeeds[i * 4 + 2] = f3;
+    moteSeeds[i * 4 + 3] = f4;
   }
   const moteGeo = new THREE.BufferGeometry();
   moteGeo.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
-  moteGeo.setAttribute('aSeed', new THREE.BufferAttribute(moteSeeds, 3));
+  moteGeo.setAttribute('aSeed', new THREE.BufferAttribute(moteSeeds, 4));
 
   const moteMat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uAccent: { value: coreTint },
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
-      attribute vec3 aSeed;
-      varying float vTwinkle;
+      attribute vec4 aSeed;
+      varying float vLife;
+      varying float vHue;
       void main() {
-        float ang = aSeed.y + uTime * (0.06 + aSeed.z * 0.12);
-        float rad = aSeed.x + sin(uTime * 0.8 + aSeed.z * 6.283) * 4.5;
-        vec3 p = vec3(cos(ang) * rad, sin(ang) * rad * 0.92, position.z + sin(uTime * 1.1 + aSeed.z * 12.0) * 6.0);
-        vTwinkle = 0.45 + 0.55 * sin(uTime * 2.4 + aSeed.z * 25.0);
+        // Continuous spiral suction inward from rim into the +Z wormhole throat
+        float cycle = fract(aSeed.z + uTime * (0.14 + aSeed.w * 0.14));
+        float rad = mix(aSeed.x, 14.0, cycle * cycle);
+        float ang = aSeed.y + uTime * (0.35 + aSeed.w * 0.45) + cycle * 2.1;
+        float z = mix(-12.0, 38.0, cycle);
+        vec3 p = vec3(cos(ang) * rad, sin(ang) * rad * 0.95, z);
+        vLife = sin(cycle * 3.14159265);
+        vHue = aSeed.w;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        gl_PointSize = clamp((165.0 / max(18.0, -mv.z)) * (0.65 + vTwinkle * 0.85), 2.0, 9.0);
+        gl_PointSize = clamp((225.0 / max(18.0, -mv.z)) * (0.6 + vLife * 0.9), 2.0, 10.0);
         gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform vec3 uAccent;
-      varying float vTwinkle;
+      varying float vLife;
+      varying float vHue;
       void main() {
         vec2 d = gl_PointCoord - vec2(0.5);
         float r = length(d) * 2.0;
         if (r > 1.0) discard;
         float glow = pow(1.0 - r, 2.2);
-        vec3 col = mix(uAccent, vec3(1.0, 0.97, 0.92), 0.65);
-        gl_FragColor = vec4(col, glow * vTwinkle * 0.82);
+        vec3 cyan = vec3(0.08, 0.92, 1.0);
+        vec3 violet = vec3(0.62, 0.28, 1.0);
+        vec3 magenta = vec3(0.98, 0.28, 0.78);
+        vec3 gold = vec3(1.0, 0.78, 0.30);
+        vec3 col = vHue < 0.38 ? cyan : (vHue < 0.68 ? violet : (vHue < 0.90 ? magenta : gold));
+        gl_FragColor = vec4(col, glow * vLife * 0.88);
       }
     `,
     transparent: true,
@@ -732,7 +922,7 @@ export function createUniqueMapFinishLandmark(
   const motes = new THREE.Points(moteGeo, moteMat);
   motes.name = 'portal-stardust-motes';
   motes.frustumCulled = false;
-  motes.renderOrder = 3;
+  motes.renderOrder = 4;
   group.add(motes);
 
   return {
@@ -742,10 +932,16 @@ export function createUniqueMapFinishLandmark(
       const proximity = THREE.MathUtils.clamp((playerT - 0.82) / 0.17, 0, 1);
       membraneMat.uniforms.uTime.value = timeSec;
       membraneMat.uniforms.uProximity.value = proximity;
-      depthSheenMat.uniforms.uTime.value = timeSec;
+      contourMat.uniforms.uTime.value = timeSec;
+      contourMat.uniforms.uProximity.value = proximity;
+      depthRingMidMat.uniforms.uTime.value = timeSec;
+      depthRingDeepMat.uniforms.uTime.value = timeSec;
       haloMat.uniforms.uTime.value = timeSec;
       haloMat.uniforms.uProximity.value = proximity;
       moteMat.uniforms.uTime.value = timeSec;
+      // Subtle counter-rotation of the receding tunnel rings for real cosmic depth feel
+      depthRingMid.rotation.z = timeSec * 0.12;
+      depthRingDeep.rotation.z = -timeSec * 0.18;
     },
   };
 }

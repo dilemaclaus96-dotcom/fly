@@ -143,6 +143,7 @@ import {
   getCoinFarmConfigByMapId,
   getLocalizedMissionContract,
   getMissionContractByMapId,
+  getMissionDifficultyEase,
   getRiskRunWaveConfig,
 } from './missionModes';
 import {
@@ -4899,7 +4900,8 @@ export class AirRaceEngine {
           if (crossed) {
             prop.resolved = true;
             const dCenter = Math.hypot(this.offsetX - prop.offsetX, this.offsetY - prop.offsetY);
-            if (dCenter <= prop.radius) {
+            const laserEase = getMissionDifficultyEase(this.gameMode, this.mapDef.index);
+            if (dCenter <= prop.radius * laserEase.laserGateRadiusMul) {
               this.laserGatesCleared += 1;
               this.cleanStuntsPassed += 1;
               this.nitroPct = Math.min(100, this.nitroPct + 14);
@@ -6317,11 +6319,13 @@ export class AirRaceEngine {
     const diffProfile = getMapDifficultyProfile(
       this.mapDef.difficultyTier ?? Math.min(10, this.mapDef.index)
     );
-    const rawDamage = hitIsLava
-      ? 34
-      : hitIsMine
-      ? 32
-      : Math.round(24 * diffProfile.damageScale);
+    const missionEase = getMissionDifficultyEase(this.gameMode, this.mapDef.index);
+    const rawDamage =
+      (hitIsLava
+        ? 34
+        : hitIsMine
+        ? 32
+        : Math.round(24 * diffProfile.damageScale)) * missionEase.damageMul;
     const prevArmor = this.armor;
     const dmgRes = applyIncomingDamage(this.armor, this.hp, rawDamage);
     this.armor = dmgRes.nextArmor;
@@ -6603,7 +6607,8 @@ export class AirRaceEngine {
         }
 
         const prevObsArmor = this.armor;
-        const dmgRes = applyIncomingDamage(this.armor, this.hp, res.damage);
+        const obsEase = getMissionDifficultyEase(this.gameMode, this.mapDef.index);
+        const dmgRes = applyIncomingDamage(this.armor, this.hp, res.damage * obsEase.damageMul);
         this.armor = dmgRes.nextArmor;
         this.hp = dmgRes.nextHp;
         if (dmgRes.hpLost > 0) {
@@ -6876,13 +6881,15 @@ export class AirRaceEngine {
           ) {
             const dist = r.rig.root.position.distanceTo(pPos);
             const durationPacingMul = Math.min(1.35, Math.max(0.85, this.mapDef.courseLengthMeters / 14000));
+            const missionEase = getMissionDifficultyEase(this.gameMode, this.mapDef.index);
             r.fireCooldown = Math.max(
               0.82,
               ((1.65 - effectiveAggression * 0.48) * profile.enemyFireIntervalMul + Math.random() * 0.35) *
                 combat.rivalCooldownMul *
-                durationPacingMul
+                durationPacingMul *
+                missionEase.fireIntervalMul
             );
-            this.rivalFireGlobalCooldown = combat.globalFireGapSec * 0.72;
+            this.rivalFireGlobalCooldown = combat.globalFireGapSec * 0.72 * missionEase.fireIntervalMul;
             const boltSpeed = combat.boltSpeed;
             const tof = dist / boltSpeed;
             const isManeuvering = Math.hypot(this.velX, this.velY) >= 16 || this.barrelRollTimer > 0;
@@ -7115,12 +7122,14 @@ export class AirRaceEngine {
         this.enemyRocketCooldown -= dt;
         if (this.enemyRocketCooldown <= 0) {
           const rocketPacingMul = Math.min(1.35, Math.max(0.85, this.mapDef.courseLengthMeters / 14000));
+          const rocketEase = getMissionDifficultyEase(this.gameMode, this.mapDef.index);
           this.enemyRocketCooldown = Math.max(
             4.2,
             profile.enemyRocketIntervalSec *
               (0.76 + Math.random() * 0.22) *
               combat.rocketCooldownMul *
-              rocketPacingMul
+              rocketPacingMul *
+              rocketEase.fireIntervalMul
           );
           const shooter = this.rivals.find((r) => {
             if (r.state !== 'alive') return false;
@@ -7440,7 +7449,11 @@ export class AirRaceEngine {
       // Queue a rapid 3-to-4-shot twin-barrel laser gunfire volley!
       turret.burstShotsRemaining = Math.min(4, Math.max(3, combat.burstCount + 2));
       turret.burstShotTimer = 0;
-      turret.cooldown = Math.max(0.62, 0.96 * profile.enemyFireIntervalMul * combat.turretCooldownMul);
+      const turretEase = getMissionDifficultyEase(this.gameMode, this.mapDef.index);
+      turret.cooldown = Math.max(
+        0.62,
+        0.96 * profile.enemyFireIntervalMul * combat.turretCooldownMul * turretEase.fireIntervalMul
+      );
     }
   }
 
@@ -7474,7 +7487,9 @@ export class AirRaceEngine {
       this.gameMode === 'risk_run'
         ? getRiskRunWaveConfig(this.riskRunWave).enemyDamageScale
         : 1;
-    const effectiveDamage = rawDamage * defense.damageMultiplier * modDmgMul * riskDmgMul;
+    const missionEase = getMissionDifficultyEase(this.gameMode, this.mapDef.index);
+    const effectiveDamage =
+      rawDamage * defense.damageMultiplier * modDmgMul * riskDmgMul * missionEase.damageMul;
     const res = applyIncomingDamage(this.armor, this.hp, effectiveDamage);
     this.armor = res.nextArmor;
     this.hp = res.nextHp;

@@ -822,4 +822,23 @@ test('Map 4 (Selena Rift) Lunar Meteor Shower stars and falling meteor physics',
   assert.equal(ambStep.recycled, true, 'Ambient distant bolide must recycle before crowding close-up (< 540u)');
 });
 
-
+test('Missions 3–10 are eased by 20% while Missions 1–2 and Coin Farm stay unchanged', async () => {
+  const { getMissionDifficultyEase } = await import('./missionModes');
+  for (const idx of [1, 2]) {
+    const ease = getMissionDifficultyEase('missions', idx);
+    assert.equal(ease.isEased, false);
+    assert.equal(ease.damageMul, 1);
+    assert.equal(ease.fireIntervalMul, 1);
+    assert.equal(ease.laserGateRadiusMul, 1);
+  }
+  for (const idx of [3, 4, 5, 6, 7, 8, 9, 10]) {
+    const ease = getMissionDifficultyEase('missions', idx);
+    assert.equal(ease.isEased, true);
+    assert.equal(ease.damageMul, 0.8);
+    assert.equal(ease.fireIntervalMul, 1.25);
+    assert.equal(ease.laserGateRadiusMul, 1.2);
+    const farmEase = getMissionDifficultyEase('free_flight', idx);
+    assert.equal(farmEase.isEased, false);
+    assert.equal(farmEase.damageMul, 1);
+  }
+});
