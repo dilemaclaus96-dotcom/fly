@@ -13,6 +13,7 @@ import {
   COIN_FARM_COOLDOWN_MS,
   computeMapMissilePickupCount,
   computePlaneCombatStats,
+  consumePurchasedMissile,
   createDefaultSave,
   evaluateMissionProgress,
   evaluateRaceFinish,
@@ -291,27 +292,81 @@ test('missile stock strictly caps at each ship physical bay capacity (1, 2, or 4
   save.flys = 2000;
   save.missileStock = 0;
 
+  assert.equal(MISSILE_PACK_QTY, 1, 'Missiles are purchased strictly 1 at a time');
+  assert.equal(MISSILE_PACK_COST_FLYS, 115, 'Each missile costs 115 Flys');
+
   // Plane #1 (Vega) caps strictly at 1 missile
   const cap1 = buyMissilePack(save, 'strizh_1');
   assert.equal(cap1.ok, true);
   assert.equal(cap1.save.missileStock, 1);
+  assert.equal(cap1.save.flys, 2000 - 115);
   assert.equal(buyMissilePack(cap1.save, 'strizh_1').ok, false);
 
-  // Plane #3 (Kestrel) caps strictly at its 2-missile bay
-  const cap3 = buyMissilePack(save, 'typhoon_s');
-  assert.equal(cap3.ok, true);
-  assert.equal(cap3.save.missileStock, 2);
-  assert.equal(buyMissilePack(cap3.save, 'typhoon_s').ok, false);
+  // Plane #3 (Kestrel) fills 1-by-1 up to its 2-missile bay (2 × 115 = 230 Flys)
+  const cap3a = buyMissilePack(save, 'typhoon_s');
+  assert.equal(cap3a.ok, true);
+  assert.equal(cap3a.save.missileStock, 1);
+  const cap3b = buyMissilePack(cap3a.save, 'typhoon_s');
+  assert.equal(cap3b.ok, true);
+  assert.equal(cap3b.save.missileStock, 2);
+  assert.equal(cap3b.save.flys, 2000 - 230);
+  assert.equal(buyMissilePack(cap3b.save, 'typhoon_s').ok, false);
 
-  // Plane #4 (Altair) caps strictly at its 4-missile bay (NEVER 10!)
-  save = cap3.save;
-  const cap4 = buyMissilePack(save, 'yastreb_m');
-  assert.equal(cap4.ok, true);
-  assert.equal(cap4.save.missileStock, 4);
+  // Plane #4 (Altair) fills 1-by-1 up to its 4-missile bay (4 × 115 = 460 Flys from 0)
+  let altairSave = { ...save, missileStock: 0 };
+  for (let m = 1; m <= 4; m++) {
+    const step = buyMissilePack(altairSave, 'yastreb_m');
+    assert.equal(step.ok, true);
+    assert.equal(step.save.missileStock, m);
+    altairSave = step.save;
+  }
+  assert.equal(altairSave.flys, 2000 - 4 * 115);
+  const cap4 = { ok: true, save: altairSave };
 
   const overCap = buyMissilePack(cap4.save, 'yastreb_m');
   assert.equal(overCap.ok, false);
   assert.equal(overCap.save.missileStock, 4);
+
+  // Spending missiles during defeat/crash STILL depletes hangar stock (never resets to full!)
+  const afterCrashSpent = evaluateRaceFinish(cap4.save, {
+    mapId: 'canyon',
+    planeId: 'yastreb_m',
+    placement: 6,
+    finishTimeSec: 18.0,
+    survived: false,
+    reachedFinish: false,
+    kills: 1,
+    ringsPassed: 3,
+    missilesCollected: 3,
+    ammoUsed: 0,
+    missilesUsed: 2,
+  });
+  assert.equal(
+    afterCrashSpent.save.missileStock,
+    2,
+    'Spent purchased missiles must stay depleted even after being shot down and picking up track rockets'
+  );
+
+  // Live per-shot deduction via consumePurchasedMissile + authoritative remainingPurchasedMissiles prevents double deduction
+  const liveAfter1 = consumePurchasedMissile(cap4.save, 'yastreb_m', 3);
+  assert.equal(liveAfter1.missileStock, 3);
+  const liveAfter2 = consumePurchasedMissile(liveAfter1, 'yastreb_m', 2);
+  assert.equal(liveAfter2.missileStock, 2);
+  const finishWithAuth = evaluateRaceFinish(liveAfter2, {
+    mapId: 'canyon',
+    planeId: 'yastreb_m',
+    placement: 6,
+    finishTimeSec: 21.0,
+    survived: false,
+    reachedFinish: false,
+    kills: 0,
+    ringsPassed: 2,
+    missilesCollected: 4,
+    ammoUsed: 0,
+    missilesUsed: 2,
+    remainingPurchasedMissiles: 2,
+  });
+  assert.equal(finishWithAuth.save.missileStock, 2);
 
   // Spending all 4 missiles on Altair empties the bay to 0/4 (zero hidden reserve!)
   const afterAllSpent = evaluateRaceFinish(cap4.save, {
@@ -356,8 +411,8 @@ test('podium awards bonus Flys and collected Flys coins always reward players ev
       win.payout.starBonusFlys +
       win.payout.moduleBonusFlys
   );
-  // 3★ on Map 1 unlocks #4 Altair (4 native missiles), topping missile reserve to at least 4!
-  assert.ok(win.save.missileStock >= save.missileStock - 2);
+  // Strictly zero secret missile refill — spending missiles empties stock to 0 until repurchased!
+  assert.equal(win.save.missileStock, 0);
   assert.equal(win.payout.isNewRecord, true);
 
   // Free plane finishing 5th keeps collected Flys coins!
@@ -2442,21 +2497,21 @@ test('pre-flight Mission Briefing shows strictly three times per map in Missions
   }
 });
 
-test('Coin Farm replaces Free Flight with exact 10-map durations (2..60 min), 1 coin = 2 Flys, exact Flys caps (500..40,000), and global 24h single-map daily lock', () => {
+test('Coin Farm replaces Free Flight with exact 10-map durations (2..60 min), 1 coin = 2 Flys, exact Flys caps (250..20,000), and global 24h single-map daily lock', () => {
   assert.equal(GAME_MODE_META.free_flight.titleRu, 'Фарм монет');
   assert.equal(GAME_MODE_META.free_flight.titleEn, 'Coin Farm');
 
   const expected: Array<[(typeof MAPS)[number]['id'], number, number]> = [
-    ['canyon', 2, 500],
-    ['emerald_bay', 4, 700],
-    ['alpine', 6, 1000],
-    ['glacier', 8, 1500],
-    ['sunset_city', 10, 3000],
-    ['sahara', 20, 6000],
-    ['neon_city', 30, 9000],
-    ['storm_sea', 40, 15000],
-    ['volcano', 50, 27000],
-    ['stratosphere', 60, 40000],
+    ['canyon', 2, 250],
+    ['emerald_bay', 4, 350],
+    ['alpine', 6, 500],
+    ['glacier', 8, 750],
+    ['sunset_city', 10, 1500],
+    ['sahara', 20, 3000],
+    ['neon_city', 30, 4000],
+    ['storm_sea', 40, 7500],
+    ['volcano', 50, 13500],
+    ['stratosphere', 60, 20000],
   ];
 
   assert.equal(Object.keys(COIN_FARM_CONFIGS).length, 10);
@@ -2482,17 +2537,17 @@ test('Coin Farm replaces Free Flight with exact 10-map durations (2..60 min), 1 
     survived: true,
     reachedFinish: true,
     kills: 0,
-    ringsPassed: 124,
-    coinsCollected: 124,
-    coinFarmEarnedFlys: 248,
+    ringsPassed: 94,
+    coinsCollected: 94,
+    coinFarmEarnedFlys: 188,
     ammoUsed: 0,
     missilesUsed: 0,
     nowMs: t0,
   });
-  assert.equal(partial.payout.totalFlys, 248);
+  assert.equal(partial.payout.totalFlys, 188);
   assert.equal(partial.payout.stars, 0);
   assert.equal(partial.payout.missionCompleted, false);
-  assert.equal(partial.save.flys, base.flys + 248);
+  assert.equal(partial.save.flys, base.flys + 188);
   assert.equal(partial.save.mapStars?.canyon, undefined);
   assert.equal(partial.save.lastCoinFarmMapId, 'canyon');
   assert.equal(partial.save.lastCoinFarmAtMs, t0);
@@ -2511,7 +2566,7 @@ test('Coin Farm replaces Free Flight with exact 10-map durations (2..60 min), 1 
     kills: 0,
     ringsPassed: 999,
     coinsCollected: 999,
-    coinFarmEarnedFlys: 40000,
+    coinFarmEarnedFlys: 20000,
     ammoUsed: 0,
     missilesUsed: 0,
     nowMs: t0 + 60 * 60 * 1000,
@@ -2533,13 +2588,13 @@ test('Coin Farm replaces Free Flight with exact 10-map durations (2..60 min), 1 
     kills: 0,
     ringsPassed: 999,
     coinsCollected: 999,
-    coinFarmEarnedFlys: 45000,
+    coinFarmEarnedFlys: 25000,
     ammoUsed: 0,
     missilesUsed: 0,
     nowMs: tNextDay,
   });
-  assert.equal(capped.payout.totalFlys, 40000);
-  assert.equal(capped.save.flys, partial.save.flys + 40000);
+  assert.equal(capped.payout.totalFlys, 20000);
+  assert.equal(capped.save.flys, partial.save.flys + 20000);
   assert.equal(capped.save.lastCoinFarmMapId, 'stratosphere');
 });
 
@@ -2584,44 +2639,54 @@ test('resolveResultModalKind shows finish screen whenever pilot survived and rea
   assert.ok(!modalSrc.includes('НЕ УСПЕЛ ДО ФИНИША'), 'Misleading "НЕ УСПЕЛ ДО ФИНИША" text must be removed');
 });
 
-test('computeCoinFarmPlacement generates engaging, maneuverable 3D arcs across all 10 maps without impossible teleports', () => {
+test('computeCoinFarmPlacement generates engaging, moderately scattered 3D spreads across all 10 maps that reward active steering', () => {
   for (let mapIndex = 1; mapIndex <= 10; mapIndex++) {
-    let prevLat = 0;
-    let prevVert = 0;
+    let prevAnchorLat = 0;
+    let prevAnchorVert = 0;
     let minLat = Infinity;
     let maxLat = -Infinity;
     let minVert = Infinity;
     let maxVert = -Infinity;
+    let straightCenterHits = 0;
     const isEarly = mapIndex <= 4;
-    const maxAllowedStepLat = isEarly ? 12.1 : 14.1;
-    const maxAllowedStepVert = isEarly ? 5.1 : 6.5;
+    const maxAllowedStepFromAnchorLat = isEarly ? 28.1 : 32.1;
+    const maxAllowedStepFromAnchorVert = isEarly ? 12.1 : 14.1;
 
     for (let i = 0; i < 60; i++) {
-      const p = computeCoinFarmPlacement({ mapIndex, coinIndex: i, prevLat, prevVert });
-      assert.ok(Math.abs(p.lat) <= 44.1, `Map ${mapIndex} coin ${i} lat ${p.lat} out of fair corridor`);
-      assert.ok(Math.abs(p.vert) <= 15.1, `Map ${mapIndex} coin ${i} vert ${p.vert} out of fair corridor`);
-      if (i > 0) {
-        const dLat = Math.abs(p.lat - prevLat);
-        const dVert = Math.abs(p.vert - prevVert);
+      const p = computeCoinFarmPlacement({ mapIndex, coinIndex: i, prevLat: prevAnchorLat, prevVert: prevAnchorVert });
+      assert.ok(Math.abs(p.lat) <= 74.1, `Map ${mapIndex} coin ${i} lat ${p.lat} out of fair corridor`);
+      assert.ok(Math.abs(p.vert) <= 26.1, `Map ${mapIndex} coin ${i} vert ${p.vert} out of fair corridor`);
+      if (i >= 5) {
+        const dLat = Math.abs(p.lat - prevAnchorLat);
+        const dVert = Math.abs(p.vert - prevAnchorVert);
         assert.ok(
-          dLat <= maxAllowedStepLat,
+          dLat <= maxAllowedStepFromAnchorLat,
           `Map ${mapIndex} coin ${i} dLat ${dLat.toFixed(1)} too wide to steer`
         );
         assert.ok(
-          dVert <= maxAllowedStepVert,
+          dVert <= maxAllowedStepFromAnchorVert,
           `Map ${mapIndex} coin ${i} dVert ${dVert.toFixed(1)} too tall to steer`
         );
       }
-      prevLat = p.nextAnchorLat;
-      prevVert = p.nextAnchorVert;
+      // Count how many coins a pilot flying dead straight down (0,0) with 20-unit magnet would catch
+      if (Math.hypot(p.lat, p.vert) <= 20) {
+        straightCenterHits++;
+      }
+      prevAnchorLat = p.nextAnchorLat;
+      prevAnchorVert = p.nextAnchorVert;
       minLat = Math.min(minLat, p.lat);
       maxLat = Math.max(maxLat, p.lat);
       minVert = Math.min(minVert, p.vert);
       maxVert = Math.max(maxVert, p.vert);
     }
-    // Must still sweep engagingly in 3D (not a boring flat straight line!)
-    assert.ok(maxLat - minLat >= 32, `Map ${mapIndex} should still weave laterally`);
-    assert.ok(maxVert - minVert >= 10, `Map ${mapIndex} should still weave vertically`);
+    // Must spread clearly across left/right & high/low (not a boring straight tunnel!)
+    assert.ok(maxLat - minLat >= 75, `Map ${mapIndex} should have lively lateral spread (got ${(maxLat - minLat).toFixed(1)})`);
+    assert.ok(maxVert - minVert >= 22, `Map ${mapIndex} should have lively vertical spread (got ${(maxVert - minVert).toFixed(1)})`);
+    // Flying dead straight without steering must miss at least half the coins!
+    assert.ok(
+      straightCenterHits <= 28,
+      `Map ${mapIndex} too many coins (${straightCenterHits}/60) caught by flying straight without steering`
+    );
   }
 });
 

@@ -7,13 +7,15 @@ import {
   PlayCircle,
   RotateCcw,
   ShieldCheck,
-  Sparkles,
   Star,
 } from 'lucide-react';
 import { PLANE_CARD_ART } from '../game/airAssets';
 import { getMapById, getPlaneById, MapDef, PlaneId } from '../game/airCatalog';
 import {
+  computePlaneCombatStats,
   CrashRecommendation,
+  FULL_ARMOR_COST_FLYS,
+  getPlaneCurrentArmor,
   getTotalMissionStars,
   MAX_ARMOR_LEVEL,
   PilotSave,
@@ -63,7 +65,6 @@ interface RaceResultModalProps {
   onRescueRiskHaulAd?: () => void;
   onFreeMissileReloadAd?: () => void;
   adMissilePending?: boolean;
-  onTestDrivePlane?: (planeId: PlaneId) => void;
   onOpenStore?: () => void;
   onOpenCardAlbum?: () => void;
   onOpenHangarStep?: (step: 'planes' | 'tuning') => void;
@@ -90,8 +91,8 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
   onDoubleRewardAd,
   onEmergencyReviveAd,
   onRescueRiskHaulAd,
-  onTestDrivePlane,
   onOpenStore,
+  onOpenHangarStep,
   onResume,
   onRetry,
   onReturnHangar,
@@ -226,29 +227,23 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
       ? 'from-sky-400 via-slate-200 to-sky-400'
       : 'from-amber-500 via-orange-400 to-amber-500';
 
-    const heroHeadline = isTestDriveRun
-      ? isRu
-        ? 'ТЕСТ-ДРАЙВ ЗАВЕРШЁН'
-        : 'TEST DRIVE COMPLETE'
-      : gameMode === 'free_flight'
-      ? isRu
-        ? 'ФАРМ ЗАВЕРШЁН'
-        : 'COIN FARM COMPLETE'
-      : isFirstPlace && !isZeroStarFinish
-      ? isRu
-        ? 'ПОБЕДА!'
-        : 'VICTORY!'
-      : formatPlaceLabel(placement);
+    const heroHeadline =
+      gameMode === 'free_flight'
+        ? isRu
+          ? 'ФАРМ ЗАВЕРШЁН'
+          : 'COIN FARM COMPLETE'
+        : isFirstPlace && !isZeroStarFinish
+        ? isRu
+          ? 'ПОБЕДА!'
+          : 'VICTORY!'
+        : formatPlaceLabel(placement);
 
     const farmCfg = getCoinFarmConfigByMapId(map.id);
-    const heroSubtitle = isTestDriveRun
-      ? isRu
-        ? 'Пробный вылет — звёзды и прохождение миссии не засчитываются'
-        : 'Trial flight — mission clear & stars are not awarded'
-      : gameMode === 'free_flight'
-      ? isRu
-        ? `${getLocalizedMap(map, lang).name} · ${farmCfg.durationMin} мин`
-        : `${getLocalizedMap(map, lang).name} · ${farmCfg.durationMin} min`
+    const heroSubtitle =
+      gameMode === 'free_flight'
+        ? isRu
+          ? `${getLocalizedMap(map, lang).name} · ${farmCfg.durationMin} мин`
+          : `${getLocalizedMap(map, lang).name} · ${farmCfg.durationMin} min`
       : isZeroStarFinish
       ? isRu
         ? 'Финиш достигнут — войди в топ-3 или выполни задачу, чтобы получить звёзды.'
@@ -512,8 +507,12 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
   // =========================================================================
   const currentPlaneId = finishInput?.planeId ?? save?.selectedPlaneId ?? 'strizh_1';
   const currentArmorLevel = save?.armorLevels?.[currentPlaneId] ?? 0;
+  const currentArmorVal = save ? getPlaneCurrentArmor(save, currentPlaneId) : 0;
+  const maxArmorVal = save ? computePlaneCombatStats(currentPlaneId, save).maxArmor : 60;
+  // On defeat armor is broken (0), so the 300-Flys Buy Armor offer is ALWAYS actionable to restore full MAX armor!
+  const armorAlreadyMax = currentArmorLevel >= MAX_ARMOR_LEVEL && currentArmorVal >= maxArmorVal;
   const showEmergencyRevive = Boolean(
-    payout?.canEmergencyRevive && onEmergencyReviveAd && currentArmorLevel < MAX_ARMOR_LEVEL
+    !survived && gameMode !== 'free_flight' && onEmergencyReviveAd
   );
   const showRescueRisk = Boolean(payout?.canRescueRiskHaul && !riskRescued && onRescueRiskHaulAd);
   const progressPct = Math.max(0, Math.min(99, Math.round(finishInput?.progressPct ?? 0)));
@@ -521,9 +520,6 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
   const currentPlane = getPlaneById(currentPlaneId);
   const currentPlaneTitle = getLocalizedPlane(currentPlane, lang).name;
   const currentPlaneArt = PLANE_CARD_ART[currentPlaneId];
-
-  const canOfferTestDrive =
-    Boolean(nextShip && onTestDrivePlane && map.index >= 2 && !wasTestDrivePlaneId);
 
   return (
     <div
@@ -592,10 +588,10 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
 
         {/* 2. CLEAN VOLUMETRIC ACTION STACK (White-Contour Resume + Clear Flys Bonus + 2-Button Row) */}
         <div className="flex flex-col gap-3 p-5 sm:p-6">
-          {/* A. CONTINUE FLIGHT FROM THIS SPOT — 300 Flys instant resume (Blue 3D Gradient style matching Ad Store) */}
+          {/* A. ALWAYS OFFER 850-FLYS FULL ARMOR (5×170) ON DEFEAT -> ROUTES TO TUNING SCREEN WITH MAX ARMOR */}
           {showEmergencyRevive && (() => {
-            const reviveCost = 300;
-            const canAffordRevive = flysBalance >= reviveCost;
+            const reviveCost = FULL_ARMOR_COST_FLYS;
+            const canAffordRevive = armorAlreadyMax || flysBalance >= reviveCost;
             return (
               <div
                 className={`rounded-2xl p-[1.5px] transition duration-200 ${
@@ -608,7 +604,13 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
                   type="button"
                   data-emergency-revive-flys="true"
                   disabled={adActionBusy || !canAffordRevive}
-                  onClick={onEmergencyReviveAd}
+                  onClick={() => {
+                    if (armorAlreadyMax && onOpenHangarStep) {
+                      onOpenHangarStep('tuning');
+                    } else {
+                      onEmergencyReviveAd?.();
+                    }
+                  }}
                   className={`group flex w-full items-center justify-between gap-3.5 rounded-[14.5px] bg-gradient-to-b from-[#1a1d28] to-[#11141c] px-4 py-3.5 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition ${
                     canAffordRevive ? 'cursor-pointer' : 'cursor-not-allowed'
                   }`}
@@ -619,30 +621,46 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
                     </div>
                     <div className="min-w-0">
                       <div className="font-racing text-sm font-extrabold uppercase tracking-[0.04em] text-white sm:text-base">
-                        {isRu ? 'ПРИОБРЕСТИ БРОНЮ' : 'BUY ARMOR'}
+                        {armorAlreadyMax
+                          ? isRu
+                            ? 'БРОНЯ НА МАКСИМУМЕ'
+                            : 'ARMOR MAXED OUT'
+                          : isRu
+                          ? 'ПРИОБРЕСТИ БРОНЮ'
+                          : 'BUY ARMOR'}
                       </div>
                       <div className="mt-0.5 text-xs font-semibold text-sky-200/90">
-                        {canAffordRevive
+                        {armorAlreadyMax
                           ? isRu
-                            ? 'Повышает защиту и шансы пройти уровень'
-                            : 'Boosts protection and your odds of clearing the level'
+                            ? 'Броня 5/5 · перейди к ракетам и модулям'
+                            : 'Armor 5/5 · open rockets and combat modules'
+                          : canAffordRevive
+                          ? isRu
+                            ? 'Максимальная броня и переход к подготовке вылета'
+                            : 'Max armor upgrade and jump straight to loadout'
                           : isRu
-                          ? `Не хватает Flys (${flysBalance}/${reviveCost}) — забери бонус ниже`
-                          : `Need ${reviveCost} Flys (have ${flysBalance}) — claim bonus below`}
+                          ? `Не хватает Flys (${flysBalance}/${reviveCost})`
+                          : `Need ${reviveCost} Flys (have ${flysBalance})`}
                       </div>
                     </div>
                   </div>
 
-                  <span
-                    className={`font-mono-num inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-extrabold uppercase transition ${
-                      canAffordRevive
-                        ? 'border-sky-300/80 bg-gradient-to-b from-sky-400 via-sky-500 to-sky-700 text-white shadow-[0_6px_18px_rgba(56,189,248,0.38),0_2px_6px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.48),inset_0_-2px_0_rgba(7,89,133,0.65)] group-hover:brightness-110'
-                        : 'border-white/20 bg-slate-800/80 text-slate-300'
-                    }`}
-                  >
-                    <span>{reviveCost}</span>
-                    <FlysCoin size="xs" />
-                  </span>
+                  {armorAlreadyMax ? (
+                    <span className="font-racing inline-flex shrink-0 items-center rounded-xl border border-sky-300/80 bg-gradient-to-b from-sky-400 via-sky-500 to-sky-700 px-3.5 py-2.5 text-xs font-extrabold uppercase text-white shadow-[0_6px_18px_rgba(56,189,248,0.38)] group-hover:brightness-110">
+                      {isRu ? 'УЛУЧШЕНИЯ' : 'LOADOUT'}
+                    </span>
+                  ) : (
+                    <span
+                      className={`font-mono-num inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-extrabold uppercase transition ${
+                        canAffordRevive
+                          ? 'border-sky-300/80 bg-gradient-to-b from-sky-400 via-sky-500 to-sky-700 text-white shadow-[0_6px_18px_rgba(56,189,248,0.38),0_2px_6px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.48),inset_0_-2px_0_rgba(7,89,133,0.65)] group-hover:brightness-110'
+                          : 'border-white/20 bg-slate-800/80 text-slate-300'
+                      }`}
+                    >
+                      <span>{reviveCost}</span>
+                      <FlysCoin size="xs" />
+                    </span>
+                  )}
                 </button>
               </div>
             );
@@ -668,49 +686,6 @@ export const RaceResultModal: React.FC<RaceResultModalProps> = ({
                 <span>{isRu ? '1 ВИДЕО' : '1 AD'}</span>
               </span>
             </button>
-          )}
-
-          {/* B. VISUAL TEST DRIVE SHOWCASE CARD (Cohesive aerospace sapphire/blue styling — no harsh yellow!) */}
-          {canOfferTestDrive && nextShip && nextShipProg && (
-            <div className="flex flex-col gap-3 rounded-2xl border border-sky-400/40 bg-gradient-to-r from-[#0d1b32] via-[#0f1729] to-[#0c1220] p-3.5 shadow-[0_6px_22px_rgba(37,99,235,0.18),inset_0_1px_0_rgba(125,211,252,0.18)] sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 items-center gap-3">
-                {nextShipArt?.src && (
-                  <img
-                    src={nextShipArt.src}
-                    alt={nextShipName}
-                    className="h-16 w-28 shrink-0 rounded-xl border border-sky-400/45 object-cover shadow-[0_4px_16px_rgba(0,0,0,0.6)]"
-                  />
-                )}
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-racing truncate text-sm font-extrabold uppercase text-sky-200">
-                      {nextShipName}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-[11px] font-medium text-slate-200/90">
-                    {isRu
-                      ? 'Попробуй мощный корабль в пробном вылете!'
-                      : 'Try this high-tier starfighter on a trial flight!'}
-                  </p>
-                  <p className="mt-0.5 text-[10px] font-semibold text-slate-400">
-                    {isRu
-                      ? 'Пробный вылет · миссию и звёзды не засчитывает'
-                      : 'Trial only · does not skip mission or earn stars'}
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                data-test-drive-btn="true"
-                disabled={adRewardPending || adActionBusy}
-                onClick={() => onTestDrivePlane?.(nextShip.id)}
-                className="font-racing inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-sky-300/75 bg-gradient-to-b from-sky-400 via-blue-500 to-blue-700 px-4 py-2.5 text-xs font-extrabold uppercase tracking-[0.05em] text-white shadow-[0_6px_20px_rgba(37,99,235,0.42),inset_0_1px_0_rgba(255,255,255,0.52)] transition hover:brightness-110 active:scale-[0.98] disabled:opacity-55"
-              >
-                <Sparkles className="h-4 w-4" />
-                <span>{isRu ? 'ТЕСТ-ДРАЙВ · 1 ВИДЕО' : 'TEST DRIVE · 1 AD'}</span>
-              </button>
-            </div>
           )}
 
           {/* D. BOTTOM ACTION ROW — Clean 2-Button Volumetric Row (RETRY + HANGAR, NO Tuning button!) */}

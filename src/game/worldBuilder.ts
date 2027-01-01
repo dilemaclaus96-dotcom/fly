@@ -2864,11 +2864,19 @@ export function buildRaceWorld(
     map.courseLengthMeters,
     map.difficultyTier
   );
-  const missilePickupCount = resolveTrackMissilePickupCount(
+  const baseResolvedMissiles = resolveTrackMissilePickupCount(
     baseMissileCount,
     map.courseLengthMeters,
     map.difficultyTier
   );
+  const missilePickupCount =
+    map.id === 'alpine'
+      ? Math.max(6, baseResolvedMissiles)
+      : map.id === 'glacier' || map.id === 'sahara' || map.id === 'storm_sea'
+      ? Math.max(5, baseResolvedMissiles)
+      : map.id === 'neon_city' || map.id === 'stratosphere'
+      ? Math.max(7, baseResolvedMissiles)
+      : baseResolvedMissiles;
   const ringMatAmber = new THREE.MeshBasicMaterial({
     color: 0xfbbf24,
     transparent: true,

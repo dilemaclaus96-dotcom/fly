@@ -520,7 +520,7 @@ test('Orbital Cargo Docking Port keeps cargo stationary, renders GTA arrow, flas
   scene.dispose();
 });
 
-test('Unique Map Finish Landmark builds animated architectural finish gate with open aperture', async () => {
+test('Unique Map Finish Landmark builds unified solid glowing portal without metal ring on all maps', async () => {
   const { createUniqueMapFinishLandmark } = await import('./missionProps3d');
   const finish = createUniqueMapFinishLandmark(
     'stadium_arch',
@@ -529,7 +529,14 @@ test('Unique Map Finish Landmark builds animated architectural finish gate with 
     0x38bdf8
   );
   assert.equal(finish.group.name, 'unique-finish-stadium_arch');
-  assert.ok(finish.group.children.length >= 4, `Expected rich 3D finish landmark geometry, got ${finish.group.children.length}`);
+  assert.ok(finish.group.children.length >= 4, `Expected rich 3D finish portal layers, got ${finish.group.children.length}`);
+  assert.ok(finish.group.getObjectByName('portal-solid-membrane'), 'Portal must have a solid opaque center membrane');
+  finish.group.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) {
+      const mesh = obj as THREE.Mesh;
+      assert.notEqual(mesh.geometry.type, 'TorusGeometry', 'Portal must NOT have a metal ring/torus');
+    }
+  });
   assert.equal(typeof finish.update, 'function');
 });
 

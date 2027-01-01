@@ -4,6 +4,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { MAPS, PLANES } from './airCatalog';
 import {
+  ARMOR_BAR_COST_FLYS,
+  buyFullArmorFromDefeat,
   buyModuleWithFlys,
   buyPlaneWithFlys,
   computePlaneCombatStats,
@@ -11,16 +13,24 @@ import {
   evaluateRaceFinish,
   FREE_MAP_IDS,
   FREE_PLANE_IDS,
+  FULL_ARMOR_COST_FLYS,
+  getArmorRepairCostFlys,
+  getPlaneArmorFilledBars,
+  getPlaneCurrentArmor,
   grantDoubleRewardAndBonusCard,
   grantFreeMissileReloadAd,
   isMapUnlocked,
   isPlaneUnlockedByMissions,
+  MAX_ARMOR_LEVEL,
   MIDGAME_AD_MIN_INTERVAL_MS,
   openAdBlueprintCapsule,
   rescueRiskRunHaulAd,
   shouldShowMidgameAd,
   toggleEquipModuleCard,
+  upgradePlaneArmor,
 } from './airEconomy';
+import { computeMissionTargetPacingSpeedKmh } from './targetHighlight';
+import { spawnFallingMeteorState, stepFallingMeteorSim } from './meteorShower';
 import { run1000BalanceSimulation } from './balanceSimulator';
 import {
   AD_CAPSULE_COOLDOWN_MS,
@@ -113,17 +123,15 @@ test('6 high-impact Combat Modules with 1 active slot, zero free starters, serio
   assert.equal(swapRes.ok, true);
   assert.deepEqual(swapRes.save.equippedModules, ['mod_armor_plating']);
 
-  // Boss 2-missile math: without Warhead 2 missiles (210) leave a tense sliver on Fugitive (240) & Helios (260);
-  // with Heavy Warhead (x1.65), 2 missiles (346) completely destroy ANY boss!
-  const map5BossHp = getMissionContractByMapId('sunset_city').bossHp;
+  // Map 10 Twin Helios math: each Helios has 200 HP (100 Armor + 100 Hull), 50 HP/missile -> 4 hits base (2 hits crack armor);
+  // with Heavy Warhead (x1.65), 83 HP/missile -> 3 hits destroy each Helios!
   const map10BossHp = getMissionContractByMapId('stratosphere').bossHp;
-  assert.equal(map5BossHp, 240);
-  assert.equal(map10BossHp, 260);
+  assert.equal(map10BossHp, 200);
   const warheadBonuses = computeModuleBonuses(['mod_twin_warhead']);
-  assert.ok(2 * 105 < map5BossHp && 2 * 105 < map10BossHp, 'Base 2 missiles leave boss sliver');
+  assert.ok(3 * 50 < map10BossHp && 4 * 50 >= map10BossHp, 'Base 4 missiles destroy one Helios');
   assert.ok(
-    2 * Math.round(105 * warheadBonuses.bossDamageMul) >= map10BossHp,
-    'Heavy Warhead destroys both bosses in exactly 2 missiles'
+    3 * Math.round(50 * warheadBonuses.bossDamageMul) >= map10BossHp,
+    'Heavy Warhead destroys one Helios in 3 missiles'
   );
   assert.equal(computeModuleBonuses(['mod_reactor_cell']).reactorTimeBonusSec, 4);
 
@@ -230,18 +238,19 @@ test('All 10 maps have escalating durations (36s..108s), 10 unique 3D finishes, 
   assert.equal(isPlaneUnlockedByMissions(tdRes.save, 'yastreb_m'), false, 'Test Drive must NOT unlock ship');
   assert.equal(isMapUnlocked(tdRes.save, 'glacier'), false, 'Test Drive must NOT unlock League II');
 
-  // Map 3 Dogfight: zero turret-hunting or generator jargon — strictly harder than Map 2 (2 rival kills + Top-3/Top-2!)
+  // Map 3 Ace Hunt: zero turret-hunting or generator jargon — hunt the red-outlined Ace!
   const map3Contract = getMissionContractByMapId('alpine');
   assert.equal(/генератор|турел/i.test(map3Contract.titleRu + map3Contract.briefRu + map3Contract.hudLabelRu), false);
   assert.equal(
-    MISSION_CONTRACTS.every((c) => !/турел/i.test(c.titleRu + c.briefRu + c.hudLabelRu)),
+    MISSION_CONTRACTS.every((c) => !/турел|золот.*корабл/i.test(c.titleRu + c.briefRu + c.hudLabelRu)),
     true,
-    'No mission should require hunting turrets'
+    'No mission should require hunting turrets or mention a non-existent golden ship'
   );
   const s3Base = {
     survived: true,
     reachedFinish: true,
     finishTimeSec: 52,
+    kills: 0,
     stuntsPassed: 4,
     nearMisses: 2,
     obstacleHits: 0,
@@ -253,26 +262,135 @@ test('All 10 maps have escalating durations (36s..108s), 10 unique 3D finishes, 
     bossDefeated: false,
     bossDamageDealt: 0,
     laserGatesCleared: 0,
+    markedTargetsDestroyed: 0,
+    boostTimeSec: 0,
   };
-  assert.equal(evaluateMissionContractStars('alpine', { ...s3Base, kills: 0, placement: 1 }).stars, 0);
-  assert.equal(evaluateMissionContractStars('alpine', { ...s3Base, kills: 1, placement: 4 }).stars, 1);
-  assert.equal(evaluateMissionContractStars('alpine', { ...s3Base, kills: 2, placement: 4 }).stars, 1);
-  assert.equal(evaluateMissionContractStars('alpine', { ...s3Base, kills: 2, placement: 3 }).stars, 2);
-  const s3 = evaluateMissionContractStars('alpine', { ...s3Base, kills: 2, placement: 2 });
-  assert.equal(s3.stars, 3);
+  assert.equal(map3Contract.bossHp, 200, 'Map 3 Spectre must have 200 HP (2x base hull / 5 missile hits)');
+  assert.equal(map3Contract.enableCargoHeist, true, 'Map 3 Spectre duel must enable Cargo Heist');
+  assert.equal(evaluateMissionContractStars('alpine', { ...s3Base, bossDamageDealt: 0, placement: 1 }).stars, 0);
+  assert.equal(
+    evaluateMissionContractStars('alpine', { ...s3Base, bossDamageDealt: 40, cargoDelivered: false, placement: 2 }).stars,
+    1,
+    'Map 3 1★: wound Spectre and finish'
+  );
+  assert.equal(
+    evaluateMissionContractStars('alpine', { ...s3Base, bossDamageDealt: 80, cargoDelivered: true, placement: 2 }).stars,
+    2,
+    'Map 3 2★: wound Spectre, intercept cargo, and finish'
+  );
+  assert.equal(
+    evaluateMissionContractStars('alpine', { ...s3Base, bossDefeated: true, cargoDelivered: false, placement: 1 }).stars,
+    1,
+    'Map 3 without cargo cannot earn 2★ or 3★'
+  );
+  const s3 = evaluateMissionContractStars('alpine', {
+    ...s3Base,
+    bossDefeated: true,
+    bossDamageDealt: 200,
+    cargoDelivered: true,
+    placement: 1,
+  });
+  assert.equal(s3.stars, 3, 'Map 3 3★: destroy Spectre, intercept cargo, and finish 1st');
   assert.equal(s3.primaryCompleted, true);
 
-  // Map 7 Combat Strike: zero fake crystals & zero turrets — 3 rival kills + Top-3/Top-2
+  // Map 5 Twin Red-Outlined Convoy Intercept: 0/1/2 marked targets + 1st place for 3★
+  assert.equal(evaluateMissionContractStars('sunset_city', { ...s3Base, markedTargetsDestroyed: 0, placement: 1 }).stars, 0);
+  assert.equal(evaluateMissionContractStars('sunset_city', { ...s3Base, markedTargetsDestroyed: 1, placement: 4 }).stars, 1);
+  assert.equal(evaluateMissionContractStars('sunset_city', { ...s3Base, markedTargetsDestroyed: 2, placement: 3 }).stars, 2);
+  assert.equal(evaluateMissionContractStars('sunset_city', { ...s3Base, markedTargetsDestroyed: 2, placement: 1 }).stars, 3);
+
+  // Map 6 Triple Cargo Run: 1★ (1 cargo + 1 kill + finish), 2★ (2 cargo + 3 kills + 1st), 3★ (3 cargo + 2 kills + 1st)
+  const map6Contract = getMissionContractByMapId('sahara');
+  assert.equal(map6Contract.reactorStartSec, 0, 'Map 6 has no countdown timer');
+  assert.equal(map6Contract.coresRequired, 3, 'Map 6 requires 3 cargo crates');
+  assert.equal(evaluateMissionContractStars('sahara', { ...s3Base, coresCollected: 0, kills: 2, placement: 1 }).stars, 0);
+  assert.equal(evaluateMissionContractStars('sahara', { ...s3Base, coresCollected: 1, kills: 1, placement: 4 }).stars, 1);
+  assert.equal(evaluateMissionContractStars('sahara', { ...s3Base, coresCollected: 2, kills: 3, placement: 1 }).stars, 2);
+  assert.equal(evaluateMissionContractStars('sahara', { ...s3Base, coresCollected: 3, kills: 2, placement: 1 }).stars, 3);
+
+  // Map 7 Permanent Overdrive Gauntlet: 1★ (Top-3 + 1 kill + >=50% HP), 2★ (1st + 3 kills), 3★ (1st + 5 kills + 0 hits)
   const map7Contract = getMissionContractByMapId('neon_city');
   assert.equal(/энергоядр|эвакуация ядер|турел/i.test(map7Contract.titleRu + map7Contract.briefRu + map7Contract.hudLabelRu), false);
-  const s7 = evaluateMissionContractStars('neon_city', {
-    ...s3Base,
-    placement: 2,
-    finishTimeSec: 70,
-    kills: 3,
-    finalArmorPct: 50,
+  assert.equal(
+    evaluateMissionContractStars('neon_city', { ...s3Base, placement: 3, kills: 1, finalHpPct: 40 }).stars,
+    0,
+    'Map 7 <50% HP with 1 kill fails 1★'
+  );
+  assert.equal(
+    evaluateMissionContractStars('neon_city', { ...s3Base, placement: 3, kills: 1, finalHpPct: 55 }).stars,
+    1,
+    'Map 7 1★: Top-3 + 1 kill + >=50% HP'
+  );
+  assert.equal(
+    evaluateMissionContractStars('neon_city', { ...s3Base, placement: 1, kills: 3, finalHpPct: 30, obstacleHits: 2 }).stars,
+    2,
+    'Map 7 2★: 1st place + 3 kills'
+  );
+  assert.equal(
+    evaluateMissionContractStars('neon_city', { ...s3Base, placement: 1, kills: 5, obstacleHits: 1 }).stars,
+    2,
+    'Map 7 3★ strictly requires 0 meteorite collisions'
+  );
+  assert.equal(
+    evaluateMissionContractStars('neon_city', { ...s3Base, placement: 1, kills: 5, obstacleHits: 0 }).stars,
+    3,
+    'Map 7 3★: 1st place + 5 kills + 0 hits'
+  );
+
+  // Map 8 Golden Flys Belt (no elimination timer): 1★ (150 Flys + 1 kill + 1st), 2★ (250 Flys + 3 kills), 3★ (300 Flys + 3 kills)
+  const map8Contract = getMissionContractByMapId('storm_sea');
+  assert.equal(map8Contract.eliminationIntervalSec, 0, 'Map 8 has no elimination self-destruct timer');
+  assert.equal(
+    evaluateMissionContractStars('storm_sea', { ...s3Base, missionFlysCollected: 140, kills: 1, placement: 1 }).stars,
+    0
+  );
+  assert.equal(
+    evaluateMissionContractStars('storm_sea', { ...s3Base, missionFlysCollected: 150, kills: 1, placement: 1 }).stars,
+    1
+  );
+  assert.equal(
+    evaluateMissionContractStars('storm_sea', { ...s3Base, missionFlysCollected: 250, kills: 3, placement: 4 }).stars,
+    2
+  );
+  assert.equal(
+    evaluateMissionContractStars('storm_sea', { ...s3Base, missionFlysCollected: 300, kills: 3, placement: 5 }).stars,
+    3
+  );
+
+  // Map 10 Twin Helios Finale: 1★ (break both armors + finish), 2★ (destroy 1 Helios + 1st), 3★ (destroy both Helios + 1st)
+  assert.equal(
+    evaluateMissionContractStars('stratosphere', { ...s3Base, bossArmorBrokenCount: 1, markedTargetsDestroyed: 0, placement: 2 }).stars,
+    0
+  );
+  assert.equal(
+    evaluateMissionContractStars('stratosphere', { ...s3Base, bossArmorBrokenCount: 2, markedTargetsDestroyed: 0, placement: 3 }).stars,
+    1
+  );
+  assert.equal(
+    evaluateMissionContractStars('stratosphere', { ...s3Base, bossArmorBrokenCount: 1, markedTargetsDestroyed: 1, placement: 1 }).stars,
+    2
+  );
+  assert.equal(
+    evaluateMissionContractStars('stratosphere', { ...s3Base, bossArmorBrokenCount: 2, markedTargetsDestroyed: 2, bossDefeated: true, placement: 1 }).stars,
+    3
+  );
+
+  // Early defeat (even at 5% progress) MUST ALWAYS enable the 300-Flys Buy Armor offer!
+  const earlyCrash = evaluateRaceFinish(save, {
+    mapId: 'canyon',
+    planeId: 'strizh_1',
+    gameMode: 'missions',
+    placement: 6,
+    finishTimeSec: 6.2,
+    survived: false,
+    reachedFinish: false,
+    progressPct: 5,
+    kills: 0,
+    ringsPassed: 0,
+    ammoUsed: 0,
+    missilesUsed: 0,
   });
-  assert.equal(s7.stars, 3);
+  assert.equal(earlyCrash.payout.canEmergencyRevive, true, '300-Flys Buy Armor offer must ALWAYS show on defeat regardless of progress');
 
   // Map 1 (Terra Prime): strict podium stars (1st=3★, 2nd=2★, 3rd=1★, 4th=0★)
   const baseMetrics = {
@@ -417,3 +535,291 @@ test('Solid 3D asteroid swept-sphere collision blocks pass-through at 1,010 km/h
   assert.equal(miss.outX, 18);
   assert.equal(miss.outZ, -20);
 });
+
+test('Consumable armor depletes across races/maps, costs 170 Flys per bar (5 bars = 850 Flys full), and restores 5/5 for 850 Flys on defeat', () => {
+  assert.equal(ARMOR_BAR_COST_FLYS, 170);
+  assert.equal(FULL_ARMOR_COST_FLYS, 850);
+
+  let save = { ...createDefaultSave(), flys: 3000 };
+  const planeId = 'typhoon_s';
+  const baseMax = computePlaneCombatStats(planeId, save).maxArmor;
+
+  // Fresh ship starts with full base armor and 0/5 upgraded bars
+  assert.equal(getPlaneCurrentArmor(save, planeId), baseMax);
+  assert.equal(getPlaneArmorFilledBars(save, planeId), 0);
+  assert.equal(getArmorRepairCostFlys(save, planeId), 0);
+
+  // Buying 1 bar when undamaged costs 170 Flys and fills bar 1/5 (+20 maxArmor)
+  const up1 = upgradePlaneArmor(save, planeId, 'ru');
+  assert.equal(up1.ok, true);
+  assert.equal(up1.save.flys, save.flys - 170);
+  assert.equal(getPlaneArmorFilledBars(up1.save, planeId), 1);
+  assert.equal(getPlaneCurrentArmor(up1.save, planeId), baseMax + 20);
+  save = up1.save;
+
+  // Finishing a race with 22 armor left persists 22 armor into the next race/map
+  save = evaluateRaceFinish(save, {
+    mapId: 'canyon',
+    planeId,
+    gameMode: 'missions',
+    placement: 2,
+    finishTimeSec: 46,
+    survived: true,
+    reachedFinish: true,
+    kills: 1,
+    ringsPassed: 10,
+    ammoUsed: 0,
+    missilesUsed: 1,
+    remainingArmor: 22,
+  }).save;
+  assert.equal(getPlaneCurrentArmor(save, planeId), 22);
+  const barsAfterDmg = getPlaneArmorFilledBars(save, planeId);
+  assert.ok(barsAfterDmg >= 0 && barsAfterDmg < MAX_ARMOR_LEVEL);
+  assert.equal(getArmorRepairCostFlys(save, planeId), (MAX_ARMOR_LEVEL - barsAfterDmg) * 170);
+
+  // Coin Farm never drains armor
+  save = evaluateRaceFinish(save, {
+    mapId: 'canyon',
+    planeId,
+    gameMode: 'free_flight',
+    placement: 1,
+    finishTimeSec: 60,
+    survived: true,
+    reachedFinish: true,
+    kills: 0,
+    ringsPassed: 0,
+    ammoUsed: 0,
+    missilesUsed: 0,
+    remainingArmor: 0,
+    coinFarmEarnedFlys: 100,
+  }).save;
+  assert.equal(getPlaneCurrentArmor(save, planeId), 22);
+
+  // Clicking Buy Armor while damaged buys +1 bar for exactly 170 Flys until 5/5 MAX
+  const flysBeforeBar = save.flys;
+  const stepRes = upgradePlaneArmor(save, planeId, 'ru');
+  assert.equal(stepRes.ok, true);
+  assert.equal(stepRes.save.flys, flysBeforeBar - 170);
+  assert.equal(getPlaneArmorFilledBars(stepRes.save, planeId), barsAfterDmg + 1);
+  save = stepRes.save;
+
+  // Getting shot down even at MAX armor level (5/5) breaks armor to 0/5; 5 clicks × 170 = 850 OR 1 click 850 on defeat restores 5/5!
+  save = { ...save, flys: 2000, armorLevels: { ...save.armorLevels, [planeId]: MAX_ARMOR_LEVEL } };
+  const defeat = evaluateRaceFinish(save, {
+    mapId: 'alpine',
+    planeId,
+    gameMode: 'missions',
+    placement: 6,
+    finishTimeSec: 18,
+    survived: false,
+    reachedFinish: false,
+    progressPct: 35,
+    kills: 0,
+    ringsPassed: 3,
+    ammoUsed: 0,
+    missilesUsed: 1,
+    remainingArmor: 0,
+  });
+  assert.equal(getPlaneCurrentArmor(defeat.save, planeId), 0);
+  assert.equal(getPlaneArmorFilledBars(defeat.save, planeId), 0);
+  assert.equal(getArmorRepairCostFlys(defeat.save, planeId), 850);
+  assert.equal(defeat.payout.canEmergencyRevive, true);
+
+  // Path A: 5 individual bar purchases in Tuning = 5 × 170 = 850 Flys -> 5/5 FULL MAX
+  let barSave = defeat.save;
+  for (let b = 1; b <= 5; b++) {
+    const r = upgradePlaneArmor(barSave, planeId, 'ru');
+    assert.equal(r.ok, true, `Bar ${b} should succeed`);
+    barSave = r.save;
+    assert.equal(getPlaneArmorFilledBars(barSave, planeId), b);
+  }
+  assert.equal(barSave.flys, defeat.save.flys - 850);
+  assert.equal(getPlaneCurrentArmor(barSave, planeId), computePlaneCombatStats(planeId, barSave).maxArmor);
+
+  // Path B: 1-click Defeat modal Buy Armor = 850 Flys -> 5/5 FULL MAX
+  const rebuy = buyFullArmorFromDefeat(defeat.save, planeId, FULL_ARMOR_COST_FLYS, 'ru');
+  assert.equal(rebuy.ok, true);
+  assert.equal(rebuy.save.flys, defeat.save.flys - 850);
+  assert.equal(getPlaneArmorFilledBars(rebuy.save, planeId), MAX_ARMOR_LEVEL);
+  assert.equal(
+    getPlaneCurrentArmor(rebuy.save, planeId),
+    computePlaneCombatStats(planeId, rebuy.save).maxArmor
+  );
+});
+
+test('Mission target dogfight pacing keeps Spectre ace exciting, visible, and catchable ahead', () => {
+  // 1. Target pulled too far ahead (400m) -> eases throttle below player speed so it stays visible & catchable
+  const tooFar = computeMissionTargetPacingSpeedKmh({
+    rivalT: 0.222,
+    playerT: 0.2,
+    courseLengthMeters: 18000,
+    playerSpeedKmh: 620,
+    playerTopSpeedKmh: 600,
+    playerBoostSpeedKmh: 760,
+    playerBoosting: false,
+    wobblePhase: 1.0,
+    targetSlotIndex: 0,
+  });
+  assert.ok(tooFar.leadMeters > 350);
+  assert.ok(
+    tooFar.targetSpeedKmh < 620,
+    `Far target should ease throttle below player speed, got ${tooFar.targetSpeedKmh}`
+  );
+  assert.equal(tooFar.surging, false);
+
+  // 2. Player overtook target without killing it (-30m) -> target surges ahead back into firing cone
+  const overtaken = computeMissionTargetPacingSpeedKmh({
+    rivalT: 0.198,
+    playerT: 0.2,
+    courseLengthMeters: 18000,
+    playerSpeedKmh: 640,
+    playerTopSpeedKmh: 600,
+    playerBoostSpeedKmh: 760,
+    playerBoosting: false,
+    wobblePhase: 2.0,
+    targetSlotIndex: 0,
+  });
+  assert.ok(
+    overtaken.targetSpeedKmh > 700,
+    `Overtaken target should surge ahead aggressively, got ${overtaken.targetSpeedKmh}`
+  );
+  assert.equal(overtaken.surging, true);
+
+  // 3. Inside sweet spot (165m) with player boosting -> player can close in to lock missile
+  const closing = computeMissionTargetPacingSpeedKmh({
+    rivalT: 0.2092,
+    playerT: 0.2,
+    courseLengthMeters: 18000,
+    playerSpeedKmh: 740,
+    playerTopSpeedKmh: 600,
+    playerBoostSpeedKmh: 760,
+    playerBoosting: true,
+    wobblePhase: 0.0,
+    targetSlotIndex: 0,
+  });
+  assert.ok(
+    closing.targetSpeedKmh < 740,
+    `Boosting player should close in on target inside window, got ${closing.targetSpeedKmh}`
+  );
+});
+
+test('Map 4 (Selena Rift) Lunar Meteor Shower stars and falling meteor physics', () => {
+  const map4Contract = getMissionContractByMapId('glacier');
+  assert.equal(map4Contract.titleRu, 'Метеоритный дождь');
+  assert.equal(/ледян/i.test(map4Contract.titleRu + map4Contract.briefRu), false);
+
+  const base = {
+    survived: true,
+    reachedFinish: true,
+    finishTimeSec: 55,
+    kills: 0,
+    stuntsPassed: 2,
+    nearMisses: 1,
+    obstacleHits: 0,
+    finalArmorPct: 80,
+    cargoDelivered: false,
+    generatorsDestroyed: 0,
+    coresCollected: 0,
+    reactorRemainingSec: 0,
+    bossDefeated: false,
+    bossDamageDealt: 0,
+    laserGatesCleared: 0,
+    placement: 2,
+  };
+
+  assert.equal(evaluateMissionContractStars('glacier', { ...base, kills: 0, obstacleHits: 0, placement: 1 }).stars, 0);
+  assert.equal(evaluateMissionContractStars('glacier', { ...base, kills: 1, obstacleHits: 4, placement: 4 }).stars, 1);
+  assert.equal(evaluateMissionContractStars('glacier', { ...base, kills: 1, obstacleHits: 2, placement: 3 }).stars, 2);
+  assert.equal(evaluateMissionContractStars('glacier', { ...base, kills: 3, obstacleHits: 1, placement: 2 }).stars, 2);
+  assert.equal(evaluateMissionContractStars('glacier', { ...base, kills: 3, obstacleHits: 3, placement: 1 }).stars, 3);
+
+  // Pure falling meteor physics (volumetric deep-field storm):
+  // 1. Dynamic spawn enters FAR down the horizon (1050–1650u) high in the distant upper sky with smooth fade-in!
+  const basis = {
+    playerPos: { x: 0, y: 100, z: 0 },
+    prevPlayerPos: { x: 0, y: 100, z: 10 },
+    forward: { x: 0, y: 0, z: -1 },
+    right: { x: 1, y: 0, z: 0 },
+    up: { x: 0, y: 1, z: 0 },
+    playerSpeedUnitsPerSec: 200,
+  };
+  const m = spawnFallingMeteorState(0, 42, true, basis, 0);
+  const ahead0 = -(m.z - basis.playerPos.z);
+  const height0 = m.y - basis.playerPos.y;
+  assert.ok(ahead0 >= 1000 && ahead0 <= 1700, `Dynamic meteor must spawn deep down the horizon (1050–1650u), got ${ahead0}`);
+  assert.ok(
+    height0 >= (ahead0 + 30) * 0.50,
+    `Meteor must enter high in the distant upper sky, got height=${height0} at ahead=${ahead0}`
+  );
+  assert.equal(m.fadeAge, 0, 'Dynamic horizon spawn must start at fadeAge=0 for smooth entry');
+  assert.ok(m.vy < -65, 'Meteor must plunge decisively downward across the sky');
+
+  const yBefore = m.y;
+  const step1 = stepFallingMeteorSim(m, 0.05, basis, 43, 4.6, false);
+  assert.equal(step1.collided, false);
+  assert.equal(step1.recycled, false);
+  assert.ok(m.y < yBefore, 'Meteor Y position must decrease as it falls');
+  assert.ok(m.fadeAge > 0 && m.fadeAge < 1, `fadeAge should ramp smoothly toward 1, got ${m.fadeAge}`);
+
+  // 2. NEVER disappears mid-screen: at ahead=300 and y=-84 (old premature recycle), MUST keep falling!
+  m.x = 0;
+  m.y = basis.playerPos.y - 84;
+  m.z = basis.playerPos.z - 300;
+  const midScreenStep = stepFallingMeteorSim(m, 0.02, basis, 44, 4.6, false);
+  assert.equal(
+    midScreenStep.recycled,
+    false,
+    'Meteor at ahead=300, y=-84 is still in the middle of the screen and MUST NOT vanish'
+  );
+
+  // Once completely below the bottom viewport edge (ahead=150, y=-320), it recycles cleanly far downrange high above!
+  m.x = 0;
+  m.y = basis.playerPos.y - 320;
+  m.z = basis.playerPos.z - 150;
+  const belowBottomStep = stepFallingMeteorSim(m, 0.02, basis, 45, 4.6, false);
+  assert.equal(belowBottomStep.recycled, true);
+  const aheadRespawn = -(m.z - basis.playerPos.z);
+  assert.ok(aheadRespawn >= 1000 && aheadRespawn <= 1700, `Recycled meteor must spawn far ahead, got ${aheadRespawn}`);
+  assert.ok(m.y - basis.playerPos.y >= (aheadRespawn + 30) * 0.50);
+  assert.equal(m.fadeAge, 0, 'Recycled meteor must reset fadeAge to 0');
+
+  // 3. Continuous swept 3D segment-sphere collision catches high-speed head-on pass-through (zero tunneling!)
+  m.x = 0;
+  m.y = 100;
+  m.z = -10;
+  m.vx = 0;
+  m.vy = 0;
+  m.vz = 120; // moving +6 units toward player over 0.05s
+  m.radius = 6.5;
+  m.hitCooldown = 0;
+  const sweptBasis = {
+    ...basis,
+    prevPlayerPos: { x: 0, y: 100, z: 12 }, // player was at z=+12
+    playerPos: { x: 0, y: 100, z: -26 }, // player flew straight through z=-10 to z=-26 (22u past end point!)
+  };
+  const sweptHit = stepFallingMeteorSim(m, 0.05, sweptBasis, 46, 4.6, false);
+  assert.equal(sweptHit.collided, true, 'Swept collision must catch high-speed pass-through with zero tunneling');
+  assert.equal(sweptHit.recycled, true);
+  const aheadAfterHit = -(m.z - basis.playerPos.z);
+  assert.ok(aheadAfterHit >= 1000, `Collided meteor must recycle deep downrange, got ${aheadAfterHit}`);
+  assert.ok(m.y > basis.playerPos.y + 400, 'Collided meteor must recycle high in the distant upper sky');
+
+  // 4. Balanced maneuverability: player approaches meteors (NOT meteors lunging into the camera),
+  // initial hazards stay well ahead (>= 460u), compact dodgeable radius, and ambient bolides stay distant!
+  const hazardInitNear = spawnFallingMeteorState(1, 55, true, basis, 1.0);
+  const aheadInitNear = -(hazardInitNear.z - basis.playerPos.z);
+  assert.ok(aheadInitNear >= 459, `Nearest initial hazard must start >= 460u ahead, got ${aheadInitNear}`);
+  assert.ok(hazardInitNear.vz <= 0, `Hazard must NOT lunge head-on toward camera (expected vz <= 0, got ${hazardInitNear.vz})`);
+  assert.ok(hazardInitNear.radius <= 9.0, `Hazard radius must stay compact & dodgeable, got ${hazardInitNear.radius}`);
+
+  const amb = spawnFallingMeteorState(0, 77, false, basis, 1.0);
+  const ambAhead = -(amb.z - basis.playerPos.z);
+  assert.ok(ambAhead >= 919, `Nearest ambient bolide must stay >= 920u away, got ${ambAhead}`);
+  amb.x = -350;
+  amb.y = basis.playerPos.y + 40;
+  amb.z = basis.playerPos.z - 500; // inside 540u cutoff
+  const ambStep = stepFallingMeteorSim(amb, 0.02, basis, 78, 4.6, false);
+  assert.equal(ambStep.recycled, true, 'Ambient distant bolide must recycle before crowding close-up (< 540u)');
+});
+
+

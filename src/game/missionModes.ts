@@ -136,27 +136,27 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     contractId: 'shield_breach',
     finishKind: 'energy_barrier',
     accentHex: '#f43f5e',
-    badgeRu: 'ВОЗДУШНЫЙ БОЙ',
-    badgeEn: 'DOGFIGHT',
-    titleRu: 'Сбей 2 соперников',
-    titleEn: 'Down 2 Rivals',
-    briefRu: 'Соперники открывают плотный огонь! Сбей ракетами [ЛКМ/E] 2 вражеских корабля и приди на подиум (Топ-3)!',
-    briefEn: 'Rivals open heavy fire! Shoot down 2 enemy ships with missiles [LMB/E] and finish on the podium (Top-3)!',
-    hudLabelRu: 'СБИТО',
-    hudLabelEn: 'KILLS',
-    star1Ru: 'Сбей 1 соперника и долети до финиша',
-    star1En: 'Destroy 1 rival and reach the finish',
-    star2Ru: 'Сбей 2 соперников и приди в топ-3',
-    star2En: 'Destroy 2 rivals and finish Top-3',
-    star3Ru: 'Сбей 2 соперников и приди первым или вторым',
-    star3En: 'Destroy 2 rivals and finish 1st or 2nd',
-    enableCargoHeist: false,
-    generatorsRequired: 2,
+    badgeRu: 'ДУЭЛЬ 1 НА 1 · ГРУЗ',
+    badgeEn: '1v1 DUEL · CARGO',
+    titleRu: 'Перехват «Спектра»',
+    titleEn: 'Spectre Intercept',
+    briefRu: 'Дуэль один на один против тяжёлого «Спектра» с двойным запасом прочности! В начале гонки он вырывается вперёд и захватывает груз — догони, сбей его, перехвати груз и финишируй первым!',
+    briefEn: 'One-on-one duel against a heavy double-hull Spectre! It surges ahead at launch to seize the cargo — chase it down, destroy it, intercept the cargo, and finish 1st!',
+    hudLabelRu: 'СПЕКТР',
+    hudLabelEn: 'SPECTRE',
+    star1Ru: 'Рани «Спектр» и долети до финиша',
+    star1En: 'Damage Spectre and reach the finish',
+    star2Ru: 'Рани «Спектр», перехвати груз и долети до финиша',
+    star2En: 'Damage Spectre, intercept the cargo, and reach the finish',
+    star3Ru: 'Сбей «Спектр», перехвати груз и приди первым',
+    star3En: 'Destroy Spectre, intercept the cargo, and finish 1st',
+    enableCargoHeist: true,
+    generatorsRequired: 1,
     coresRequired: 0,
     reactorStartSec: 0,
     reactorRingBonusSec: 0,
     eliminationIntervalSec: 0,
-    bossHp: 0,
+    bossHp: 200,
     laserGatesTarget: 0,
     meteorStormScale: 1,
     firstClearStarBonusFlys: [60, 90, 135],
@@ -168,21 +168,21 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     mapIndex: 4,
     contractId: 'meteor_storm',
     finishKind: 'orbital_dome',
-    accentHex: '#5df4e6',
-    badgeRu: 'АСТЕРОИДЫ',
-    badgeEn: 'ASTEROID RUN',
-    titleRu: 'Метеоритный шторм',
-    titleEn: 'Meteor Storm',
-    briefRu: 'Прорвись сквозь плотный поток ледяных астероидов — не врезайся в камни, чтобы взять 3★!',
-    briefEn: 'Break through the dense glacial asteroid stream without slamming into rocks!',
-    hudLabelRu: 'УДАРЫ',
-    hudLabelEn: 'HITS',
-    star1Ru: 'Долети до финиша',
-    star1En: 'Reach the finish',
-    star2Ru: 'Долети, задев не больше 2 препятствий',
-    star2En: 'Finish with at most 2 obstacle hits',
-    star3Ru: 'Долети без единого столкновения',
-    star3En: 'Finish without hitting any obstacles',
+    accentHex: '#fb923c',
+    badgeRu: 'МЕТЕОРИТНЫЙ ДОЖДЬ',
+    badgeEn: 'METEOR SHOWER',
+    titleRu: 'Метеоритный дождь',
+    titleEn: 'Meteor Shower',
+    briefRu: 'Над лунной орбитой с неба обрушивается огненный метеоритный дождь! Уклоняйся от падающих глыб, сбивай соперников и вырви победу!',
+    briefEn: 'A fiery meteor shower rains down from the lunar sky! Dodge falling meteors, shoot down rivals, and claim 1st place!',
+    hudLabelRu: 'СБИТО',
+    hudLabelEn: 'KILLS',
+    star1Ru: 'Долети до финиша и сбей 1 противника',
+    star1En: 'Reach the finish and destroy 1 rival',
+    star2Ru: 'Не больше 2 столкновений и сбей 1 противника',
+    star2En: 'At most 2 meteor hits and destroy 1 rival',
+    star3Ru: 'Приди первым и уничтожь 3 противников',
+    star3En: 'Finish 1st and destroy 3 rivals',
     enableCargoHeist: false,
     generatorsRequired: 0,
     coresRequired: 0,
@@ -191,7 +191,7 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     eliminationIntervalSec: 0,
     bossHp: 0,
     laserGatesTarget: 0,
-    meteorStormScale: 1.45,
+    meteorStormScale: 1.5,
     firstClearStarBonusFlys: [70, 105, 155],
     cardDropCountByStar: [1, 2, 2],
     minCardRarity3Star: 'epic',
@@ -201,28 +201,28 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     mapIndex: 5,
     contractId: 'fugitive_hunt',
     finishKind: 'boss_takedown_beacon',
-    accentHex: '#fbbf24',
-    badgeRu: 'ОХОТА НА БОССА',
-    badgeEn: 'BOSS PURSUIT',
-    titleRu: 'Сбей золотой корабль',
-    titleEn: 'Down the Gold Ship',
-    briefRu: 'Догони и взорви ракетами бронированный золотой корабль, пока он не долетел до финиша!',
-    briefEn: 'Chase down and destroy the armored golden fugitive ship before it reaches the finish!',
-    hudLabelRu: 'ЦЕЛЬ HP',
-    hudLabelEn: 'TARGET HP',
-    star1Ru: 'Долети до финиша и рань золотой корабль',
-    star1En: 'Finish and damage the golden ship',
-    star2Ru: 'Уничтожь золотой корабль до финиша',
-    star2En: 'Destroy the golden ship before the finish',
-    star3Ru: 'Уничтожь золотой корабль быстрее 46 секунд',
-    star3En: 'Destroy the golden ship in under 46 seconds',
+    accentHex: '#fb7185',
+    badgeRu: 'ПЕРЕХВАТ КОНВОЯ',
+    badgeEn: 'CONVOY INTERCEPT',
+    titleRu: 'Сбей пару целей',
+    titleEn: 'Down Both Targets',
+    briefRu: 'Два вражеских «Спектра» прорываются вперёд — оба подсвечены красной окантовкой и отмечены маркерами цели. Выследи и сбей обоих ракетами!',
+    briefEn: 'Two enemy Spectre escorts surge ahead with glowing red rim outlines and target markers. Track down and destroy both!',
+    hudLabelRu: 'ЦЕЛИ',
+    hudLabelEn: 'TARGETS',
+    star1Ru: 'Сбей одну отмеченную цель и долети до финиша',
+    star1En: 'Destroy 1 marked target and reach the finish',
+    star2Ru: 'Уничтожь обе отмеченные цели до финиша',
+    star2En: 'Destroy both marked targets before the finish',
+    star3Ru: 'Уничтожь обе отмеченные цели и приди первым',
+    star3En: 'Destroy both marked targets and finish 1st',
     enableCargoHeist: false,
     generatorsRequired: 0,
     coresRequired: 0,
     reactorStartSec: 0,
     reactorRingBonusSec: 0,
     eliminationIntervalSec: 0,
-    bossHp: 240,
+    bossHp: 140,
     laserGatesTarget: 0,
     meteorStormScale: 1,
     firstClearStarBonusFlys: [80, 120, 180],
@@ -235,25 +235,25 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     contractId: 'reactor_drain',
     finishKind: 'hyper_accelerator',
     accentHex: '#38bdf8',
-    badgeRu: 'НА ВРЕМЯ',
-    badgeEn: 'TIME TRIAL',
-    titleRu: 'Гонка со временем',
-    titleEn: 'Race the Clock',
-    briefRu: 'Таймер тикает до нуля! Пролетай сквозь синие кольца (+5 сек) и сбивай врагов (+4 сек), чтобы успеть до финиша!',
-    briefEn: 'Clock is ticking! Fly through blue rings (+5s) or destroy enemies (+4s) to reach the finish in time!',
-    hudLabelRu: 'ВРЕМЯ',
-    hudLabelEn: 'TIME',
-    star1Ru: 'Успей к финишу, пока время не вышло',
-    star1En: 'Reach the finish before time runs out',
-    star2Ru: 'Долети с запасом от 6 секунд',
-    star2En: 'Finish with at least 6s left',
-    star3Ru: 'Приди первым или вторым с запасом от 10 секунд',
-    star3En: 'Finish 1st or 2nd with at least 10s left',
+    badgeRu: '3 ГРУЗА',
+    badgeEn: 'TRIPLE CARGO',
+    titleRu: 'Тройной груз',
+    titleEn: 'Triple Cargo Run',
+    briefRu: 'Вдоль разлома размещены 3 секретных груза! Прокладывай точный маршрут, собирай грузы, сбивай соперников и вырви первое место.',
+    briefEn: 'Three secret cargo crates lie along the rift! Fly a tight line, grab the crates, shoot down rivals, and take 1st place.',
+    hudLabelRu: 'ГРУЗЫ',
+    hudLabelEn: 'CARGO',
+    star1Ru: 'Собери 1 груз, уничтожь 1 противника и долети до финиша',
+    star1En: 'Collect 1 cargo crate, destroy 1 rival, and finish',
+    star2Ru: 'Собери 2 груза, уничтожь 3 противников и приди первым',
+    star2En: 'Collect 2 cargo crates, destroy 3 rivals, and finish 1st',
+    star3Ru: 'Собери 3 груза, уничтожь 2 противников и приди первым',
+    star3En: 'Collect 3 cargo crates, destroy 2 rivals, and finish 1st',
     enableCargoHeist: false,
     generatorsRequired: 0,
-    coresRequired: 0,
-    reactorStartSec: 36,
-    reactorRingBonusSec: 5.0,
+    coresRequired: 3,
+    reactorStartSec: 0,
+    reactorRingBonusSec: 0,
     eliminationIntervalSec: 0,
     bossHp: 0,
     laserGatesTarget: 0,
@@ -268,23 +268,23 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     contractId: 'core_evac',
     finishKind: 'beacon_tower',
     accentHex: '#a855f7',
-    badgeRu: 'БОЕВОЙ ВЫЛЕТ',
-    badgeEn: 'COMBAT STRIKE',
-    titleRu: 'Сбей 3 соперников',
-    titleEn: 'Destroy 3 Rivals',
-    briefRu: 'Сбей ракетами [ЛКМ/E] 3 вражеских корабля в грозовом секторе и приди в топ-3!',
-    briefEn: 'Shoot down 3 rival ships with missiles [LMB/E] across the storm sector and finish Top-3!',
-    hudLabelRu: 'СБИТО',
-    hudLabelEn: 'KILLS',
-    star1Ru: 'Сбей 1 соперника и долети до финиша',
-    star1En: 'Destroy 1 rival and finish',
-    star2Ru: 'Сбей 3 соперников и приди в топ-3',
-    star2En: 'Destroy 3 rivals and finish Top-3',
-    star3Ru: 'Сбей 3 соперников и приди первым или вторым',
-    star3En: 'Destroy 3 rivals and finish 1st or 2nd',
+    badgeRu: 'ПОСТОЯННЫЙ БУСТ',
+    badgeEn: 'PERMA-BOOST',
+    titleRu: 'Бесконечный буст',
+    titleEn: 'Endless Overdrive',
+    briefRu: 'Двигатели заблокированы на максимальном бусте с первой секунды! Несись сквозь электрические метеориты, уклоняйся от ударов и сбивай соперников на предельной скорости.',
+    briefEn: 'Engines are locked on permanent overdrive from launch! Tear through electric meteorites without crashing and destroy rivals at maximum speed.',
+    hudLabelRu: 'БУСТ · СБИТО',
+    hudLabelEn: 'BOOST · KILLS',
+    star1Ru: 'Финишируй в топ-3, сбей 1 противника и сохрани ≥50% жизни',
+    star1En: 'Finish Top-3, destroy 1 rival, and keep ≥50% HP',
+    star2Ru: 'Приди первым и сбей 3 противников',
+    star2En: 'Finish 1st and destroy 3 rivals',
+    star3Ru: 'Приди первым, сбей 5 противников без ударов о метеориты',
+    star3En: 'Finish 1st, destroy 5 rivals, and avoid every meteorite',
     enableCargoHeist: false,
     generatorsRequired: 0,
-    coresRequired: 3,
+    coresRequired: 0,
     reactorStartSec: 0,
     reactorRingBonusSec: 0,
     eliminationIntervalSec: 0,
@@ -300,27 +300,27 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     mapIndex: 8,
     contractId: 'elimination',
     finishKind: 'champion_chevrons',
-    accentHex: '#fb7185',
-    badgeRu: 'НА ВЫЛЕТ · 12с',
-    badgeEn: 'ELIMINATION · 12s',
-    titleRu: 'На вылет',
-    titleEn: 'Elimination',
-    briefRu: 'Каждые 12 секунд корабль на последнем месте взрывается — даже твой! Держи темп и долети до финиша.',
-    briefEn: 'Every 12 seconds the last-place ship explodes — including yours! Stay ahead to survive.',
-    hudLabelRu: 'ВЫЛЕТ ЧЕРЕЗ',
-    hudLabelEn: 'ELIM IN',
-    star1Ru: 'Приди третьим',
-    star1En: 'Finish 3rd',
-    star2Ru: 'Приди вторым',
-    star2En: 'Finish 2nd',
-    star3Ru: 'Победи — приди первым',
-    star3En: 'Win — finish 1st',
+    accentHex: '#f59e0b',
+    badgeRu: 'СБОР FLYS',
+    badgeEn: 'FLYS HUNT',
+    titleRu: 'Золотой пояс',
+    titleEn: 'Golden Belt',
+    briefRu: 'Пояс обломков усеян золотыми Flys! Собирай монеты на высокой скорости и сбивай соперников по пути к финишу.',
+    briefEn: 'The debris belt is rich with golden Flys! Harvest coins at high speed and shoot down rivals on your way to the finish.',
+    hudLabelRu: 'FLYS',
+    hudLabelEn: 'FLYS',
+    star1Ru: 'Собери 150 Flys, сбей 1 противника и приди первым',
+    star1En: 'Collect 150 Flys, destroy 1 rival, and finish 1st',
+    star2Ru: 'Собери 250 Flys, сбей 3 противников и долети до финиша',
+    star2En: 'Collect 250 Flys, destroy 3 rivals, and reach the finish',
+    star3Ru: 'Собери 300 Flys, сбей 3 противников и долети до финиша',
+    star3En: 'Collect 300 Flys, destroy 3 rivals, and reach the finish',
     enableCargoHeist: false,
     generatorsRequired: 0,
     coresRequired: 0,
     reactorStartSec: 0,
     reactorRingBonusSec: 0,
-    eliminationIntervalSec: 12,
+    eliminationIntervalSec: 0,
     bossHp: 0,
     laserGatesTarget: 0,
     meteorStormScale: 1,
@@ -338,16 +338,16 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     badgeEn: 'LASER RINGS',
     titleRu: 'Сквозь ливень и лазеры',
     titleEn: 'Storm Laser Rings',
-    briefRu: 'Пролетай точно в центр 4 вращающихся лазерных колец сквозь штормовой ливень и долети до финиша!',
-    briefEn: 'Fly cleanly through the center of 4 spinning laser rings in the heavy rain storm and finish!',
+    briefRu: 'Штормовой ливень бьёт в лобовое! Пролетай точно в центр 4 вращающихся лазерных колец и долети до финиша.',
+    briefEn: 'Torrential rain pounds the canopy! Thread cleanly through the center of 4 spinning laser rings and reach the finish.',
     hudLabelRu: 'КОЛЬЦА',
     hudLabelEn: 'RINGS',
     star1Ru: 'Долети до финиша',
     star1En: 'Reach the finish',
     star2Ru: 'Пролети через 4 лазерных кольца',
     star2En: 'Pass through 4 laser rings',
-    star3Ru: 'Приди первым или вторым',
-    star3En: 'Finish 1st or 2nd',
+    star3Ru: 'Пролети через 4 кольца и приди первым или вторым',
+    star3En: 'Pass through 4 laser rings and finish 1st or 2nd',
     enableCargoHeist: false,
     generatorsRequired: 0,
     coresRequired: 0,
@@ -367,27 +367,27 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     contractId: 'boss_helios',
     finishKind: 'helios_boss_arena',
     accentHex: '#ff245c',
-    badgeRu: 'БОСС · ФИНАЛ 1 НА 1',
-    badgeEn: 'BOSS · 1v1 FINALE',
-    titleRu: 'Финальная дуэль: Гелиос',
-    titleEn: 'Final Duel: Helios',
-    briefRu: 'Дуэль один на один с флагманом «Гелиос» у самой звезды! Уничтожь босса ракетами или приди первым.',
-    briefEn: 'One-on-one duel against flagship Helios beside the star! Destroy it with missiles or finish 1st.',
-    hudLabelRu: 'БОСС ГЕЛИОС',
-    hudLabelEn: 'BOSS HELIOS',
-    star1Ru: 'Долети до финиша',
-    star1En: 'Reach the finish',
-    star2Ru: 'Уничтожь «Гелиос» или приди первым',
-    star2En: 'Destroy Helios or finish 1st',
-    star3Ru: 'Уничтожь «Гелиос» и приди первым',
-    star3En: 'Destroy Helios and finish 1st',
+    badgeRu: 'ФИНАЛ · 2 БОССА',
+    badgeEn: 'FINALE · TWIN BOSS',
+    titleRu: 'Два «Гелиоса»',
+    titleEn: 'Twin Helios',
+    briefRu: 'Финальный бой против сразу двух флагманов «Гелиос»! У каждого мощная броня и корпус — подбирай ракеты на трассе, пробивай щиты и сбей обоих!',
+    briefEn: 'Final showdown against TWO Helios flagships at once! Each packs heavy armor and hull — gather missiles on track, crack their armor, and take both down!',
+    hudLabelRu: 'ГЕЛИОСЫ',
+    hudLabelEn: 'HELIOS DUO',
+    star1Ru: 'Пробей броню обоим «Гелиосам» и долети до финиша',
+    star1En: 'Break armor on both Helios flagships and finish',
+    star2Ru: 'Сбей одного «Гелиоса» и приди первым',
+    star2En: 'Destroy 1 Helios flagship and finish 1st',
+    star3Ru: 'Сбей обоих «Гелиосов» и приди первым',
+    star3En: 'Destroy both Helios flagships and finish 1st',
     enableCargoHeist: false,
     generatorsRequired: 0,
     coresRequired: 0,
     reactorStartSec: 0,
     reactorRingBonusSec: 0,
     eliminationIntervalSec: 0,
-    bossHp: 260,
+    bossHp: 200,
     laserGatesTarget: 0,
     meteorStormScale: 1.25,
     firstClearStarBonusFlys: [160, 235, 340],
@@ -441,13 +441,18 @@ export interface MissionOutcomeMetrics {
   nearMisses: number;
   obstacleHits: number;
   finalArmorPct: number;
+  finalHpPct?: number;
   cargoDelivered: boolean;
   generatorsDestroyed: number;
   coresCollected: number;
   reactorRemainingSec: number;
   bossDefeated: boolean;
   bossDamageDealt: number;
+  bossArmorBrokenCount?: number;
   laserGatesCleared: number;
+  markedTargetsDestroyed?: number;
+  boostTimeSec?: number;
+  missionFlysCollected?: number;
 }
 
 export interface MissionStarEvaluation {
@@ -490,86 +495,120 @@ export function evaluateMissionContractStars(
       };
     }
     case 'shield_breach': {
-      const kills = Math.max(0, m.kills);
-      const req = Math.max(1, c.generatorsRequired);
-      const s1 = finished && kills >= 1;
-      const s2 = finished && kills >= req && m.placement <= 3;
-      const s3 = finished && kills >= req && m.placement <= 2;
+      // Map 3: 1v1 Duel vs Heavy Spectre + Cargo Intercept
+      // 1★: Wound Spectre and finish
+      // 2★: Wound Spectre, intercept cargo, and finish
+      // 3★: Destroy Spectre, intercept cargo, and finish 1st
+      const spectreDestroyed =
+        m.bossDefeated ||
+        (m.markedTargetsDestroyed !== undefined && m.markedTargetsDestroyed >= 1) ||
+        m.generatorsDestroyed >= 1 ||
+        m.kills >= 1;
+      const spectreDamaged = m.bossDamageDealt > 0 || spectreDestroyed;
+      const s1 = finished && spectreDamaged;
+      const s2 = finished && spectreDamaged && m.cargoDelivered;
+      const s3 = finished && spectreDestroyed && m.cargoDelivered && m.placement === 1;
       const stars: 0 | 1 | 2 | 3 = s3 ? 3 : s2 ? 2 : s1 ? 1 : 0;
       return {
         stars,
         primaryCompleted: stars >= 1,
-        objectiveCurrent: Math.min(req, kills),
-        objectiveTarget: req,
-      };
-    }
-    case 'meteor_storm': {
-      const s1 = finished;
-      const s2 = finished && m.obstacleHits <= 2;
-      const s3 = finished && m.obstacleHits === 0;
-      const stars: 0 | 1 | 2 | 3 = s3 ? 3 : s2 ? 2 : s1 ? 1 : 0;
-      return {
-        stars,
-        primaryCompleted: stars >= 1,
-        objectiveCurrent: Math.max(0, m.obstacleHits),
-        objectiveTarget: 2,
-      };
-    }
-    case 'fugitive_hunt': {
-      const s1 = finished && (m.bossDefeated || m.bossDamageDealt > 0 || m.placement <= 3);
-      const s2 = finished && m.bossDefeated;
-      const s3 = s2 && m.finishTimeSec <= 46;
-      const stars: 0 | 1 | 2 | 3 = s3 ? 3 : s2 ? 2 : s1 ? 1 : 0;
-      return {
-        stars,
-        primaryCompleted: stars >= 1,
-        objectiveCurrent: m.bossDefeated ? 1 : 0,
+        objectiveCurrent: spectreDestroyed ? 1 : 0,
         objectiveTarget: 1,
       };
     }
-    case 'reactor_drain': {
-      const rem = Math.max(0, m.reactorRemainingSec);
-      const s1 = finished && rem > 0;
-      const s2 = finished && rem >= 6;
-      const s3 = finished && rem >= 10 && m.placement <= 2;
+    case 'meteor_storm': {
+      // Map 4: Lunar Meteor Shower
+      // 1★: Finish and destroy at least 1 rival
+      // 2★: Finish with at most 2 collisions and destroy at least 1 rival
+      // 3★: Finish 1st and destroy at least 3 rivals
+      const s1 = finished && m.kills >= 1;
+      const s2 = finished && m.kills >= 1 && m.obstacleHits <= 2;
+      const s3 = finished && m.kills >= 3 && m.placement === 1;
       const stars: 0 | 1 | 2 | 3 = s3 ? 3 : s2 ? 2 : s1 ? 1 : 0;
       return {
         stars,
         primaryCompleted: stars >= 1,
-        objectiveCurrent: Math.round(rem),
-        objectiveTarget: 6,
+        objectiveCurrent: Math.min(3, Math.max(0, m.kills)),
+        objectiveTarget: 3,
+      };
+    }
+    case 'fugitive_hunt': {
+      // Map 5: Twin Red-Outlined Convoy Intercept (2 red-outlined targets)
+      const downed =
+        m.markedTargetsDestroyed !== undefined
+          ? Math.min(2, Math.max(0, m.markedTargetsDestroyed))
+          : m.bossDefeated
+          ? 2
+          : m.bossDamageDealt > 0
+          ? 1
+          : 0;
+      const s1 = finished && downed >= 1;
+      const s2 = finished && downed >= 2;
+      const s3 = finished && downed >= 2 && m.placement === 1;
+      const stars: 0 | 1 | 2 | 3 = s3 ? 3 : s2 ? 2 : s1 ? 1 : 0;
+      return {
+        stars,
+        primaryCompleted: stars >= 1,
+        objectiveCurrent: downed,
+        objectiveTarget: 2,
+      };
+    }
+    case 'reactor_drain': {
+      // Map 6: Triple Cargo Run (3 cargo crates + kills + 1st)
+      // 1★: 1 cargo + 1 kill + finish
+      // 2★: 2 cargo + 3 kills + 1st place
+      // 3★: 3 cargo + 2 kills + 1st place
+      const crates = Math.max(0, m.coresCollected);
+      const s1 = finished && crates >= 1 && m.kills >= 1;
+      const s2 = finished && crates >= 2 && m.kills >= 3 && m.placement === 1;
+      const s3 = finished && crates >= 3 && m.kills >= 2 && m.placement === 1;
+      const stars: 0 | 1 | 2 | 3 = s3 ? 3 : s2 ? 2 : s1 ? 1 : 0;
+      return {
+        stars,
+        primaryCompleted: stars >= 1,
+        objectiveCurrent: Math.min(3, crates),
+        objectiveTarget: 3,
       };
     }
     case 'core_evac': {
-      const kills = Math.max(0, m.kills);
-      const s1 = finished && kills >= 1;
-      const s2 = finished && kills >= c.coresRequired && m.placement <= 3;
-      const s3 = finished && kills >= c.coresRequired && m.placement <= 2;
+      // Map 7: Permanent Boost Gauntlet
+      // 1★: Top-3 + 1 kill + >=50% HP remaining
+      // 2★: 1st place + 3 kills
+      // 3★: 1st place + 5 kills + 0 meteorite collisions
+      const hpPct = m.finalHpPct ?? 100;
+      const s1 = finished && m.placement <= 3 && m.kills >= 1 && hpPct >= 50;
+      const s2 = finished && m.placement === 1 && m.kills >= 3;
+      const s3 = finished && m.placement === 1 && m.kills >= 5 && m.obstacleHits === 0;
       const stars: 0 | 1 | 2 | 3 = s3 ? 3 : s2 ? 2 : s1 ? 1 : 0;
       return {
         stars,
         primaryCompleted: stars >= 1,
-        objectiveCurrent: Math.min(c.coresRequired, kills),
-        objectiveTarget: c.coresRequired,
+        objectiveCurrent: Math.min(5, Math.max(0, m.kills)),
+        objectiveTarget: 5,
       };
     }
     case 'elimination': {
-      const s1 = finished && m.placement <= 3;
-      const s2 = finished && m.placement <= 2;
-      const s3 = finished && m.placement === 1;
+      // Map 8: Golden Belt (Flys Hunt + Combat — NO elimination timer!)
+      // 1★: 150 Flys + 1 kill + 1st place
+      // 2★: 250 Flys + 3 kills + finish
+      // 3★: 300 Flys + 3 kills + finish
+      const flys = Math.max(0, m.missionFlysCollected ?? 0);
+      const s1 = finished && flys >= 150 && m.kills >= 1 && m.placement === 1;
+      const s2 = finished && flys >= 250 && m.kills >= 3;
+      const s3 = finished && flys >= 300 && m.kills >= 3;
       const stars: 0 | 1 | 2 | 3 = s3 ? 3 : s2 ? 2 : s1 ? 1 : 0;
       return {
         stars,
         primaryCompleted: stars >= 1,
-        objectiveCurrent: finished ? Math.max(0, 4 - m.placement) : 0,
-        objectiveTarget: 3,
+        objectiveCurrent: Math.min(300, flys),
+        objectiveTarget: 300,
       };
     }
     case 'laser_grid': {
       const gates = Math.max(0, m.laserGatesCleared);
       const s1 = finished;
       const s2 = finished && gates >= c.laserGatesTarget;
-      const s3 = finished && m.placement <= 2;
+      const s3 = finished && gates >= c.laserGatesTarget && m.placement <= 2;
       const stars: 0 | 1 | 2 | 3 = s3 ? 3 : s2 ? 2 : s1 ? 1 : 0;
       return {
         stars,
@@ -579,15 +618,29 @@ export function evaluateMissionContractStars(
       };
     }
     case 'boss_helios': {
-      const s1 = finished;
-      const s2 = finished && (m.bossDefeated || m.placement === 1);
-      const s3 = finished && m.bossDefeated && m.placement === 1;
+      // Map 10: Twin Helios Boss Finale (2 flagships, 4 missiles each = 8 total)
+      // 1★: Break armor on BOTH Helios flagships and finish
+      // 2★: Destroy 1 Helios flagship and finish 1st
+      // 3★: Destroy BOTH Helios flagships and finish 1st
+      const bossesDestroyed =
+        m.markedTargetsDestroyed !== undefined
+          ? Math.min(2, Math.max(0, m.markedTargetsDestroyed))
+          : m.bossDefeated
+          ? 2
+          : Math.min(2, Math.max(0, m.kills));
+      const armorBroken = Math.max(
+        bossesDestroyed,
+        m.bossArmorBrokenCount ?? (m.bossDamageDealt >= 200 ? 2 : m.bossDamageDealt >= 100 ? 1 : 0)
+      );
+      const s1 = finished && armorBroken >= 2;
+      const s2 = finished && bossesDestroyed >= 1 && m.placement === 1;
+      const s3 = finished && bossesDestroyed >= 2 && m.placement === 1;
       const stars: 0 | 1 | 2 | 3 = s3 ? 3 : s2 ? 2 : s1 ? 1 : 0;
       return {
         stars,
         primaryCompleted: stars >= 1,
-        objectiveCurrent: m.bossDefeated ? 1 : 0,
-        objectiveTarget: 1,
+        objectiveCurrent: bossesDestroyed,
+        objectiveTarget: 2,
       };
     }
   }
@@ -685,81 +738,81 @@ export const COIN_FARM_CONFIGS: Record<MapId, CoinFarmMapConfig> = {
     mapId: 'canyon',
     durationMin: 2,
     durationSec: 120,
-    maxFlys: 500,
+    maxFlys: 250,
     coinValueFlys: 2,
-    coinSpacingUnits: 42,
+    coinSpacingUnits: 56,
   },
   emerald_bay: {
     mapId: 'emerald_bay',
     durationMin: 4,
     durationSec: 240,
-    maxFlys: 700,
+    maxFlys: 350,
     coinValueFlys: 2,
-    coinSpacingUnits: 46,
+    coinSpacingUnits: 58,
   },
   alpine: {
     mapId: 'alpine',
     durationMin: 6,
     durationSec: 360,
-    maxFlys: 1000,
+    maxFlys: 500,
     coinValueFlys: 2,
-    coinSpacingUnits: 48,
+    coinSpacingUnits: 60,
   },
   glacier: {
     mapId: 'glacier',
     durationMin: 8,
     durationSec: 480,
-    maxFlys: 1500,
+    maxFlys: 750,
     coinValueFlys: 2,
-    coinSpacingUnits: 50,
+    coinSpacingUnits: 62,
   },
   sunset_city: {
     mapId: 'sunset_city',
     durationMin: 10,
     durationSec: 600,
-    maxFlys: 3000,
+    maxFlys: 1500,
     coinValueFlys: 2,
-    coinSpacingUnits: 52,
+    coinSpacingUnits: 64,
   },
   sahara: {
     mapId: 'sahara',
     durationMin: 20,
     durationSec: 1200,
-    maxFlys: 6000,
+    maxFlys: 3000,
     coinValueFlys: 2,
-    coinSpacingUnits: 54,
+    coinSpacingUnits: 66,
   },
   neon_city: {
     mapId: 'neon_city',
     durationMin: 30,
     durationSec: 1800,
-    maxFlys: 9000,
+    maxFlys: 4000,
     coinValueFlys: 2,
-    coinSpacingUnits: 56,
+    coinSpacingUnits: 66,
   },
   storm_sea: {
     mapId: 'storm_sea',
     durationMin: 40,
     durationSec: 2400,
-    maxFlys: 15000,
+    maxFlys: 7500,
     coinValueFlys: 2,
-    coinSpacingUnits: 58,
+    coinSpacingUnits: 68,
   },
   volcano: {
     mapId: 'volcano',
     durationMin: 50,
     durationSec: 3000,
-    maxFlys: 27000,
+    maxFlys: 13500,
     coinValueFlys: 2,
-    coinSpacingUnits: 60,
+    coinSpacingUnits: 68,
   },
   stratosphere: {
     mapId: 'stratosphere',
     durationMin: 60,
     durationSec: 3600,
-    maxFlys: 40000,
+    maxFlys: 20000,
     coinValueFlys: 2,
-    coinSpacingUnits: 60,
+    coinSpacingUnits: 68,
   },
 };
 
@@ -786,10 +839,10 @@ export interface CoinFarmPlacementResult {
 }
 
 /**
- * Generates an engaging, flowing 3D Coin Farm slalom across the asteroid corridor.
- * Unlike extreme random teleportation (±84 units per coin), every consecutive coin
- * stays within a physically reachable step so skilled pilots weaving left/right/up/down
- * can realistically collect ~70-90% of coins while keeping the thrill of maneuvering.
+ * Generates an engaging 3D Coin Farm spread across the asteroid corridor:
+ * combines a wide flowing slalom anchor with a moderate organic scatter per coin so pilots
+ * actively bank left/right and climb/dive to scoop up coins — never a boring straight line,
+ * yet never wildly scattered out of view or reach.
  */
 export function computeCoinFarmPlacement(
   input: CoinFarmPlacementInput
@@ -797,30 +850,32 @@ export function computeCoinFarmPlacement(
   const { mapIndex, coinIndex, prevLat, prevVert } = input;
   const isEarlyMap = mapIndex <= 4;
 
-  // Corridor half-widths scale gently from Map 1 to Map 10 (always comfortably on screen)
+  // Wide, readable 3D hunting corridor (clearly wider than straight-ahead magnet range!)
   const maxLat =
-    mapIndex === 1 ? 28 : mapIndex === 2 ? 32 : isEarlyMap ? 36 : Math.min(44, 36 + (mapIndex - 4) * 1.4);
+    mapIndex === 1 ? 58 : mapIndex === 2 ? 62 : isEarlyMap ? 65 : Math.min(74, 65 + (mapIndex - 4) * 1.5);
   const maxVert =
-    mapIndex === 1 ? 10 : isEarlyMap ? 12 : Math.min(15, 12 + (mapIndex - 4) * 0.5);
+    mapIndex === 1 ? 20 : isEarlyMap ? 22 : Math.min(26, 22 + (mapIndex - 4) * 0.7);
 
-  // Max jump between two consecutive coins — matched to ship turn speed over ~0.35s
-  const maxStepLat = isEarlyMap ? 11.5 : 14;
-  const maxStepVert = isEarlyMap ? 4.8 : 6.2;
+  // Moderate, lively step envelope: fun to bank into without chaotic cross-screen teleports
+  const maxStepLat = isEarlyMap ? 28 : 32;
+  const maxStepVert = isEarlyMap ? 12 : 14;
 
   // Deterministic pseudo-random offsets per coin & map
   const h1 = Math.sin(coinIndex * 12.9898 + mapIndex * 78.233) * 43758.5453;
   const r1 = h1 - Math.floor(h1);
   const h2 = Math.sin(coinIndex * 39.3468 + mapIndex * 19.193) * 24634.6345;
   const r2 = h2 - Math.floor(h2);
+  const h3 = Math.sin(coinIndex * 71.137 + mapIndex * 53.71) * 19283.417;
+  const r3 = h3 - Math.floor(h3);
 
-  // First 5 coins ease in with a clean, readable weaving S-arc right ahead of the nose
+  // First 5 coins immediately showcase the lively left/right/high/low spread right from launch
   if (coinIndex < 5) {
     const intro: Array<[number, number]> = [
-      [-6, 1.5],
-      [6, 3.0],
-      [16, 0.5],
-      [10, -4.5],
-      [-2, -6.0],
+      [-18, 5.5],
+      [14, -4.5],
+      [34, 8.5],
+      [20, -11.0],
+      [-16, -6.5],
     ];
     const [lat, vert] = intro[coinIndex];
     const clampedLat = Math.max(-maxLat, Math.min(maxLat, lat));
@@ -828,37 +883,67 @@ export function computeCoinFarmPlacement(
     return {
       lat: clampedLat,
       vert: clampedVert,
-      nextAnchorLat: clampedLat,
-      nextAnchorVert: clampedVert,
+      nextAnchorLat: clampedLat * 0.78,
+      nextAnchorVert: clampedVert * 0.75,
     };
   }
 
-  // Smooth sweeping dual-frequency wave creates natural hunting arcs (left-right + up-down)
-  const phase = coinIndex * (isEarlyMap ? 0.34 : 0.4) + mapIndex * 0.9;
-  const waveTargetLat =
-    Math.sin(phase) * (maxLat * 0.88) + Math.cos(phase * 0.47) * (maxLat * 0.14);
-  const waveTargetVert =
-    Math.cos(phase * 0.78) * (maxVert * 0.82) + Math.sin(phase * 0.39) * (maxVert * 0.18);
+  // Flowing multi-frequency macro ribbon with soft-square wing dwell so coins spend real time
+  // out on the left/right flanks and upper/lower altitudes instead of hovering dead-ahead!
+  const phase = coinIndex * (isEarlyMap ? 0.34 : 0.4) + mapIndex * 1.15;
+  const laneFlip = Math.floor(coinIndex / 9) % 2 === 0 ? 1 : -1;
+  const wingWave = Math.tanh(Math.sin(phase) * 1.85);
+  const anchorTargetLat =
+    wingWave * (maxLat * 0.74) * laneFlip +
+    Math.cos(phase * 0.43 + mapIndex) * (maxLat * 0.18);
+  const vertWave = Math.tanh(Math.cos(phase * 0.76) * 1.45);
+  const anchorTargetVert =
+    vertWave * (maxVert * 0.72) +
+    Math.sin(phase * 0.37 - mapIndex * 0.6) * (maxVert * 0.18);
 
-  // Subtle organic jitter so coins feel scattered among meteorites, never robotic
-  const jitterLat = (r1 * 2 - 1) * (isEarlyMap ? 4.2 : 5.5);
-  const jitterVert = (r2 * 2 - 1) * (isEarlyMap ? 2.0 : 2.6);
+  // Smoothly advance the macro anchor so coins stay part of a readable, carveable flow
+  const anchorStepLat = isEarlyMap ? 18 : 21;
+  const anchorStepVert = isEarlyMap ? 8 : 9.5;
+  const nextAnchorLat = Math.max(
+    -maxLat * 0.84,
+    Math.min(
+      maxLat * 0.84,
+      prevLat + Math.max(-anchorStepLat, Math.min(anchorStepLat, anchorTargetLat - prevLat))
+    )
+  );
+  const nextAnchorVert = Math.max(
+    -maxVert * 0.82,
+    Math.min(
+      maxVert * 0.82,
+      prevVert + Math.max(-anchorStepVert, Math.min(anchorStepVert, anchorTargetVert - prevVert))
+    )
+  );
 
-  const desiredLat = Math.max(-maxLat, Math.min(maxLat, waveTargetLat + jitterLat));
-  const desiredVert = Math.max(-maxVert, Math.min(maxVert, waveTargetVert + jitterVert));
+  // Moderate, playful per-coin scatter around the flowing line ("лёгкий разброс")
+  const sideBias = coinIndex % 3 === 0 ? 1 : coinIndex % 3 === 1 ? -1 : r3 > 0.5 ? 0.8 : -0.8;
+  const scatterLatAmp = isEarlyMap ? 16.5 : 20.0;
+  const scatterVertAmp = isEarlyMap ? 6.5 : 8.0;
+  const scatterLat = sideBias * (0.48 + r1 * 0.52) * scatterLatAmp;
+  const scatterVert = (r2 * 2 - 1) * scatterVertAmp;
 
-  // Clamp step from previous coin strictly inside maneuverable envelope
-  const dLat = Math.max(-maxStepLat, Math.min(maxStepLat, desiredLat - prevLat));
-  const dVert = Math.max(-maxStepVert, Math.min(maxStepVert, desiredVert - prevVert));
+  const rawLat = Math.max(-maxLat, Math.min(maxLat, nextAnchorLat + scatterLat));
+  const rawVert = Math.max(-maxVert, Math.min(maxVert, nextAnchorVert + scatterVert));
 
-  const lat = Math.max(-maxLat, Math.min(maxLat, prevLat + dLat));
-  const vert = Math.max(-maxVert, Math.min(maxVert, prevVert + dVert));
+  // Keep consecutive step comfortably steerable so active pilots can scoop up high combos
+  const lat = Math.max(
+    -maxLat,
+    Math.min(maxLat, prevLat + Math.max(-maxStepLat, Math.min(maxStepLat, rawLat - prevLat)))
+  );
+  const vert = Math.max(
+    -maxVert,
+    Math.min(maxVert, prevVert + Math.max(-maxStepVert, Math.min(maxStepVert, rawVert - prevVert)))
+  );
 
   return {
     lat,
     vert,
-    nextAnchorLat: lat,
-    nextAnchorVert: vert,
+    nextAnchorLat,
+    nextAnchorVert,
   };
 }
 
@@ -889,8 +974,8 @@ export const GAME_MODE_META: Record<
     id: 'free_flight',
     titleRu: 'Фарм монет',
     titleEn: 'Coin Farm',
-    shortRu: '2–60 мин · Сбор Flys · до 40 000 Flys',
-    shortEn: '2–60 min · Harvest Flys · up to 40,000 Flys',
+    shortRu: '2–60 мин · Сбор Flys · до 20 000 Flys',
+    shortEn: '2–60 min · Harvest Flys · up to 20,000 Flys',
     descRu: 'Собирай золотые Flys на время среди метеоритов — чем дальше сектор, тем крупнее добыча!',
     descEn: 'Harvest golden Flys on a timer through asteroid corridors — deeper sectors pay massive hauls!',
     accentHex: '#f59e0b',

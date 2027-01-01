@@ -122,6 +122,7 @@ import {
   type ElectricOrbRepulsionNode,
   type OrbitAsteroidSpec,
 } from './asteroidMotion';
+import { createMeteorShowerRig, type MeteorShowerRig } from './meteorShower';
 import {
   applyCloudDragSpeed,
   applyJellyfishSlowSpeed,
@@ -145,6 +146,7 @@ import {
   getRiskRunWaveConfig,
 } from './missionModes';
 import {
+  createCargoCrateMesh,
   createLaserGateBarrierMesh,
   createReactorRingMesh,
   createRiskTwinPortalsNode,
@@ -152,6 +154,14 @@ import {
   MissionPropNode,
   RiskTwinPortalsNode,
 } from './missionProps3d';
+import {
+  attachTargetRedRimHighlight,
+  computeMissionTargetPacingSpeedKmh,
+  createTargetRimMaterialSet,
+  setTargetRimHighlightVisible,
+  TargetRimMaterialSet,
+  updateTargetRimMaterialTime,
+} from './targetHighlight';
 
 export type AirEngineMode = 'hangar' | 'countdown' | 'playing' | 'paused' | 'podium' | 'finished';
 
@@ -245,6 +255,8 @@ export interface AirHudSnapshot {
   cardsCollectedInFlight: number;
   energyShieldActive: boolean;
   bossName: string | null;
+  bossHp: number;
+  bossMaxHp: number;
   bossHpPct: number;
   reactorTimerSec: number;
   eliminationTimerSec: number;
@@ -258,11 +270,44 @@ export interface AirHudSnapshot {
   coinFarmDurationSec: number;
   coinFarmEarnedFlys: number;
   coinFarmMaxFlys: number;
+  // Live 2D projected HUD markers for mission-target enemy spacecraft
+  missionTargetMarkers: MissionTargetHudMarker[];
+  // Clean top-center boss HP bars (1 bar for Map 3 Spectre, 2 side-by-side Armor+Hull bars for Map 10 Twin Helios)
+  bossHudList: BossHudEntry[];
+  // Compact live progress pill for Maps 6, 7, 8
+  missionProgressPill: string | null;
+}
+
+export interface BossHudEntry {
+  id: number;
+  name: string;
+  hp: number;
+  maxHp: number;
+  hpPct: number;
+  armorBroken: boolean;
+  alive: boolean;
+  segments: number;
+  hasArmorHalf: boolean;
+}
+
+export interface MissionTargetHudMarker {
+  id: number;
+  name: string;
+  xPct: number; // 4..96 viewport %
+  yPct: number; // 8..88 viewport %
+  distM: number;
+  inFront: boolean;
+  onScreen: boolean;
+  edgeAngleDeg: number; // arrow angle when off-screen
+  isBoss: boolean;
+  hpPct: number;
+  locked: boolean;
 }
 
 export interface AirEngineCallbacks {
   onHudUpdate: (hud: AirHudSnapshot) => void;
   onRaceFinished: (result: RaceFinishInput) => void;
+  onPurchasedMissileSpent?: (planeId: PlaneId, remainingPurchasedMissiles: number) => void;
 }
 
 interface RivalUnit {
@@ -291,6 +336,8 @@ interface RivalUnit {
   prevWorldPos: THREE.Vector3;
   smoothDir: THREE.Vector3;
   hasPrevWorldPos: boolean;
+  isMissionTarget?: boolean;
+  targetRimMeshes?: THREE.Object3D[];
 }
 
 interface TracerBolt {
@@ -685,10 +732,16 @@ export class AirRaceEngine {
   private eliminationTimerSec = 0;
   private laserGatesCleared = 0;
   private bossRivalId: number | null = null;
+  private bossRivalIds: number[] = [];
+  private bossArmorBrokenIds = new Set<number>();
+  private missionFlysCollected = 0;
   private bossMaxHp = 0;
   private bossDefeated = false;
   private bossDamageDealt = 0;
   private bossVictoryDelayTimer = 0;
+  private markedTargetsDestroyed = 0;
+  private targetRimMats: TargetRimMaterialSet = createTargetRimMaterialSet();
+  private meteorShower: MeteorShowerRig | null = null;
   private riskRunWave = 1;
   private riskRunAccumulatedFlys = 0;
   private riskRunAccumulatedCards = 0;
@@ -727,7 +780,7 @@ export class AirRaceEngine {
   private coinFarmDurationSec = 60;
   private coinFarmRemainingSec = 60;
   private coinFarmEarnedFlys = 0;
-  private coinFarmMaxFlys = 500;
+  private coinFarmMaxFlys = 250;
   private coinFarmCoinValue = 1;
   private coinFarmSpacing = 52;
   private coinFarmNextSpawnDist = 110;
@@ -1551,6 +1604,7 @@ export class AirRaceEngine {
     this.rivals = [];
     if (this.gameMode === 'free_flight') {
       this.bossRivalId = null;
+      this.bossRivalIds = [];
       this.bossMaxHp = 0;
       return;
     }
@@ -1564,26 +1618,56 @@ export class AirRaceEngine {
       PLANES.length
     );
     const contract = getMissionContractByMapId(map.id);
-    const isBossMission =
-      this.gameMode === 'missions' &&
-      (contract.contractId === 'fugitive_hunt' || contract.contractId === 'boss_helios');
+    const isAceHuntMission =
+      this.gameMode === 'missions' && contract.contractId === 'shield_breach';
+    const isConvoyHuntMission =
+      this.gameMode === 'missions' && contract.contractId === 'fugitive_hunt';
+    const isPermaBoostMission =
+      this.gameMode === 'missions' && contract.contractId === 'core_evac';
+    const isHeliosDuel =
+      this.gameMode === 'missions' && contract.contractId === 'boss_helios';
     const riskWaveScale =
       this.gameMode === 'risk_run' ? getRiskRunWaveConfig(this.riskRunWave).enemySpeedScale : 1;
 
-    // Apply active Cargo Raider variation's aircraft model to the designated raider slot across all 15 variations!
-    const raiderSlot = this.cargoRaiderVariation.rivalSlotIndex % 5;
-    rivalModelIndices[raiderSlot] = this.cargoRaiderVariation.raiderPlaneIndex % PLANES.length;
-    if (isBossMission && contract.contractId === 'boss_helios') {
-      rivalModelIndices[0] = PLANES.length - 1; // Flagship #10 Helios!
+    const isDuelMission = isHeliosDuel || isAceHuntMission;
+    const raiderSlot = isDuelMission ? 0 : this.cargoRaiderVariation.rivalSlotIndex % 5;
+    if (!isDuelMission) {
+      rivalModelIndices[raiderSlot] = this.cargoRaiderVariation.raiderPlaneIndex % PLANES.length;
+    }
+    const spectreIdx = Math.max(0, PLANES.findIndex((p) => p.id === 'phantom_x'));
+    const redKestrelIdx = PLANES.findIndex((p) => p.id === 'typhoon_s');
+    const safeEscortPool = PLANES.map((p, idx) => idx).filter(
+      (idx) => idx !== spectreIdx && idx !== redKestrelIdx
+    );
+    if (isHeliosDuel) {
+      // Map 10 Finale: TWO flagship #10 Helios bosses!
+      rivalModelIndices[0] = PLANES.length - 1;
+      rivalModelIndices[1] = PLANES.length - 1;
+    } else if (isAceHuntMission) {
+      // Map 3: 1v1 Duel against heavy dark stealth Spectre (#7)
+      rivalModelIndices[0] = spectreIdx;
+    } else if (isConvoyHuntMission) {
+      // Force dark stealth Spectre (#7) for both convoy targets so they stand out unmistakably from rivals!
+      rivalModelIndices[0] = spectreIdx;
+      rivalModelIndices[1] = spectreIdx;
+      for (let i = 2; i < rivalModelIndices.length; i++) {
+        if (rivalModelIndices[i] === spectreIdx || rivalModelIndices[i] === redKestrelIdx) {
+          rivalModelIndices[i] = safeEscortPool[(i + 2) % safeEscortPool.length] ?? 0;
+        }
+      }
     }
 
     this.bossRivalId = null;
+    this.bossRivalIds = [];
     this.bossMaxHp = 0;
 
-    const isHeliosDuel = isBossMission && contract.contractId === 'boss_helios';
     getLocalizedRivalCallsigns(this.lang).forEach((name, idx) => {
-      if (isHeliosDuel && idx > 0) return;
-      const isBossUnit = isBossMission && idx === 0;
+      if (isAceHuntMission && idx > 0) return;
+      if (isHeliosDuel && idx > 1) return;
+      const isBossUnit =
+        (isAceHuntMission && idx === 0) || (isHeliosDuel && (idx === 0 || idx === 1));
+      const isMissionTarget =
+        isBossUnit || (isConvoyHuntMission && (idx === 0 || idx === 1));
       const refPlane = PLANES[rivalModelIndices[idx]];
       void buildAircraftRig;
       const rig = buildPlaneFromDef(
@@ -1592,7 +1676,10 @@ export class AirRaceEngine {
         this.aircraftTextures,
         this.isSoftwareGl
       );
-      rig.root.scale.setScalar(isBossUnit ? 1.92 : 1.56);
+      rig.root.scale.setScalar(isHeliosDuel ? 1.92 : isMissionTarget ? 1.82 : 1.56);
+      const targetRimMeshes = isMissionTarget
+        ? attachTargetRedRimHighlight(rig.root, this.targetRimMats)
+        : undefined;
       this.scene.add(rig.root);
 
       const baseSpeedKmh = Math.round(
@@ -1603,23 +1690,74 @@ export class AirRaceEngine {
           idx
         ) *
           riskWaveScale *
-          (this.gameMode === 'free_flight' ? 0.86 : isBossUnit ? 1.03 : 1)
+          (this.gameMode === 'free_flight'
+            ? 0.86
+            : isHeliosDuel
+            ? 1.03
+            : isAceHuntMission
+            ? 1.04
+            : isPermaBoostMission
+            ? 1.13
+            : isMissionTarget
+            ? 1.02
+            : 1)
       );
       const maxHp = isBossUnit ? contract.bossHp : 85 + effectiveTier * 20;
-      const displayName = isBossUnit
-        ? contract.contractId === 'boss_helios'
+      const displayName = isHeliosDuel
+        ? idx === 0
           ? this.lang === 'en'
-            ? 'HELIOS BOSS'
-            : 'БОСС ГЕЛИОС'
+            ? 'HELIOS I'
+            : 'ГЕЛИОС I'
           : this.lang === 'en'
-          ? 'FUGITIVE'
-          : 'БЕГЛЕЦ'
+          ? 'HELIOS II'
+          : 'ГЕЛИОС II'
+        : isAceHuntMission && isBossUnit
+        ? this.lang === 'en'
+          ? 'SPECTRE'
+          : 'СПЕКТР'
+        : isConvoyHuntMission && isMissionTarget
+        ? idx === 0
+          ? this.lang === 'en'
+            ? 'TARGET ALPHA'
+            : 'ЦЕЛЬ «АЛЬФА»'
+          : this.lang === 'en'
+          ? 'TARGET OMEGA'
+          : 'ЦЕЛЬ «ОМЕГА»'
         : name;
 
       if (isBossUnit) {
-        this.bossRivalId = idx + 1;
+        this.bossRivalIds.push(idx + 1);
+        if (this.bossRivalId === null) {
+          this.bossRivalId = idx + 1;
+        }
         this.bossMaxHp = maxHp;
       }
+
+      const spawnSplineT = isHeliosDuel
+        ? idx === 0
+          ? 0.0108
+          : 0.0148
+        : isAceHuntMission
+        ? 0.0125
+        : isPermaBoostMission
+        ? 0.0085 + (4 - idx) * 0.0022
+        : isConvoyHuntMission && isMissionTarget
+        ? idx === 0
+          ? 0.0082
+          : 0.0114
+        : 0.0044 + (4 - idx) * 0.0005;
+
+      const spawnOffsetX = isHeliosDuel
+        ? idx === 0
+          ? -11.5
+          : 11.5
+        : isConvoyHuntMission && isMissionTarget
+        ? idx === 0
+          ? -9.5
+          : 9.5
+        : isAceHuntMission
+        ? 0
+        : (idx % 2 === 0 ? -1 : 1) * (8 + idx * 2.4);
 
       this.rivals.push({
         id: idx + 1,
@@ -1627,9 +1765,9 @@ export class AirRaceEngine {
         planeId: refPlane.id,
         name: displayName,
         rig,
-        splineT: isBossUnit ? 0.022 : 0.0044 + (4 - idx) * 0.0005,
-        offsetX: (idx % 2 === 0 ? -1 : 1) * (8 + idx * 2.4),
-        offsetY: ((idx % 3) - 1) * 3.8,
+        splineT: spawnSplineT,
+        offsetX: spawnOffsetX,
+        offsetY: isHeliosDuel ? (idx === 0 ? 1.8 : -1.8) : ((idx % 3) - 1) * 3.8,
         baseSpeedKmh,
         hp: maxHp,
         maxHp,
@@ -1647,6 +1785,8 @@ export class AirRaceEngine {
         prevWorldPos: new THREE.Vector3(),
         smoothDir: new THREE.Vector3(0, 0, -1),
         hasPrevWorldPos: false,
+        isMissionTarget,
+        targetRimMeshes,
       });
     });
   }
@@ -1673,7 +1813,16 @@ export class AirRaceEngine {
     this.muzzleBursts = [];
   }
 
+  private getActiveCargoRaiderSlot(): number {
+    return this.rivals.length <= 1 ? 0 : this.cargoRaiderVariation.rivalSlotIndex % 5;
+  }
+
   private clearMissionObjects(): void {
+    if (this.meteorShower) {
+      this.missionGroup.remove(this.meteorShower.group);
+      this.meteorShower.dispose();
+      this.meteorShower = null;
+    }
     this.clearGroup(this.missionGroup);
     this.holoCapsules = [];
     this.missionProps = [];
@@ -1686,7 +1835,7 @@ export class AirRaceEngine {
     const contract = getMissionContractByMapId(this.mapDef.id);
 
     const placeAt = (t: number, offX: number, offY: number): { pos: THREE.Vector3; tangent: THREE.Vector3 } => {
-      const clampedT = THREE.MathUtils.clamp(t, 0.05, 0.96);
+      const clampedT = THREE.MathUtils.clamp(t, 0.022, 0.96);
       const p = spline.getPointAt(clampedT);
       const tan = spline.getTangentAt(clampedT).normalize();
       const r = new THREE.Vector3().crossVectors(tan, WORLD_UP);
@@ -1702,28 +1851,81 @@ export class AirRaceEngine {
     // 2. Mission-Specific Distinct 3D Objectives (Missions Mode Only)
     if (this.gameMode === 'missions') {
       if (contract.contractId === 'reactor_drain') {
-        const ringTs = [0.11, 0.21, 0.31, 0.41, 0.51, 0.61, 0.71, 0.81, 0.90];
-        ringTs.forEach((t, idx) => {
-          const ox = (idx % 2 === 0 ? -1 : 1) * (10 + (idx % 3) * 4);
-          const oy = ((idx % 3) - 1) * 5;
-          const { pos, tangent } = placeAt(t, ox, oy);
-          const { group, spinner } = createReactorRingMesh();
+        // Map 6 ("Erebus Rift"): 3 collectible armored cargo crates along the rift!
+        const crateSpecs: Array<{ t: number; ox: number; oy: number }> = [
+          { t: 0.21, ox: -11, oy: 2 },
+          { t: 0.50, ox: 13, oy: -2 },
+          { t: 0.78, ox: -10, oy: 3 },
+        ];
+        crateSpecs.forEach((spec, idx) => {
+          const { pos, tangent } = placeAt(spec.t, spec.ox, spec.oy);
+          const { group, spinner } = createCargoCrateMesh();
           group.position.copy(pos);
           group.lookAt(pos.clone().add(tangent));
           this.missionGroup.add(group);
           this.missionProps.push({
             id: 100 + idx,
-            kind: 'reactor_ring',
-            t,
-            offsetX: ox,
-            offsetY: oy,
+            kind: 'cargo_crate',
+            t: spec.t,
+            offsetX: spec.ox,
+            offsetY: spec.oy,
             pos: pos.clone(),
-            radius: 17.5,
+            radius: 19.5,
             group,
             spinner,
             resolved: false,
           });
         });
+      } else if (contract.contractId === 'elimination') {
+        // Map 8 ("Kessler Belt"): 42 shimmering golden 3D Flys coins (10 Flys each = 420 Flys total!)
+        this.ensureCoinFarmAssets();
+        if (
+          this.coinFarmBodyGeo &&
+          this.coinFarmFaceGeo &&
+          this.coinFarmRimMat &&
+          this.coinFarmFaceMat &&
+          this.coinFarmHaloGeo &&
+          this.coinFarmHaloMat
+        ) {
+          const coinCount = 42;
+          for (let idx = 0; idx < coinCount; idx++) {
+            const frac = idx / (coinCount - 1);
+            const t = 0.026 + frac * 0.90;
+            const ox = Math.sin(idx * 0.58) * 14.5;
+            const oy = Math.cos(idx * 0.44) * 5.2;
+            const { pos } = placeAt(t, ox, oy);
+            const group = new THREE.Group();
+            const spinner = new THREE.Group();
+            const rim = new THREE.Mesh(this.coinFarmBodyGeo, this.coinFarmRimMat);
+            rim.rotation.x = Math.PI / 2;
+            spinner.add(rim);
+            const frontFace = new THREE.Mesh(this.coinFarmFaceGeo, this.coinFarmFaceMat);
+            frontFace.position.z = 0.56;
+            spinner.add(frontFace);
+            const backFace = new THREE.Mesh(this.coinFarmFaceGeo, this.coinFarmFaceMat);
+            backFace.position.z = -0.56;
+            backFace.rotation.y = Math.PI;
+            spinner.add(backFace);
+            const halo = new THREE.Mesh(this.coinFarmHaloGeo, this.coinFarmHaloMat);
+            spinner.add(halo);
+            spinner.rotation.y = idx * 0.45;
+            group.add(spinner);
+            group.position.copy(pos);
+            this.missionGroup.add(group);
+            this.missionProps.push({
+              id: 200 + idx,
+              kind: 'mission_coin',
+              t,
+              offsetX: ox,
+              offsetY: oy,
+              pos: pos.clone(),
+              radius: 14.5,
+              group,
+              spinner,
+              resolved: false,
+            });
+          }
+        }
       } else if (contract.contractId === 'laser_grid') {
         const gateTs = [0.18, 0.31, 0.44, 0.57, 0.70, 0.83];
         gateTs.forEach((t, idx) => {
@@ -1747,6 +1949,25 @@ export class AirRaceEngine {
             resolved: false,
           });
         });
+      } else if (contract.contractId === 'meteor_storm') {
+        const startPos = spline.getPointAt(0.008);
+        const startTan = spline.getTangentAt(0.008).normalize();
+        const startRight = new THREE.Vector3().crossVectors(startTan, WORLD_UP);
+        if (startRight.lengthSq() < 1e-4) startRight.set(1, 0, 0);
+        startRight.normalize();
+        const startUp = new THREE.Vector3().crossVectors(startRight, startTan).normalize();
+        this.meteorShower = createMeteorShowerRig(
+          {
+            playerPos: { x: startPos.x, y: startPos.y, z: startPos.z },
+            forward: { x: startTan.x, y: startTan.y, z: startTan.z },
+            right: { x: startRight.x, y: startRight.y, z: startRight.z },
+            up: { x: startUp.x, y: startUp.y, z: startUp.z },
+            playerSpeedUnitsPerSec: this.stats.topSpeedKmh * 0.32,
+          },
+          8,
+          12
+        );
+        this.missionGroup.add(this.meteorShower.group);
       }
     }
 
@@ -1959,7 +2180,7 @@ export class AirRaceEngine {
     this.coinFarmRibbonVert = 0;
 
     this.scene.add(this.coinFarmGroup);
-    const poolCount = 44;
+    const poolCount = 48;
     for (let i = 0; i < poolCount; i++) {
       const g = new THREE.Group();
       const rim = new THREE.Mesh(this.coinFarmBodyGeo, this.coinFarmRimMat);
@@ -1982,7 +2203,7 @@ export class AirRaceEngine {
         collected: false,
       };
       this.placeCoinFarmNodeAtDist(node, this.coinFarmNextSpawnDist);
-      this.coinFarmNextSpawnDist += this.coinFarmSpacing * (0.75 + ((i * 37) % 10) * 0.055);
+      this.coinFarmNextSpawnDist += this.coinFarmSpacing * (0.78 + ((i * 37) % 10) * 0.055);
       this.coinFarmGroup.add(g);
       this.coinFarmCoins.push(node);
     }
@@ -2233,10 +2454,11 @@ export class AirRaceEngine {
 
     // 4. Timed Coin Farm: tick countdown, animate & magnetically collect 3D golden Flys coins!
     this.coinFarmRemainingSec = Math.max(0, this.coinFarmRemainingSec - dt);
+    // Crisp pickup magnet: rewarding when banking toward scattered coins, without vacuuming off-line coins when flying straight!
     const magnetRadius =
-      (this.stats.moduleBonuses?.pickupRadiusMul ?? 1) > 1 ? 40 : 31;
+      (this.stats.moduleBonuses?.pickupRadiusMul ?? 1) > 1 ? 27 : 20;
     const magnetSq = magnetRadius * magnetRadius;
-    const collectSq = 13.0 * 13.0;
+    const collectSq = 12.0 * 12.0;
 
     for (const coin of this.coinFarmCoins) {
       const along =
@@ -2305,7 +2527,8 @@ export class AirRaceEngine {
     plane: PlaneDef,
     stats: ComputedCombatStats,
     ammoReserve: number,
-    missileStock: number
+    missileStock: number,
+    startingArmor?: number
   ): void {
     if (this.mode === 'podium') return;
     const mapChanged = map.id !== this.mapDef.id;
@@ -2321,7 +2544,10 @@ export class AirRaceEngine {
     this.stats = stats;
     this.ammo = ammoReserve;
     this.raceMissiles = stats.hasMissiles ? Math.min(stats.missileCarryCap, missileStock) : 0;
-    this.armor = stats.maxArmor;
+    this.armor =
+      startingArmor !== undefined
+        ? Math.max(0, Math.min(stats.maxArmor, Math.round(startingArmor)))
+        : stats.maxArmor;
     this.hp = stats.maxHp;
 
     if (mapChanged) {
@@ -2337,13 +2563,19 @@ export class AirRaceEngine {
         this.spawnRivals(map);
       }
     }
+    if (this.playerRig && this.playerRig.missileMeshes.length > 0) {
+      this.playerRig.missileMeshes.forEach((m, idx) => {
+        m.visible = idx < this.raceMissiles;
+      });
+    }
     this.emitHud();
   }
 
   public startRace(
     ammoReserve: number,
     missileStock: number,
-    gameMode: GameMode = 'missions'
+    gameMode: GameMode = 'missions',
+    startingArmor?: number
   ): void {
     this.restoreFreeFlightWorldState();
     this.clearCombatFx();
@@ -2357,6 +2589,7 @@ export class AirRaceEngine {
     const searchParams =
       typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const isMissileTurretTest = searchParams?.get('testMissileTurret') === '1';
+    const isFinishViewTest = searchParams?.get('testFinishView') === '1';
     const skipCountdownForTest = Boolean(
       searchParams &&
         (searchParams.get('testNoCountdown') === '1' ||
@@ -2364,13 +2597,14 @@ export class AirRaceEngine {
           searchParams.get('testCargoTow') === '1' ||
           searchParams.get('testCargoIntercept') === '1' ||
           searchParams.get('testTurretFire') === '1' ||
+          isFinishViewTest ||
           isMissileTurretTest)
     );
     this.countdownSec = isFreeFlight ? 0 : skipCountdownForTest ? 0.05 : 1.85;
     this.lastCountdownInt = 4;
     this.elapsedSec = isMissileTurretTest ? 3.0 : 0;
-    this.playerT = 0.004;
-    this.prevPlayerT = 0.004;
+    this.playerT = isFinishViewTest ? 0.945 : 0.004;
+    this.prevPlayerT = this.playerT;
     this.offsetX = 0;
     this.offsetY = 0;
     this.velX = 0;
@@ -2380,12 +2614,16 @@ export class AirRaceEngine {
     this.barrelRollTimer = 0;
     this.speedKmh = this.stats.topSpeedKmh * 0.9;
     this.flowBonusKmh = 0;
-    this.nitroPct = 50;
-    this.boosting = false;
-    this.boostLatched = false;
+    const isPermaBoostStart = gameMode === 'missions' && contract.contractId === 'core_evac';
+    this.nitroPct = isPermaBoostStart ? 100 : 50;
+    this.boosting = isPermaBoostStart;
+    this.boostLatched = isPermaBoostStart;
     this.rivalFireGlobalCooldown = 0;
 
-    this.armor = this.stats.maxArmor;
+    this.armor =
+      startingArmor !== undefined
+        ? Math.max(0, Math.min(this.stats.maxArmor, Math.round(startingArmor)))
+        : this.stats.maxArmor;
     this.hp = this.stats.maxHp;
     this.ammo = ammoReserve;
     this.startAmmo = ammoReserve;
@@ -2420,18 +2658,16 @@ export class AirRaceEngine {
     this.reviveInvulnTimer = 0;
     this.generatorsDestroyed = 0;
     this.coresCollected = 0;
-    this.reactorTimerSec =
-      gameMode === 'missions' && contract.contractId === 'reactor_drain'
-        ? contract.reactorStartSec + (this.stats.moduleBonuses?.reactorTimeBonusSec ?? 0)
-        : 0;
-    this.eliminationTimerSec =
-      gameMode === 'missions' && contract.contractId === 'elimination'
-        ? contract.eliminationIntervalSec
-        : 0;
+    this.reactorTimerSec = 0;
+    this.eliminationTimerSec = 0;
     this.laserGatesCleared = 0;
+    this.bossRivalIds = [];
+    this.bossArmorBrokenIds.clear();
+    this.missionFlysCollected = 0;
     this.bossDefeated = false;
     this.bossDamageDealt = 0;
     this.bossVictoryDelayTimer = 0;
+    this.markedTargetsDestroyed = 0;
     this.riskRunWave = 1;
     this.riskRunAccumulatedFlys = 0;
     this.riskRunAccumulatedCards = 0;
@@ -2969,10 +3205,14 @@ export class AirRaceEngine {
 
     for (let s = 0; s < launchCount; s++) {
       this.raceMissiles--;
-      if (this.tempPickedMissiles > 0) {
-        this.tempPickedMissiles--;
-      } else {
+      // Purchased hangar missiles are ALWAYS consumed FIRST and persisted immediately!
+      // Track-picked missiles are temporary in-flight pickups only and never protect or refill hangar stock.
+      if (this.hangarMissilesFired < this.startMissiles) {
         this.hangarMissilesFired++;
+        const remainingPurchased = Math.max(0, this.startMissiles - this.hangarMissilesFired);
+        this.callbacks.onPurchasedMissileSpent?.(this.planeDef.id, remainingPurchased);
+      } else if (this.tempPickedMissiles > 0) {
+        this.tempPickedMissiles--;
       }
 
       // Launch directly from an actual visible hardpoint rack mesh & hide it so the rail visually empties!
@@ -3725,7 +3965,11 @@ export class AirRaceEngine {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const cn = this.world.cargoNode;
-      if (cn && (params.get('testCargoView') === '1' || params.get('testCargoTow') === '1')) {
+      if (params.get('testFinishView') === '1') {
+        startT = 0.942;
+        startOffX = 0;
+        startOffY = 0;
+      } else if (cn && (params.get('testCargoView') === '1' || params.get('testCargoTow') === '1')) {
         const approachDist = params.get('testCargoTow') === '1' ? 52 : 112;
         const approachLift = params.get('testCargoTow') === '1' ? 3 : 14;
         this.world.spline.getTangentAt(cn.t, _tangent).normalize();
@@ -4347,23 +4591,43 @@ export class AirRaceEngine {
 
   private damageRival(rival: RivalUnit, dmg: number, fromMissile: boolean): void {
     if (rival.state !== 'alive') return;
+    const activeContract = getMissionContractByMapId(this.mapDef.id);
+    const isSpectreCargoDuel =
+      this.gameMode === 'missions' && activeContract.contractId === 'shield_breach';
+    // On Map 2 (Contraband), a direct hit immediately knocks cargo loose; on Map 3 (Spectre 1v1),
+    // Spectre carries the cargo through missile hits until destroyed (auto-capture) or [SHIFT]-intercepted!
     if (
+      !isSpectreCargoDuel &&
       this.cargoInterception.carrier === 'rival' &&
       this.cargoInterception.carrierRivalId === rival.id
     ) {
       this.pendingCarrierHit = true;
     }
-    const isBoss = this.bossRivalId !== null && rival.id === this.bossRivalId;
+    const isBoss = this.bossRivalIds.includes(rival.id);
+    const isHeliosBoss =
+      this.gameMode === 'missions' && activeContract.contractId === 'boss_helios' && isBoss;
     const bossMul = this.stats.moduleBonuses?.bossDamageMul ?? 1;
-    // Base missile deals 105 vs Boss (2 missiles = 210 leaves a tense 30-50 HP sliver on 240/260 HP bosses).
-    // With Heavy Warhead (x1.65), 1 missile = 173 -> 2 missiles (346) completely destroy ANY boss!
+    // Map 3 (Spectre 200 HP): 40 HP per missile -> exact 5-missile takedown!
+    // Map 10 (Twin Helios 200 HP each = 100 Armor + 100 Hull): 50 HP per missile -> 2 hits crack armor, 4 hits destroy!
     const appliedDmg =
       isBoss && fromMissile
-        ? Math.round(105 * bossMul)
+        ? Math.round((isSpectreCargoDuel ? 40 : isHeliosBoss ? 50 : 105) * bossMul)
         : dmg;
     rival.hp -= appliedDmg;
     if (isBoss) {
       this.bossDamageDealt += appliedDmg;
+      if (isHeliosBoss && rival.hp <= rival.maxHp * 0.5 && !this.bossArmorBrokenIds.has(rival.id)) {
+        this.bossArmorBrokenIds.add(rival.id);
+        if (rival.hp > 0) {
+          this.showBanner(
+            this.lang === 'en'
+              ? `${rival.name} ARMOR BROKEN! (${this.bossArmorBrokenIds.size}/2)`
+              : `БРОНЯ ${rival.name} ПРОБИТА! (${this.bossArmorBrokenIds.size}/2)`,
+            'cyan',
+            1.8
+          );
+        }
+      }
     }
 
     let pan = 0;
@@ -4387,16 +4651,61 @@ export class AirRaceEngine {
       this.kills++;
       this.takedownSeq++;
       this.takedownBadgeTimer = 1.65;
-      if (isBoss) {
-        this.bossDefeated = true;
-        // Maps 5 (Fugitive) & 10 (Helios): mid-air takedown IS the finish (no boring flight to a tunnel)!
-        if (this.gameMode === 'missions' && this.bossVictoryDelayTimer <= 0) {
-          this.bossVictoryDelayTimer = 1.45;
+      if (rival.isMissionTarget) {
+        setTargetRimHighlightVisible(rival.targetRimMeshes, false);
+        this.markedTargetsDestroyed++;
+        if (isSpectreCargoDuel) {
           this.showBanner(
-            this.lang === 'en' ? 'TARGET DESTROYED! MISSION VICTORY!' : 'ЦЕЛЬ УНИЧТОЖЕНА! ПОБЕДА!',
+            this.lang === 'en'
+              ? 'SPECTRE DESTROYED! DELIVER CARGO TO FINISH!'
+              : 'СПЕКТР СБИТ! ДОСТАВЬ ГРУЗ К ФИНИШУ!',
             'gold',
-            2.2
+            2.3
           );
+        } else if (this.gameMode === 'missions' && activeContract.contractId === 'fugitive_hunt') {
+          if (this.markedTargetsDestroyed >= 2) {
+            this.bossDefeated = true;
+            this.showBanner(
+              this.lang === 'en'
+                ? 'BOTH TARGETS DESTROYED! RACE TO FINISH!'
+                : 'ОБЕ ЦЕЛИ УНИЧТОЖЕНЫ! К ФИНИШУ!',
+              'gold',
+              2.2
+            );
+          } else {
+            this.showBanner(
+              this.lang === 'en' ? 'TARGET DOWN (1/2)!' : 'ЦЕЛЬ СБИТА (1/2)!',
+              'gold',
+              1.9
+            );
+          }
+        }
+      }
+      if (isBoss) {
+        if (isHeliosBoss) {
+          if (this.markedTargetsDestroyed >= 2) {
+            this.bossDefeated = true;
+            if (this.bossVictoryDelayTimer <= 0) {
+              this.bossVictoryDelayTimer = 1.45;
+            }
+            this.showBanner(
+              this.lang === 'en'
+                ? 'BOTH HELIOS DESTROYED! VICTORY!'
+                : 'ОБА «ГЕЛИОСА» УНИЧТОЖЕНЫ! ПОБЕДА!',
+              'gold',
+              2.3
+            );
+          } else {
+            this.showBanner(
+              this.lang === 'en'
+                ? `${rival.name} DESTROYED (1/2)! ONE LEFT!`
+                : `${rival.name} СБИТ (1/2)! ОСТАЛСЯ ВТОРОЙ!`,
+              'gold',
+              2.1
+            );
+          }
+        } else {
+          this.bossDefeated = true;
         }
       }
       // Module: Hunter Surge (+35% nitro & speed impulse on kill!)
@@ -4409,14 +4718,6 @@ export class AirRaceEngine {
       const killArmor = this.stats.moduleBonuses?.killArmorRepair ?? 0;
       if (killArmor > 0 && this.hp > 0) {
         this.armor = Math.min(this.stats.maxArmor, this.armor + killArmor);
-      }
-      // Map 6 Reactor Leak: downing an enemy recharges +4s!
-      if (
-        this.gameMode === 'missions' &&
-        getMissionContractByMapId(this.mapDef.id).contractId === 'reactor_drain' &&
-        this.reactorTimerSec > 0
-      ) {
-        this.reactorTimerSec = Math.min(35, this.reactorTimerSec + 4);
       }
 
       const pos = rival.rig.root.position;
@@ -4460,7 +4761,8 @@ export class AirRaceEngine {
       if (dist < 10 || dist > 460) continue;
       const dot = _v3.normalize().dot(pFwd);
       if (dot < 0.8) continue;
-      const score = dist * (1.2 - dot);
+      // Strongly prefer red-outlined mission targets when locking missiles
+      const score = dist * (1.2 - dot) * (r.isMissionTarget ? 0.45 : 1.0);
       if (score < bestScore) {
         bestScore = score;
         best = r;
@@ -4543,87 +4845,50 @@ export class AirRaceEngine {
       this.reviveInvulnTimer = Math.max(0, this.reviveInvulnTimer - rawDt);
     }
 
-    // 2. Mission-Specific 3D Props & Timers
+    // 2. Mission-Specific 3D Props (Maps 6, 8, 9)
     if (this.gameMode === 'missions') {
-      // Map 6: Reactor Drain Timer + Cyan Energy Rings
-      if (contract.contractId === 'reactor_drain') {
-        this.reactorTimerSec = Math.max(0, this.reactorTimerSec - dt);
-        if (this.reactorTimerSec <= 0) {
-          this.armor = 0;
-          this.hp = 0;
-          this.spawnExplosion(pPos, true);
-          this.audio.playExplosion(true);
-          this.showBanner(
-            this.lang === 'en' ? 'TIME UP!' : 'ВРЕМЯ ВЫШЛО!',
-            'rose',
-            2.0
-          );
-          this.finishRace(false, false);
-          return true;
-        }
-      }
-
-      // Map 8: Elimination Timer (every 12s last-place ship self-destructs!)
-      if (contract.contractId === 'elimination') {
-        this.eliminationTimerSec -= dt;
-        const aliveRivals = this.rivals.filter((r) => r.state === 'alive');
-        if (this.eliminationTimerSec <= 0 && aliveRivals.length > 0) {
-          this.eliminationTimerSec = contract.eliminationIntervalSec;
-          const placement = this.computePlacement();
-          const totalAlive = aliveRivals.length + 1;
-          if (placement >= totalAlive) {
-            this.armor = 0;
-            this.hp = 0;
-            this.spawnExplosion(pPos, true);
-            this.audio.playExplosion(true);
-            this.showBanner(
-              this.lang === 'en' ? 'ELIMINATED IN LAST PLACE!' : 'ВЫБЫЛ НА ПОСЛЕДНЕМ МЕСТЕ!',
-              'rose',
-              2.0
-            );
-            this.finishRace(false, false);
-            return true;
-          } else {
-            // Eliminate slowest alive rival!
-            const slowest = [...aliveRivals].sort((a, b) => a.splineT - b.splineT)[0];
-            if (slowest) {
-              slowest.hp = 0;
-              slowest.state = 'crashing';
-              slowest.crashTimer = 2.6;
-              slowest.crashVel.set((Math.random() - 0.5) * 20, -24, -30);
-              slowest.crashSpin.set(2.2, 1.4, 5.2);
-              this.spawnExplosion(slowest.rig.root.position, true);
-              this.audio.playExplosion(false);
-              this.showBanner(
-                this.lang === 'en'
-                  ? `ELIMINATED: ${slowest.name}!`
-                  : `ВЫБЫЛ: ${slowest.name}!`,
-                'gold',
-                1.6
-              );
-              this.emitHud();
-            }
-          }
-        }
-      }
-
       for (const prop of this.missionProps) {
         if (prop.resolved) continue;
-        if (prop.kind === 'reactor_ring') {
+        if (prop.kind === 'cargo_crate') {
+          prop.spinner.rotation.y += rawDt * 1.85;
+          prop.group.position.y = prop.pos.y + Math.sin(this.elapsedSec * 2.6 + prop.id) * 1.25;
+          if (pPos.distanceTo(prop.group.position) <= prop.radius * magnetMul) {
+            prop.resolved = true;
+            prop.group.visible = false;
+            this.coresCollected += 1;
+            this.encounterBonusFlys += 50;
+            this.nitroPct = Math.min(100, this.nitroPct + 24);
+            this.audio.playMissionComplete();
+            this.showBanner(
+              this.lang === 'en'
+                ? `CARGO COLLECTED (${this.coresCollected}/3) +50 FLYS`
+                : `ГРУЗ СОБРАН (${this.coresCollected}/3) +50 FLYS`,
+              'gold',
+              1.6
+            );
+            this.emitHud();
+          }
+        } else if (prop.kind === 'mission_coin') {
+          prop.spinner.rotation.y += rawDt * 2.85;
+          if (pPos.distanceTo(prop.pos) <= prop.radius * magnetMul) {
+            prop.resolved = true;
+            prop.group.visible = false;
+            this.missionFlysCollected += 10;
+            this.encounterBonusFlys += 10;
+            this.ringsPassed += 1;
+            this.coinComboTimer = 3.0;
+            this.audio.playCoinPickup(this.coinCombo);
+            this.coinCombo += 1;
+            this.nitroPct = Math.min(100, this.nitroPct + 5);
+            this.emitHud();
+          }
+        } else if (prop.kind === 'reactor_ring') {
           prop.spinner.rotation.z += rawDt * 1.6;
           if (pPos.distanceTo(prop.pos) <= prop.radius * magnetMul) {
             prop.resolved = true;
             prop.group.visible = false;
-            this.reactorTimerSec = Math.min(35, this.reactorTimerSec + contract.reactorRingBonusSec);
-            this.nitroPct = Math.min(100, this.nitroPct + 16);
             this.audio.playRingPass();
-            this.showBanner(
-              this.lang === 'en'
-                ? `+${contract.reactorRingBonusSec}s BONUS TIME!`
-                : `+${contract.reactorRingBonusSec}с ВРЕМЕНИ!`,
-              'cyan',
-              1.15
-            );
+            this.nitroPct = Math.min(100, this.nitroPct + 24);
             this.emitHud();
           }
         } else if (prop.kind === 'laser_gate') {
@@ -4655,6 +4920,47 @@ export class AirRaceEngine {
             }
           }
         }
+      }
+
+      // Map 4 ("Selena Rift"): Live 3D Falling Meteor Shower plunging diagonally from the lunar sky!
+      if (this.meteorShower && this.playerRig) {
+        const rightVec = _right.crossVectors(this.playerForward, WORLD_UP);
+        if (rightVec.lengthSq() < 1e-4) rightVec.set(1, 0, 0);
+        rightVec.normalize();
+        const upVec = _up.crossVectors(rightVec, this.playerForward).normalize();
+        let meteorCrashed = false;
+        this.meteorShower.update(
+          rawDt,
+          {
+            playerPos: { x: pPos.x, y: pPos.y, z: pPos.z },
+            forward: { x: this.playerForward.x, y: this.playerForward.y, z: this.playerForward.z },
+            right: { x: rightVec.x, y: rightVec.y, z: rightVec.z },
+            up: { x: upVec.x, y: upVec.y, z: upVec.z },
+            playerSpeedUnitsPerSec: this.speedKmh * 0.32,
+          },
+          this.mode !== 'playing' || this.barrelRollTimer > 0 || this.reviveInvulnTimer > 0,
+          (impactPos) => {
+            if (meteorCrashed) return;
+            this.obstacleHitsCount += 1;
+            this.spawnExplosion(impactPos, false);
+            this.speedKmh = Math.max(this.stats.topSpeedKmh * 0.72, this.speedKmh * 0.84);
+            this.velX = THREE.MathUtils.clamp(
+              this.velX + (pPos.x >= impactPos.x ? 26 : -26),
+              -62,
+              62
+            );
+            this.velY = THREE.MathUtils.clamp(this.velY - 14, -52, 52);
+            this.showBanner(
+              this.lang === 'en' ? 'METEOR IMPACT!' : 'УДАР МЕТЕОРИТА!',
+              'rose',
+              1.15
+            );
+            if (this.applyPlayerCombatHit(24, pPos, false, impactPos)) {
+              meteorCrashed = true;
+            }
+          }
+        );
+        if (meteorCrashed) return true;
       }
     }
 
@@ -4739,11 +5045,14 @@ export class AirRaceEngine {
     for (const u of this.world.portalVortexUniforms) {
       u.uTime.value = this.hangarClock;
     }
+    updateTargetRimMaterialTime(this.targetRimMats, this.hangarClock);
     if (this.world.finishLandmark) {
       const finContract = getMissionContractByMapId(this.mapDef.id);
       this.world.finishLandmark.update(this.hangarClock, this.playerT, {
         generatorsDestroyed:
-          finContract.contractId === 'shield_breach' ? this.kills : this.generatorsDestroyed,
+          finContract.contractId === 'shield_breach'
+            ? this.markedTargetsDestroyed
+            : this.generatorsDestroyed,
         generatorsRequired: finContract.generatorsRequired,
       });
     }
@@ -4874,8 +5183,17 @@ export class AirRaceEngine {
     const hasKeyboardOrTouch =
       steerRight !== 0 || steerUp !== 0 || this.touchSteer.x !== 0 || this.touchSteer.y !== 0;
 
-    // One-tap latching afterburner: tactical burst drains at 35%/s and recharges slowly at 9.5%/s!
-    if (this.boostLatched) {
+    // Map 7 ("Volta Storm"): Permanent Overdrive Boost locked ON from launch to finish!
+    const isPermaBoostMission =
+      this.gameMode === 'missions' &&
+      getMissionContractByMapId(this.mapDef.id).contractId === 'core_evac';
+    if (isPermaBoostMission) {
+      this.boosting = true;
+      this.boostLatched = true;
+      this.nitroPct = 100;
+      this.boostTimeSec += rawDt;
+    } else if (this.boostLatched) {
+      // One-tap latching afterburner: tactical burst drains at 35%/s and recharges slowly at 7.5%/s!
       this.boosting = true;
       this.boostTimeSec += rawDt;
       this.nitroPct = Math.max(0, this.nitroPct - 35 * dt);
@@ -5698,7 +6016,7 @@ export class AirRaceEngine {
       }
     } else if (liveCn && this.cargoInterception.carrier === 'platform') {
       // Pre-hook tractor beam: as the Cargo Raider flies OVER the vault on the pad, shoot its electric beam DOWN onto the crate BEFORE lift-off!
-      const raiderSlot = this.cargoRaiderVariation.rivalSlotIndex % 5;
+      const raiderSlot = this.getActiveCargoRaiderSlot();
       const raider = this.rivals.find((r) => r.state === 'alive' && r.rankIndex === raiderSlot);
       if (raider) {
         const raiderDist = raider.rig.root.position.distanceTo(liveCn.baseCrateWorldPos);
@@ -5764,7 +6082,20 @@ export class AirRaceEngine {
         g.passed = true;
         g.group.visible = false;
         if (g.kind === 'missile') {
-          const pickupRes = tryCollectTrackMissile(this.raceMissiles, this.stats.missileCarryCap);
+          const activeContractId =
+            this.gameMode === 'missions'
+              ? getMissionContractByMapId(this.mapDef.id).contractId
+              : null;
+          const missionCarryFloor =
+            activeContractId === 'boss_helios'
+              ? 8
+              : activeContractId === 'shield_breach' || activeContractId === 'core_evac'
+              ? 5
+              : activeContractId === 'reactor_drain' || activeContractId === 'elimination'
+              ? 4
+              : 0;
+          const effectivePickupCap = Math.max(this.stats.missileCarryCap, missionCarryFloor);
+          const pickupRes = tryCollectTrackMissile(this.raceMissiles, effectivePickupCap);
           if (pickupRes.collected) {
             this.missilesCollectedCount++;
             this.raceMissiles = pickupRes.nextMissiles;
@@ -6391,6 +6722,23 @@ export class AirRaceEngine {
           rankIndex: r.rankIndex,
         });
 
+        // Mission target dogfight pacing: surges ahead with exciting maneuvers while staying visible & catchable!
+        if (r.isMissionTarget && !isCargoCarrier && !isCargoHunter) {
+          const targetPacing = computeMissionTargetPacingSpeedKmh({
+            rivalT: r.splineT,
+            playerT: this.playerT,
+            courseLengthMeters: this.mapDef.courseLengthMeters,
+            playerSpeedKmh: this.speedKmh,
+            playerTopSpeedKmh: this.stats.topSpeedKmh,
+            playerBoostSpeedKmh: this.stats.boostSpeedKmh,
+            playerBoosting: this.boosting,
+            wobblePhase: r.wobblePhase,
+            targetSlotIndex: r.rankIndex,
+          });
+          targetKmh = targetPacing.targetSpeedKmh;
+          r.boosting = targetPacing.surging;
+        }
+
         // Balanced cargo interception pacing: hunter closes in cleanly, thief stays thrilling yet catchable!
         if (isCargoCarrier) {
           targetKmh = computeCargoCarrierRivalSpeedKmh({
@@ -6410,7 +6758,7 @@ export class AirRaceEngine {
         } else if (
           this.cargoInterception.carrier === 'platform' &&
           this.world.cargoNode &&
-          r.rankIndex === this.cargoRaiderVariation.rivalSlotIndex % 5
+          r.rankIndex === this.getActiveCargoRaiderSlot()
         ) {
           const padT = this.world.cargoNode.t;
           const distToPadT = padT - r.splineT;
@@ -6482,7 +6830,7 @@ export class AirRaceEngine {
         if (
           this.cargoInterception.carrier === 'platform' &&
           this.world.cargoNode &&
-          r.rankIndex === this.cargoRaiderVariation.rivalSlotIndex % 5 &&
+          r.rankIndex === this.getActiveCargoRaiderSlot() &&
           this.playerT < this.world.cargoNode.t - 0.018
         ) {
           r.splineT = Math.min(r.splineT, this.world.cargoNode.t - 0.0085);
@@ -6573,10 +6921,19 @@ export class AirRaceEngine {
         !freezeAtStart &&
         Boolean(cn) &&
         this.cargoInterception.carrier === 'platform' &&
-        r.rankIndex === variation.rivalSlotIndex % 5;
+        r.rankIndex === this.getActiveCargoRaiderSlot();
 
       let waveX = freezeAtStart ? r.offsetX : Math.sin(r.wobblePhase) * 16 + (r.offsetX > 0 ? 6 : -6);
       let waveY = freezeAtStart ? r.offsetY : Math.cos(r.wobblePhase * 0.85) * 7;
+      if (!freezeAtStart && r.isMissionTarget && !isCargoCarrier && !isCargoHunter) {
+        // Thrilling, agile dogfight weaving inside the player's forward sightline so the target feels alive yet lockable!
+        const agileFreq = 1.28 + r.rankIndex * 0.16;
+        waveX =
+          Math.sin(r.wobblePhase * agileFreq) * 20 +
+          Math.sin(r.wobblePhase * agileFreq * 2.1) * 5 +
+          (r.rankIndex === 1 ? 6 : 0);
+        waveY = Math.cos(r.wobblePhase * 1.05 + r.rankIndex) * 9.5 + 2.2;
+      }
       if (!freezeAtStart && isCargoHunter) {
         const steerAlpha = 1 - Math.exp(-2.8 * dt);
         r.offsetX = THREE.MathUtils.lerp(r.offsetX, THREE.MathUtils.clamp(this.offsetX, -44, 44), steerAlpha);
@@ -7437,13 +7794,6 @@ export class AirRaceEngine {
         if (killArmor > 0 && this.hp > 0) {
           this.armor = Math.min(this.stats.maxArmor, this.armor + killArmor);
         }
-        if (
-          this.gameMode === 'missions' &&
-          getMissionContractByMapId(this.mapDef.id).contractId === 'reactor_drain' &&
-          this.reactorTimerSec > 0
-        ) {
-          this.reactorTimerSec = Math.min(35, this.reactorTimerSec + 4);
-        }
         this.spawnExplosion(turret.pos, true);
         this.audio.playExplosion(true);
         this.showBanner(getEngineStrings(this.lang).turretDestroyed, 'gold', 1.6);
@@ -7820,6 +8170,7 @@ export class AirRaceEngine {
       nearMisses: this.nearMissesCount,
       barrelRolls: this.barrelRollsCount,
       finalArmorPct,
+      remainingArmor: Math.max(0, Math.round(this.armor)),
       finalHpPct,
       progressPct,
       boostTimeSec: Number(this.boostTimeSec.toFixed(1)),
@@ -7827,6 +8178,7 @@ export class AirRaceEngine {
       missilesCollected: this.missilesCollectedCount,
       ammoUsed: 0,
       missilesUsed: Math.min(this.startMissiles, this.hangarMissilesFired),
+      remainingPurchasedMissiles: Math.max(0, this.startMissiles - this.hangarMissilesFired),
       cargoDelivered: Boolean(
         this.world.cargoNode &&
           (this.world.cargoNode.state === 'towing' ||
@@ -7839,7 +8191,10 @@ export class AirRaceEngine {
       reactorRemainingSec: Number(this.reactorTimerSec.toFixed(1)),
       bossDefeated: this.bossDefeated,
       bossDamageDealt: this.bossDamageDealt,
+      bossArmorBrokenCount: this.bossArmorBrokenIds.size,
+      missionFlysCollected: this.missionFlysCollected,
       laserGatesCleared: this.laserGatesCleared,
+      markedTargetsDestroyed: this.markedTargetsDestroyed,
       riskRunWave: this.riskRunWave,
       riskRunCashedOut,
       riskRunAccumulatedFlys: liveRiskFlys,
@@ -8063,13 +8418,60 @@ export class AirRaceEngine {
     const contract = getMissionContractByMapId(this.mapDef.id);
     const locContract = getLocalizedMissionContract(contract, this.lang);
     const bossRival =
-      this.bossRivalId !== null ? this.rivals.find((r) => r.id === this.bossRivalId) ?? null : null;
+      this.bossRivalIds.length > 0
+        ? this.rivals.find((r) => this.bossRivalIds.includes(r.id) && r.state === 'alive') ??
+          this.rivals.find((r) => this.bossRivalIds.includes(r.id)) ??
+          null
+        : null;
     const bossHpPct =
       bossRival && this.bossMaxHp > 0
         ? Math.max(0, Math.round((Math.max(0, bossRival.hp) / this.bossMaxHp) * 100))
         : 0;
     const riskCfg = getRiskRunWaveConfig(this.riskRunWave);
     const en = this.lang === 'en';
+    const isFreeMode = this.gameMode === 'free_flight';
+
+    const bossHudList: BossHudEntry[] = [];
+    if (!isFreeMode && this.gameMode === 'missions' && this.bossRivalIds.length > 0) {
+      const isHeliosDuo = contract.contractId === 'boss_helios';
+      for (const bid of this.bossRivalIds) {
+        const br = this.rivals.find((r) => r.id === bid);
+        if (!br) continue;
+        // Map 3 single Spectre hides when downed; Map 10 Twin Helios shows both cards so downed status is unmistakable!
+        if (!isHeliosDuo && br.state !== 'alive') continue;
+        const hpVal = br.state === 'alive' ? Math.max(0, Math.round(br.hp)) : 0;
+        const pct = br.maxHp > 0 ? Math.max(0, Math.round((hpVal / br.maxHp) * 100)) : 0;
+        bossHudList.push({
+          id: br.id,
+          name: br.name,
+          hp: hpVal,
+          maxHp: br.maxHp,
+          hpPct: pct,
+          armorBroken: this.bossArmorBrokenIds.has(br.id) || hpVal <= br.maxHp * 0.5,
+          alive: br.state === 'alive',
+          segments: isHeliosDuo ? 4 : 5,
+          hasArmorHalf: isHeliosDuo,
+        });
+      }
+    }
+
+    let missionProgressPill: string | null = null;
+    if (!isFreeMode && this.gameMode === 'missions') {
+      if (contract.contractId === 'reactor_drain') {
+        missionProgressPill = en
+          ? `CARGO ${this.coresCollected}/3 · KILLS ${this.kills}`
+          : `ГРУЗЫ ${this.coresCollected}/3 · СБИТО ${this.kills}`;
+      } else if (contract.contractId === 'core_evac') {
+        missionProgressPill = en
+          ? `⚡ PERMA-BOOST · KILLS ${this.kills}/5`
+          : `⚡ ПОСТОЯННЫЙ БУСТ · СБИТО ${this.kills}/5`;
+      } else if (contract.contractId === 'elimination') {
+        missionProgressPill = en
+          ? `FLYS ${this.missionFlysCollected} / 300 · KILLS ${this.kills}/3`
+          : `FLYS ${this.missionFlysCollected} / 300 · СБИТО ${this.kills}/3`;
+      }
+    }
+
     let missionObjectiveText = '';
     if (this.gameMode === 'free_flight') {
       missionObjectiveText = en
@@ -8095,41 +8497,46 @@ export class AirRaceEngine {
               : 'ЗАХВАТИ ГРУЗ';
           break;
         case 'shield_breach':
-          missionObjectiveText = `${locContract.hudLabel}: ${this.kills}/${contract.generatorsRequired}`;
-          break;
-        case 'meteor_storm':
-          missionObjectiveText = `${locContract.hudLabel}: ${this.obstacleHitsCount}`;
-          break;
-        case 'fugitive_hunt':
           missionObjectiveText = this.bossDefeated
             ? en
-              ? 'TARGET DOWN!'
-              : 'ЦЕЛЬ СБИТА!'
+              ? 'SPECTRE DOWN!'
+              : 'СПЕКТР СБИТ!'
             : `${locContract.hudLabel}: ${bossHpPct}%`;
           break;
+        case 'meteor_storm':
+          missionObjectiveText = `${locContract.hudLabel}: ${this.kills}/3`;
+          break;
+        case 'fugitive_hunt':
+          missionObjectiveText =
+            this.markedTargetsDestroyed >= 2
+              ? en
+                ? 'TARGETS DOWN: 2/2!'
+                : 'ЦЕЛИ СБИТЫ: 2/2!'
+              : `${locContract.hudLabel}: ${this.markedTargetsDestroyed}/2`;
+          break;
         case 'reactor_drain':
-          missionObjectiveText = `${locContract.hudLabel}: ${this.reactorTimerSec.toFixed(1)}s`;
+          missionObjectiveText = `${locContract.hudLabel}: ${this.coresCollected}/3`;
           break;
         case 'core_evac':
-          missionObjectiveText = `${locContract.hudLabel}: ${this.kills}/${contract.coresRequired}`;
+          missionObjectiveText = `${locContract.hudLabel}: ${this.kills}/5`;
           break;
         case 'elimination':
-          missionObjectiveText = `${locContract.hudLabel}: ${Math.ceil(this.eliminationTimerSec)}s · #${placement}`;
+          missionObjectiveText = `${locContract.hudLabel}: ${this.missionFlysCollected}/300`;
           break;
         case 'laser_grid':
           missionObjectiveText = `${locContract.hudLabel}: ${this.laserGatesCleared}/${contract.laserGatesTarget}`;
           break;
         case 'boss_helios':
-          missionObjectiveText = this.bossDefeated
-            ? en
-              ? 'HELIOS DEFEATED!'
-              : 'ГЕЛИОС ПОВЕРЖЕН!'
-            : `${locContract.hudLabel}: ${bossHpPct}%`;
+          missionObjectiveText =
+            this.markedTargetsDestroyed >= 2
+              ? en
+                ? 'BOTH HELIOS DOWN!'
+                : 'ОБА ГЕЛИОСА СБИТЫ!'
+              : `${locContract.hudLabel}: ${this.markedTargetsDestroyed}/2`;
           break;
       }
     }
 
-    const isFreeMode = this.gameMode === 'free_flight';
     const remSec = Math.ceil(this.coinFarmRemainingSec);
     const ffMins = Math.floor(remSec / 60);
     const ffSecs = Math.floor(remSec % 60);
@@ -8210,6 +8617,8 @@ export class AirRaceEngine {
       cardsCollectedInFlight: this.cardsCollectedInFlight,
       energyShieldActive: isFreeMode ? false : this.energyShieldReady || this.reviveInvulnTimer > 0,
       bossName: !isFreeMode && bossRival && bossRival.state === 'alive' ? bossRival.name : null,
+      bossHp: !isFreeMode && bossRival && bossRival.state === 'alive' ? Math.max(0, Math.round(bossRival.hp)) : 0,
+      bossMaxHp: !isFreeMode && bossRival && bossRival.state === 'alive' ? this.bossMaxHp : 0,
       bossHpPct: isFreeMode ? 0 : bossHpPct,
       reactorTimerSec: Number(this.reactorTimerSec.toFixed(1)),
       eliminationTimerSec: Number(this.eliminationTimerSec.toFixed(1)),
@@ -8222,7 +8631,66 @@ export class AirRaceEngine {
       coinFarmDurationSec: this.coinFarmDurationSec,
       coinFarmEarnedFlys: this.coinFarmEarnedFlys,
       coinFarmMaxFlys: this.coinFarmMaxFlys,
+      missionTargetMarkers: isFreeMode ? [] : this.computeMissionTargetHudMarkers(),
+      bossHudList,
+      missionProgressPill,
     });
+  }
+
+  private computeMissionTargetHudMarkers(): MissionTargetHudMarker[] {
+    if (this.mode !== 'playing' && this.mode !== 'countdown') return [];
+    // No floating target square/text over 1v1 duel rivals (Map 3 Spectre & Map 10 Helios use the clean top-HUD HP bar!)
+    const activeContractId = getMissionContractByMapId(this.mapDef.id).contractId;
+    if (activeContractId === 'shield_breach' || activeContractId === 'boss_helios') return [];
+    const pPos = this.playerRig?.root.position;
+    if (!pPos) return [];
+
+    const markers: MissionTargetHudMarker[] = [];
+    this.camera.updateMatrixWorld();
+
+    for (const r of this.rivals) {
+      if (!r.isMissionTarget || r.state !== 'alive') continue;
+      const worldPos = _v1.copy(r.rig.root.position);
+      worldPos.y += 3.6;
+      const distM = Math.max(1, Math.round(r.rig.root.position.distanceTo(pPos)));
+
+      // Check camera-space Z to know whether target is in front of or behind the camera
+      const camLocal = _v2.copy(worldPos).applyMatrix4(this.camera.matrixWorldInverse);
+      const inFront = camLocal.z < -0.5;
+
+      const ndc = worldPos.clone().project(this.camera);
+      let nx = ndc.x;
+      let ny = ndc.y;
+      if (!inFront) {
+        // Flip projection when target is behind camera so edge arrow points accurately toward it
+        nx = -nx;
+        ny = -Math.abs(ny) - 0.85;
+      }
+
+      const rawXPct = (nx * 0.5 + 0.5) * 100;
+      const rawYPct = (-ny * 0.5 + 0.5) * 100;
+      const onScreen = inFront && rawXPct >= 6 && rawXPct <= 94 && rawYPct >= 9 && rawYPct <= 88;
+      const xPct = Math.max(5, Math.min(95, rawXPct));
+      const yPct = Math.max(10, Math.min(86, rawYPct));
+      const edgeAngleDeg = Math.round(
+        (Math.atan2(yPct - 50, xPct - 50) * 180) / Math.PI
+      );
+
+      markers.push({
+        id: r.id,
+        name: r.name,
+        xPct: Number(xPct.toFixed(1)),
+        yPct: Number(yPct.toFixed(1)),
+        distM,
+        inFront,
+        onScreen,
+        edgeAngleDeg,
+        isBoss: this.bossRivalIds.includes(r.id),
+        hpPct: r.maxHp > 0 ? Math.max(0, Math.round((r.hp / r.maxHp) * 100)) : 0,
+        locked: this.lockedTarget?.id === r.id,
+      });
+    }
+    return markers;
   }
 
   public dispose(): void {
@@ -8325,6 +8793,7 @@ export class AirRaceEngine {
     this.composer?.dispose();
     this.composer = null;
     this.bloomPass = null;
+    this.targetRimMats.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

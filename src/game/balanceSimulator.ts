@@ -695,13 +695,14 @@ export function simulateCareer(
       finishTimeSec: strongRun ? Math.min(sim.finishTimeSec, 44) : sim.finishTimeSec,
       survived: sim.survived,
       reachedFinish: sim.survived,
-      kills: Math.max(sim.kills, strongRun ? 3 : sim.survived ? 1 : 0),
+      kills: Math.max(sim.kills, strongRun ? (mapId === 'neon_city' ? 5 : 3) : sim.survived ? 1 : 0),
       ringsPassed: sim.coinsCollected,
       coinsCollected: sim.coinsCollected,
       stuntsPassed: sim.survived ? estStunts : Math.floor(estStunts * 0.4),
       nearMisses: sim.survived ? estNearMisses : 0,
       barrelRolls: sim.survived ? estBarrelRolls : 1,
       finalArmorPct: sim.survived ? Math.max(finalArmorPct, strongRun ? 30 : 0) : 0,
+      finalHpPct: sim.survived ? (strongRun ? 85 : 58) : 0,
       boostTimeSec: sim.survived ? estBoostSec : 0,
       obstacleHits: strongRun ? 0 : estObsHits,
       missilesCollected: sim.survived ? estMissilesPicked : 0,
@@ -711,6 +712,9 @@ export function simulateCareer(
       reactorRemainingSec: strongRun ? 11 : sim.survived ? 6 : 0,
       bossDefeated: strongRun,
       bossDamageDealt: sim.survived ? 260 : 0,
+      bossArmorBrokenCount: sim.survived ? 2 : 0,
+      markedTargetsDestroyed: strongRun ? 2 : sim.survived ? 1 : 0,
+      missionFlysCollected: strongRun ? 320 : sim.survived ? 170 : 0,
       laserGatesCleared: sim.survived ? 5 : 1,
       ammoUsed: 0,
       missilesUsed: sim.missilesUsed,
@@ -940,17 +944,17 @@ export function simulateMissionContractRun(opts: {
       ? Math.min(3, Math.round(totalMissilesAvailable * skill.missileHitAccuracy + (rng() < 0.2 ? 1 : 0)))
       : 0;
   const cargoDelivered =
-    contract.contractId === 'contraband'
+    contract.contractId === 'contraband' || contract.contractId === 'shield_breach'
       ? survived && rng() < 0.68 + (missilesUsedDefensively > 0 ? 0.16 : 0)
       : false;
   const bossDamageDealt =
     contract.bossHp > 0
-      ? Math.round(missilesUsedDefensively * 105 * mods.bossDamageMul * (0.75 + skill.missileHitAccuracy * 0.3))
+      ? Math.round(missilesUsedDefensively * 80 * mods.bossDamageMul * (0.75 + skill.missileHitAccuracy * 0.3))
       : 0;
   const bossDefeated =
     contract.bossHp > 0 && survived && bossDamageDealt >= contract.bossHp * 0.92;
   const coresCollected =
-    contract.contractId === 'core_evac'
+    contract.contractId === 'reactor_drain'
       ? Math.min(
           3,
           Math.floor(
@@ -959,30 +963,7 @@ export function simulateMissionContractRun(opts: {
           )
         )
       : 0;
-  const reactorRemainingSec =
-    contract.contractId === 'reactor_drain'
-      ? survived
-        ? Math.max(
-            0,
-            Number(
-              (
-                -1.5 +
-                skill.coinCollectRatio * 14 +
-                missilesUsedDefensively * 2.2 +
-                mods.reactorTimeBonusSec +
-                (rng() - 0.4) * 9
-              ).toFixed(1)
-            )
-          )
-        : 0
-      : 0;
-  if (contract.contractId === 'reactor_drain' && reactorRemainingSec <= 0) {
-    survived = false;
-  }
-  if (contract.contractId === 'elimination' && survived && placement >= 5) {
-    // Eliminated before portal!
-    survived = false;
-  }
+  const reactorRemainingSec = 0;
 
   const stuntsPassed = survived ? Math.max(0, Math.round(2 + skill.maneuverRatio * 4 + rng() * 2)) : 0;
   const nearMisses = survived ? Math.max(0, Math.round(1 + skill.maneuverRatio * 2.5)) : 0;
@@ -994,23 +975,47 @@ export function simulateMissionContractRun(opts: {
   const finalArmorPct = stats.maxArmor > 0 ? Math.round((armor / stats.maxArmor) * 100) : 0;
   const finalHpPct = stats.maxHp > 0 ? Math.round((hp / stats.maxHp) * 100) : 0;
 
+  const simKills = Math.min(5, Math.round(missilesUsedDefensively * skill.missileHitAccuracy));
+  const markedTargetsDestroyed =
+    contract.contractId === 'shield_breach'
+      ? Math.min(1, simKills)
+      : contract.contractId === 'fugitive_hunt' || contract.contractId === 'boss_helios'
+      ? Math.min(2, simKills)
+      : 0;
+  const bossArmorBrokenCount =
+    contract.contractId === 'boss_helios'
+      ? Math.min(2, Math.max(markedTargetsDestroyed, bossDamageDealt >= 180 ? 2 : bossDamageDealt >= 90 ? 1 : 0))
+      : 0;
+  const missionFlysCollected =
+    contract.contractId === 'elimination' && survived
+      ? Math.round(120 + skill.coinCollectRatio * 260)
+      : 0;
+  const simBoostTimeSec = survived
+    ? Number((8 + skill.maneuverRatio * 9 + (rng() - 0.3) * 3).toFixed(1))
+    : 0;
+
   const starEval = evaluateMissionContractStars(opts.mapId, {
     survived,
     reachedFinish: survived,
     placement,
     finishTimeSec: Number((48 - speedAdvantage * 2.2).toFixed(1)),
-    kills: Math.min(4, Math.round(missilesUsedDefensively * skill.missileHitAccuracy)),
+    kills: simKills,
     stuntsPassed,
     nearMisses,
     obstacleHits,
     finalArmorPct,
+    finalHpPct,
     cargoDelivered,
     generatorsDestroyed,
     coresCollected,
     reactorRemainingSec,
     bossDefeated,
     bossDamageDealt,
+    bossArmorBrokenCount,
     laserGatesCleared,
+    markedTargetsDestroyed,
+    boostTimeSec: simBoostTimeSec,
+    missionFlysCollected,
   });
 
   const evalRes = evaluateRaceFinish(opts.save, {
@@ -1021,13 +1026,17 @@ export function simulateMissionContractRun(opts: {
     finishTimeSec: Number((48 - speedAdvantage * 2.2).toFixed(1)),
     survived,
     reachedFinish: survived,
-    kills: Math.min(4, Math.round(missilesUsedDefensively * skill.missileHitAccuracy)),
+    kills: simKills,
     ringsPassed: Math.round(map.ringCount * skill.coinCollectRatio),
     coinsCollected: Math.round(map.ringCount * skill.coinCollectRatio),
     stuntsPassed,
     nearMisses,
     obstacleHits,
     finalArmorPct,
+    boostTimeSec: simBoostTimeSec,
+    markedTargetsDestroyed,
+    bossArmorBrokenCount,
+    missionFlysCollected,
     finalHpPct,
     cargoDelivered,
     generatorsDestroyed,

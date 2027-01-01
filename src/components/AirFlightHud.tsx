@@ -283,6 +283,99 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
         />
       )}
 
+      {/* LIVE MISSION-TARGET HUD MARKERS (Red glowing brackets + distance over target ship / edge arrow if off-screen) */}
+      {!isFreeFlight &&
+        (hud.mode === 'playing' || hud.mode === 'countdown') &&
+        (hud.missionTargetMarkers?.length ?? 0) > 0 && (
+          <div className="pointer-events-none fixed inset-0 z-20 overflow-hidden select-none">
+            {hud.missionTargetMarkers.map((m) => (
+              <div
+                key={m.id}
+                data-mission-target-marker={m.id}
+                data-target-onscreen={m.onScreen ? 'true' : 'false'}
+                className="absolute -translate-x-1/2 -translate-y-1/2"
+                style={{ left: `${m.xPct}%`, top: `${m.yPct}%` }}
+              >
+                {m.onScreen ? (
+                  <div className="flex flex-col items-center">
+                    <div
+                      className={`font-racing font-mono-num mb-1 flex items-center gap-1 whitespace-nowrap rounded-sm border px-1.5 py-0.5 text-[10px] font-black uppercase tracking-[0.06em] shadow-[0_0_12px_rgba(244,63,94,0.65)] ${
+                        m.locked
+                          ? 'border-amber-300 bg-rose-600/95 text-white'
+                          : 'border-rose-400/90 bg-[#1a050a]/88 text-rose-100'
+                      }`}
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-rose-400 shadow-[0_0_6px_#fb7185]" />
+                      <span>{m.name}</span>
+                      <span className="text-rose-300/95">
+                        · {m.distM}
+                        {ui.mUnit}
+                      </span>
+                    </div>
+                    <svg
+                      width="46"
+                      height="46"
+                      viewBox="0 0 46 46"
+                      className="drop-shadow-[0_0_10px_rgba(255,32,64,0.95)]"
+                      aria-hidden="true"
+                    >
+                      {/* Red tactical target diamond + corner brackets */}
+                      <path
+                        d="M12 6 H6 V12 M34 6 H40 V12 M40 34 V40 H34 M12 40 H6 V34"
+                        fill="none"
+                        stroke={m.locked ? '#fde047' : '#ff2e4c'}
+                        strokeWidth="2.3"
+                        strokeLinecap="round"
+                      />
+                      <polygon
+                        points="23,11 35,23 23,35 11,23"
+                        fill="rgba(255,32,64,0.12)"
+                        stroke="#ff2e4c"
+                        strokeWidth="1.6"
+                      />
+                      <path
+                        d="M23 37 L19 42 H27 Z"
+                        fill="#ff2e4c"
+                      />
+                    </svg>
+                    {m.isBoss && (
+                      <div className="mt-0.5 h-1 w-14 overflow-hidden rounded-full bg-black/75 ring-1 ring-rose-400/60">
+                        <div
+                          className="h-full bg-gradient-to-r from-rose-600 to-orange-400"
+                          style={{ width: `${m.hpPct}%` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center gap-0.5">
+                    <svg
+                      width="28"
+                      height="28"
+                      viewBox="0 0 28 28"
+                      style={{ transform: `rotate(${m.edgeAngleDeg}deg)` }}
+                      className="drop-shadow-[0_0_10px_rgba(255,32,64,0.95)]"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M24 14 L6 5 L10.5 14 L6 23 Z"
+                        fill="#ff2e4c"
+                        stroke="#ffe4e6"
+                        strokeWidth="1.4"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                    <span className="font-mono-num whitespace-nowrap rounded-sm border border-rose-400/85 bg-[#1a050a]/90 px-1.5 py-0.5 text-[9px] font-black text-rose-100">
+                      {m.distM}
+                      {ui.mUnit}
+                    </span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
       {/* TOP ROW — Compact HP/Armor/Missile Vitals + Frameless Live Rank & Kills */}
       <div className="relative z-20 flex items-start justify-between gap-3">
         {/* Coin Farm shows crisp timer + Flys haul; Missions shows HP, Armor & blinking Missile indicator */}
@@ -712,6 +805,143 @@ export const AirFlightHud: React.FC<AirFlightHudProps> = ({
                 background: `linear-gradient(90deg, transparent 0%, ${pal.line} 50%, transparent 100%)`,
               }}
             />
+
+            {/* Clean Top-HUD Boss Bars (Map 3 Spectre 5-hit bar & Map 10 Twin Helios Armor+Hull bars) */}
+            {(hud.mode === 'playing' || hud.mode === 'countdown') &&
+              (hud.bossHudList?.length ?? 0) > 0 && (
+                <div
+                  data-hud-boss-bar="true"
+                  className="mt-2 flex flex-wrap items-center justify-center gap-2"
+                >
+                  {hud.bossHudList.map((b) => {
+                    const hullFillPct = b.hasArmorHalf
+                      ? Math.max(0, Math.min(100, (b.hpPct / 50) * 100))
+                      : b.hpPct;
+                    const armorFillPct = b.hasArmorHalf
+                      ? Math.max(0, Math.min(100, ((b.hpPct - 50) / 50) * 100))
+                      : 0;
+                    const cardWidth =
+                      hud.bossHudList.length > 1
+                        ? 'w-[172px] sm:w-[206px]'
+                        : 'w-[212px] sm:w-[248px]';
+                    return (
+                      <div
+                        key={b.id}
+                        data-hud-boss-entry={b.id}
+                        className={`flex ${cardWidth} flex-col gap-1 rounded-sm border px-2.5 py-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.52)] backdrop-blur-md transition-opacity ${
+                          b.alive
+                            ? 'border-rose-500/45 bg-[#12060d]/80'
+                            : 'border-emerald-400/35 bg-[#061812]/72 opacity-70'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[10px] leading-none">
+                          <span
+                            className={`font-racing flex items-center gap-1.5 font-extrabold uppercase tracking-[0.11em] ${
+                              b.alive ? 'text-rose-200' : 'text-emerald-300'
+                            }`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                b.alive
+                                  ? b.hasArmorHalf && !b.armorBroken
+                                    ? 'bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.95)]'
+                                    : 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.95)]'
+                                  : 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]'
+                              }`}
+                            />
+                            <span>{b.name}</span>
+                          </span>
+                          <span
+                            className={`font-mono-num font-bold ${
+                              b.alive ? 'text-rose-100/90' : 'text-emerald-200'
+                            }`}
+                          >
+                            {b.alive
+                              ? `${b.hp} / ${b.maxHp}`
+                              : lang === 'en'
+                              ? 'DOWN'
+                              : 'СБИТ'}
+                          </span>
+                        </div>
+
+                        {b.hasArmorHalf ? (
+                          /* Twin-stage bar: left half crimson Hull (2 hits) + right half cyan Armor (2 hits) */
+                          <div className="relative flex h-2 w-full overflow-hidden rounded-full bg-white/10">
+                            <div className="relative h-full w-1/2 overflow-hidden border-r border-[#12060d]">
+                              <div
+                                data-hud-boss-hp-fill="true"
+                                className="h-full transition-all duration-150"
+                                style={{
+                                  width: `${hullFillPct}%`,
+                                  background:
+                                    'linear-gradient(90deg, #b91c1c 0%, #ef4444 65%, #fb7185 100%)',
+                                  boxShadow: '0 0 8px rgba(244,63,94,0.6)',
+                                }}
+                              />
+                            </div>
+                            <div className="relative h-full w-1/2 overflow-hidden">
+                              <div
+                                data-hud-boss-armor-fill="true"
+                                className="h-full transition-all duration-150"
+                                style={{
+                                  width: `${armorFillPct}%`,
+                                  background:
+                                    'linear-gradient(90deg, #0284c7 0%, #38bdf8 65%, #7dd3fc 100%)',
+                                  boxShadow: '0 0 8px rgba(56,189,248,0.65)',
+                                }}
+                              />
+                            </div>
+                            <div className="pointer-events-none absolute inset-0 grid grid-cols-4">
+                              <span className="border-r border-[#12060d]/85" />
+                              <span className="border-r border-[#12060d]/95" />
+                              <span className="border-r border-[#12060d]/85" />
+                              <span />
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="relative h-2 w-full overflow-hidden rounded-full bg-white/10">
+                            <div
+                              data-hud-boss-hp-fill="true"
+                              className="h-full rounded-full transition-all duration-150"
+                              style={{
+                                width: `${Math.max(0, Math.min(100, b.hpPct))}%`,
+                                background:
+                                  'linear-gradient(90deg, #b91c1c 0%, #ef4444 55%, #fb923c 100%)',
+                                boxShadow: '0 0 10px rgba(244,63,94,0.65)',
+                              }}
+                            />
+                            {b.segments === 5 && (
+                              <div className="pointer-events-none absolute inset-0 grid grid-cols-5">
+                                <span className="border-r border-[#12060d]/85" />
+                                <span className="border-r border-[#12060d]/85" />
+                                <span className="border-r border-[#12060d]/85" />
+                                <span className="border-r border-[#12060d]/85" />
+                                <span />
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+            {/* Compact Live Mission Progress Pill (Map 6 Triple Cargo, Map 7 Perma-Boost, Map 8 Flys Belt) */}
+            {(hud.mode === 'playing' || hud.mode === 'countdown') && hud.missionProgressPill && (
+              <div
+                data-hud-mission-pill="true"
+                className={`font-racing font-mono-num mt-2 whitespace-nowrap rounded-sm border px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.1em] backdrop-blur-md sm:text-[11px] ${
+                  hud.missionContractId === 'core_evac'
+                    ? 'border-fuchsia-400/55 bg-[#1b0829]/80 text-fuchsia-100 shadow-[0_0_14px_rgba(192,132,252,0.34)]'
+                    : hud.missionContractId === 'elimination'
+                    ? 'border-amber-400/55 bg-[#1c1305]/82 text-amber-100 shadow-[0_0_14px_rgba(251,191,36,0.3)]'
+                    : 'border-sky-400/45 bg-[#06152b]/78 text-sky-100 shadow-[0_4px_16px_rgba(0,0,0,0.45)]'
+                }`}
+              >
+                {hud.missionProgressPill}
+              </div>
+            )}
           </div>
         );
       })()}

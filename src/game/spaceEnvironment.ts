@@ -3036,8 +3036,8 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
     return placedAsteroids.every((a) => a.pos.distanceTo(pos) > a.rad + rad + extraGap);
   };
 
-  // 1. Hero Near-Corridor Moving & Tumbling Asteroids (Map 4 gets extra asteroid storm rocks; Map 8 gets 42 broken aerospace satellite modules!)
-  const nearCount = map.index === 8 ? 42 : map.index === 4 ? 26 : 18;
+  // 1. Hero Near-Corridor Moving & Tumbling Asteroids (Map 4 leaves wide center lane for the Falling Meteor Shower; Map 8 gets 42 broken aerospace satellite modules!)
+  const nearCount = map.index === 8 ? 42 : map.index === 4 ? 16 : 18;
   for (let i = 0; i < nearCount; i++) {
     const t =
       map.index === 8
@@ -3063,10 +3063,10 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
       const lateralDist =
         map.index === 8
           ? 34 + Math.min(28, radius * 0.85) + random() * 155
-          : map.index === 4 && i % 3 === 0
-          ? 24 + Math.min(24, radius * 0.85) + random() * 90
+          : map.index === 4
+          ? 58 + Math.min(30, radius * 1.1) + random() * 165
           : 92 + radius * 1.45 + random() * 260;
-      const verticalOff = map.index === 8 ? (random() - 0.48) * 118 : map.index === 4 && i % 3 === 0 ? (random() - 0.48) * 68 : (random() - 0.48) * 195;
+      const verticalOff = map.index === 8 ? (random() - 0.48) * 118 : map.index === 4 ? (random() - 0.48) * 95 : (random() - 0.48) * 195;
       const cand = point
         .clone()
         .addScaledVector(right, side * lateralDist)

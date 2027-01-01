@@ -112,7 +112,7 @@ const EN_PACKS: Record<
   flys_starter: {
     badge: 'QUICK START',
     title: 'Ace Crate',
-    subtitle: 'Instant Flys for 1 short video — jumpstart your Kestrel starfighter.',
+    subtitle: 'Instant Flys for 1 short video',
     adLabel: '1 Video',
   },
   flys_900: {
@@ -124,13 +124,13 @@ const EN_PACKS: Record<
   flys_3500: {
     badge: 'POPULAR',
     title: 'Wing Arsenal',
-    subtitle: '3-video pack: big Flys & missile haul toward stronger jets.',
+    subtitle: '3-video pack: big Flys & missile haul for armor and upgrades.',
     adLabel: '3 Videos',
   },
   flys_9500: {
     badge: 'BEST VALUE',
     title: 'Elite Air-Drop',
-    subtitle: '4 videos — highest value Flys & missile drop for top-tier fighters.',
+    subtitle: '4 videos — highest value Flys & full missile load.',
     adLabel: '4 Videos',
   },
 };

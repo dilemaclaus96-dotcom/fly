@@ -10,7 +10,6 @@ import {
   Rocket,
   Settings,
   ShieldCheck,
-  Sparkles,
   Star,
   Volume2,
   VolumeX,
@@ -19,11 +18,13 @@ import {
 import { getMapCardArt, PLANE_CARD_ART } from '../game/airAssets';
 import { MapDef, MapId, MAPS, PlaneDef, PlaneId, PLANES } from '../game/airCatalog';
 import {
+  ARMOR_BAR_COST_FLYS,
   ComputedCombatStats,
   formatCoinFarmCooldown,
-  getArmorUpgradeCostFlys,
   getCoinFarmCooldownRemainingMs,
   getMaxMissileStockForPlane,
+  getPlaneArmorFilledBars,
+  getPlaneCurrentArmor,
   getRequiredStarsForMapLeague,
   getTotalMissionStars,
   isMapUnlocked,
@@ -45,8 +46,6 @@ import {
   getCollectibleCardById,
   getLocalizedCardText,
   getRequiredStarsForPlane,
-  isTestDriveEligible,
-  MAX_TOTAL_STARS,
 } from '../game/cardSystem';
 import {
   formatCoinFarmDuration,
@@ -71,8 +70,6 @@ interface AirTitleScreenProps {
   onStepChange?: (step: MenuStep) => void;
   onSelectPlane: (id: PlaneId) => void;
   onBuyPlane: (id: PlaneId) => void;
-  onTestDrivePlane?: (id: PlaneId) => void;
-  adTestDrivePending?: boolean;
   onSelectMap: (id: MapId) => void;
   onSelectMode: (mode: GameMode) => void;
   onBuyMissiles: () => void;
@@ -356,8 +353,6 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
   toast,
   onSelectPlane,
   onBuyPlane,
-  onTestDrivePlane,
-  adTestDrivePending = false,
   onSelectMap,
   onSelectMode,
   onBuyMissiles,
@@ -396,8 +391,9 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
   const selectedBadgeText = lang === 'en' ? 'ACTIVE' : 'ВЫБРАН';
 
   const isOwned = save.ownedPlanes.includes(selectedPlane.id);
-  const armorLevel = save.armorLevels[selectedPlane.id] ?? 0;
-  const armorCost = getArmorUpgradeCostFlys(selectedPlane.id, armorLevel);
+  const currentArmor = getPlaneCurrentArmor(save, selectedPlane.id);
+  const armorFilledBars = getPlaneArmorFilledBars(save, selectedPlane.id);
+  const armorFullyMaxed = armorFilledBars >= MAX_ARMOR_LEVEL && currentArmor >= stats.maxArmor;
 
   const stockCapForPlane = getMaxMissileStockForPlane(selectedPlane.id);
   const clampedStock =
@@ -905,13 +901,13 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                       <div className="hidden flex-col gap-1 sm:flex">
                         <span className="text-[10px] font-semibold uppercase tracking-[0.05em] text-zinc-400">
                           {ui.armorLabel}{' '}
-                          <strong className="text-sky-300">{stats.maxArmor}</strong>
+                          <strong className="text-sky-300">{currentArmor}</strong>
                         </span>
                         <div className="h-1.5 w-16 overflow-hidden rounded-full bg-white/10">
                           <div
                             className="h-full rounded-full"
                             style={{
-                              width: `${Math.min(100, Math.round((stats.maxArmor / 210) * 100))}%`,
+                              width: `${Math.min(100, Math.round((currentArmor / 210) * 100))}%`,
                               background: 'linear-gradient(90deg, #0ea5e9 0%, #38bdf8 60%, #7dd3fc 100%)',
                               boxShadow: '0 0 8px rgba(56, 189, 248, 0.4)',
                             }}
@@ -943,9 +939,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                         className="font-mono-num inline-flex items-center gap-1.5 border-l border-white/12 pl-4 text-sm font-extrabold text-[#fde047] select-none"
                       >
                         <Star className="h-4 w-4 fill-[#fde047] text-[#fde047] drop-shadow-[0_0_8px_rgba(253,224,71,0.5)]" />
-                        <span>
-                          {totalStars}/{MAX_TOTAL_STARS}
-                        </span>
+                        <span>{totalStars}</span>
                       </span>
                     </div>
                   </div>
@@ -971,9 +965,9 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                       <div className="flex flex-wrap items-center gap-2.5">
                         <div
                           data-plane-locked-status="true"
-                          className="locked-star-pulse font-racing relative flex h-10 items-center gap-2 rounded-xl border-[1.5px] px-4 text-xs font-extrabold uppercase tracking-[0.05em] text-amber-100"
+                          className="locked-star-pulse font-racing relative flex h-10 items-center gap-2 rounded-xl border-[1.5px] px-4 text-xs font-extrabold uppercase tracking-[0.05em] text-white"
                         >
-                          <Lock className="h-3.5 w-3.5 shrink-0 text-amber-300/90" />
+                          <Lock className="h-3.5 w-3.5 shrink-0 text-[#fde047]" />
                           <span>
                             {lang === 'en' ? 'LOCKED · NEED' : 'ЗАКРЫТ · НУЖНО'}
                           </span>
@@ -982,30 +976,6 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                             <Star className="locked-star-icon h-4 w-4 fill-[#fde047] text-[#fef08a]" />
                           </span>
                         </div>
-
-                        {isTestDriveEligible(totalStars, save.ownedPlanes, selectedPlane.id) &&
-                          onTestDrivePlane && (
-                            <button
-                              type="button"
-                              data-test-drive-btn="true"
-                              disabled={adTestDrivePending}
-                              onClick={() => onTestDrivePlane(selectedPlane.id)}
-                              className="font-racing relative flex h-10 cursor-pointer items-center gap-2 overflow-hidden rounded-xl border border-[#67f3d5]/90 bg-gradient-to-b from-[#34f5c5] via-[#06b6d4] to-[#0e7490] px-5 text-xs font-extrabold uppercase tracking-[0.07em] text-[#031922] shadow-[0_6px_0_#084c61,0_10px_28px_rgba(6,182,212,0.52),inset_0_2px_0_rgba(255,255,255,0.82)] transition duration-150 hover:brightness-110 hover:-translate-y-0.5 active:translate-y-0.5 active:shadow-[0_2px_0_#084c61,0_4px_14px_rgba(6,182,212,0.45)] disabled:opacity-55"
-                            >
-                              <span
-                                aria-hidden="true"
-                                className="pointer-events-none absolute inset-x-1 top-0.5 h-[42%] rounded-t-lg bg-gradient-to-b from-white/45 to-transparent"
-                              />
-                              <Sparkles className="relative z-10 h-4 w-4 stroke-[2.5] text-[#02212c]" />
-                              <span className="relative z-10">
-                                {adTestDrivePending
-                                  ? '...'
-                                  : lang === 'en'
-                                  ? 'TEST DRIVE · 1 AD'
-                                  : 'ТЕСТ-ДРАЙВ · 1 ВИДЕО'}
-                              </span>
-                            </button>
-                          )}
                       </div>
                     )}
                   </div>
@@ -1167,7 +1137,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
 
                 {/* 3-Card Pre-Flight Tuning Grid: Armor + Missile Reserve (with Free Ad Reload) + Tactical Modules */}
                 <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-                  {/* 1. ARMOR PLATING UPGRADE */}
+                  {/* 1. ARMOR PLATING (5 bars × 170 Flys = 850 Flys full — clean original sky-blue style!) */}
                   <div className="relative flex flex-col justify-between gap-2.5 rounded-xl border border-white/12 bg-[#14161f]/90 p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-2.5">
@@ -1179,8 +1149,11 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                             <span className="font-racing text-xs font-bold uppercase tracking-[0.05em] text-white">
                               {ui.hullArmorTitle}
                             </span>
-                            <span className="font-mono-num text-xs font-bold text-sky-300">
-                              {ui.armorUnits(stats.maxArmor)}
+                            <span
+                              data-armor-current-counter="true"
+                              className="font-mono-num text-xs font-bold text-sky-300"
+                            >
+                              {armorFilledBars > 0 ? `+${armorFilledBars}` : '0'}/{MAX_ARMOR_LEVEL}
                             </span>
                           </div>
                           <p className="text-[11px] text-zinc-400">{ui.armorDesc}</p>
@@ -1190,15 +1163,17 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                       <button
                         type="button"
                         data-upgrade-armor="true"
-                        disabled={armorLevel >= MAX_ARMOR_LEVEL}
+                        disabled={armorFullyMaxed}
                         onClick={onUpgradeArmor}
                         className="font-mono-num inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-sky-300/75 bg-gradient-to-b from-sky-400 via-sky-500 to-sky-700 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-[0_4px_14px_rgba(56,189,248,0.38),inset_0_1px_0_rgba(255,255,255,0.48)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:border-lime-300/90 disabled:from-[#65f97c] disabled:via-[#22c55e] disabled:to-[#15803d] disabled:text-[#032210] disabled:shadow-[0_4px_16px_rgba(74,222,128,0.46),inset_0_1px_0_rgba(255,255,255,0.7)]"
                       >
-                        {armorLevel >= MAX_ARMOR_LEVEL ? (
+                        {armorFullyMaxed ? (
                           <span>{ui.maxBadge}</span>
                         ) : (
                           <>
-                            <span>+20 · {armorCost}</span>
+                            <span>
+                              +{armorFilledBars + 1} · {ARMOR_BAR_COST_FLYS}
+                            </span>
                             <FlysCoin size="xs" />
                           </>
                         )}
@@ -1211,7 +1186,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                           <div
                             key={idx}
                             className={`h-2 rounded-full transition-colors ${
-                              idx < armorLevel
+                              idx < armorFilledBars
                                 ? 'bg-gradient-to-r from-sky-400 to-cyan-300 shadow-[0_0_8px_rgba(56,189,248,0.5)]'
                                 : 'bg-white/10'
                             }`}
@@ -1219,7 +1194,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                         ))}
                       </div>
                       <span className="font-mono-num text-[10px] font-bold text-zinc-400">
-                        {armorLevel}/{MAX_ARMOR_LEVEL}
+                        {armorFilledBars > 0 ? `+${armorFilledBars}` : '0'}/{MAX_ARMOR_LEVEL}
                       </span>
                     </div>
                   </div>

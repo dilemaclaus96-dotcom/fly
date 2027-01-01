@@ -40,13 +40,13 @@ export const MAX_AMMO_CAP = 1500;
 export const MAX_MISSILE_STOCK = 4;
 export const AMMO_PACK_QTY = 150;
 export const AMMO_PACK_COST_FLYS = 65;
-export const MISSILE_PACK_QTY = 2;
+export const MISSILE_PACK_QTY = 1;
 export const MISSILE_PACK_COST_FLYS = 115;
 export const KILL_BONUS_FLYS = 45;
 export const FLYS_PER_COIN = 10;
 export const MAX_MAP_MISSILE_PICKUPS = 4;
 export const MIDGAME_AD_MIN_INTERVAL_MS = 150_000; // >= 2.5 minutes between forced midgame ads
-export const EMERGENCY_REVIVE_MIN_PROGRESS_PCT = 35;
+export const EMERGENCY_REVIVE_MIN_PROGRESS_PCT = 0;
 export const FREE_MAP_IDS: MapId[] = MAPS.filter((m) => m.isFree).map((m) => m.id);
 export const FREE_PLANE_IDS: PlaneId[] = PLANES.filter((p) => p.isFree).map((p) => p.id);
 
@@ -59,7 +59,8 @@ export const UNLOCK_ALL_FOR_TESTING = false;
 /** Temporary test flag: kept false so maps 4-10 follow league progression. */
 export const UNLOCK_ALL_MAPS_FOR_TESTING = false;
 
-const ARMOR_UPGRADE_BASE_COSTS = [150, 275, 440, 680, 980];
+export const ARMOR_BAR_COST_FLYS = 170;
+export const FULL_ARMOR_COST_FLYS = ARMOR_BAR_COST_FLYS * MAX_ARMOR_LEVEL; // 850 Flys (5 bars × 170)
 
 export function computeMapMissilePickupCount(
   courseLengthMeters: number,
@@ -93,6 +94,7 @@ export interface PilotSave {
   ammo: number;
   missileStock: number;
   armorLevels: Partial<Record<PlaneId, number>>; // 0..5 per plane
+  currentArmor?: Partial<Record<PlaneId, number>>; // consumable remaining armor per plane (0..maxArmor)
   missileRackBonus: Partial<Record<PlaneId, number>>;
   mapWins: Partial<Record<MapId, number>>;
   completedMissions: Partial<Record<MapId, boolean>>;
@@ -211,12 +213,15 @@ export interface RaceFinishInput {
   nearMisses?: number;
   barrelRolls?: number;
   finalArmorPct?: number;
+  remainingArmor?: number;
   finalHpPct?: number;
   boostTimeSec?: number;
   obstacleHits?: number;
   missilesCollected?: number;
   ammoUsed: number;
   missilesUsed: number;
+  /** Authoritative remaining purchased hangar missiles after the sortie (zero double-deduction with live spend) */
+  remainingPurchasedMissiles?: number;
   progressPct?: number;
   // Cargo Heist & Alien Scan fields
   cargoDelivered?: boolean;
@@ -230,7 +235,10 @@ export interface RaceFinishInput {
   reactorRemainingSec?: number;
   bossDefeated?: boolean;
   bossDamageDealt?: number;
+  bossArmorBrokenCount?: number;
   laserGatesCleared?: number;
+  markedTargetsDestroyed?: number;
+  missionFlysCollected?: number;
   riskRunWave?: number;
   riskRunCashedOut?: boolean;
   riskRunAccumulatedFlys?: number;
@@ -297,6 +305,7 @@ export function createDefaultSave(): PilotSave {
     ammo: 999,
     missileStock: 1,
     armorLevels: {},
+    currentArmor: {},
     missileRackBonus: {},
     mapWins: {},
     completedMissions: {},
@@ -470,6 +479,7 @@ export function loadPilotSave(): PilotSave {
         Math.max(1, getMaxMissileStockForPlane(selPlane))
       ),
       armorLevels: safeObj(parsed.armorLevels),
+      currentArmor: safeObj(parsed.currentArmor),
       missileRackBonus: safeObj(parsed.missileRackBonus),
       mapWins: safeObj(parsed.mapWins),
       completedMissions,
@@ -611,11 +621,50 @@ export function computePlaneCombatStats(planeId: PlaneId, save: PilotSave): Comp
   };
 }
 
-export function getArmorUpgradeCostFlys(planeId: PlaneId, currentLevel: number): number {
-  const p = getPlaneById(planeId);
-  const idx = Math.max(0, Math.min(ARMOR_UPGRADE_BASE_COSTS.length - 1, Math.floor(currentLevel)));
-  const tierFactor = 1 + (p.index - 1) * 0.08;
-  return Math.round((ARMOR_UPGRADE_BASE_COSTS[idx] * tierFactor) / 5) * 5;
+export function getArmorUpgradeCostFlys(_planeId?: PlaneId, _currentLevel?: number): number {
+  return ARMOR_BAR_COST_FLYS;
+}
+
+/**
+ * Consumable armor reserve for a specific spacecraft (just like missiles):
+ * - Undefined entry means the ship is fresh and starts at full maxArmor.
+ * - After any mission race or defeat, remaining armor (including 0 when broken) persists
+ *   across restarts and across all maps until the player buys armor again!
+ */
+export function getPlaneCurrentArmor(save: PilotSave, planeId: PlaneId): number {
+  const maxArmor = computePlaneCombatStats(planeId, save).maxArmor;
+  const saved = save.currentArmor?.[planeId];
+  if (typeof saved !== 'number' || !Number.isFinite(saved)) {
+    return maxArmor;
+  }
+  return Math.max(0, Math.min(maxArmor, Math.round(saved)));
+}
+
+/**
+ * Returns how many of the 5 armor bars (0..5) are currently filled for a spacecraft.
+ * - When armor is intact (curArmor >= maxArmor): equals armorLevel (0..5).
+ * - When armor took damage in combat (curArmor < maxArmor): proportional 20%-per-bar fill (0..4).
+ */
+export function getPlaneArmorFilledBars(save: PilotSave, planeId: PlaneId): number {
+  const stats = computePlaneCombatStats(planeId, save);
+  const curArmor = getPlaneCurrentArmor(save, planeId);
+  if (curArmor >= stats.maxArmor) {
+    return Math.min(MAX_ARMOR_LEVEL, Math.max(0, stats.armorLevel));
+  }
+  if (curArmor <= 0 || stats.maxArmor <= 0) return 0;
+  return Math.min(
+    MAX_ARMOR_LEVEL - 1,
+    Math.max(0, Math.floor((curArmor / stats.maxArmor) * MAX_ARMOR_LEVEL + 1e-6))
+  );
+}
+
+export function getArmorRepairCostFlys(save: PilotSave, planeId: PlaneId): number {
+  const stats = computePlaneCombatStats(planeId, save);
+  const curArmor = getPlaneCurrentArmor(save, planeId);
+  if (curArmor >= stats.maxArmor) return 0;
+  const filledBars = getPlaneArmorFilledBars(save, planeId);
+  const missingBars = Math.max(1, MAX_ARMOR_LEVEL - filledBars);
+  return missingBars * ARMOR_BAR_COST_FLYS;
 }
 
 /**
@@ -909,6 +958,29 @@ export function buyMissilePack(
 }
 
 /**
+ * Immediately persists spent purchased hangar missiles as they are fired in combat,
+ * so stock ALWAYS depletes regardless of win, defeat, crash, or mid-race quit/restart.
+ * Track-picked missiles are never persisted and can never increase hangar stock.
+ */
+export function consumePurchasedMissile(
+  save: PilotSave,
+  planeId: PlaneId,
+  nextRemaining?: number
+): PilotSave {
+  const cap = getMaxMissileStockForPlane(planeId);
+  const current = Math.min(cap, Math.max(0, save.missileStock));
+  const target =
+    typeof nextRemaining === 'number' && Number.isFinite(nextRemaining)
+      ? Math.max(0, Math.min(current, Math.round(nextRemaining)))
+      : Math.max(0, current - 1);
+  if (target === save.missileStock) return save;
+  return {
+    ...save,
+    missileStock: target,
+  };
+}
+
+/**
  * Rewarded Ad Hook #2: Free Full Missile Reload in Hangar/Tuning for 1 voluntary ad!
  */
 export function grantFreeMissileReloadAd(
@@ -934,33 +1006,108 @@ export function upgradePlaneArmor(
   save: PilotSave,
   planeId: PlaneId,
   lang: AppLang = save.lang ?? 'ru'
-): { save: PilotSave; ok: boolean; reason?: string } {
+): { save: PilotSave; ok: boolean; repaired?: boolean; reason?: string } {
   if (!isPlaneUnlockedByMissions(save, planeId)) {
     return {
       ok: false,
       save,
       reason:
         lang === 'en'
-          ? 'Unlock this aircraft via blueprint cards first'
-          : 'Сначала откройте этот корабль чертежами',
+          ? 'Unlock this aircraft via mission stars first'
+          : 'Сначала откройте этот корабль за звёзды',
     };
   }
+  const stats = computePlaneCombatStats(planeId, save);
+  const curArmor = getPlaneCurrentArmor(save, planeId);
   const lv = save.armorLevels[planeId] || 0;
-  if (lv >= MAX_ARMOR_LEVEL) {
+  const filledBars = getPlaneArmorFilledBars(save, planeId);
+
+  // Already 5/5 full armor
+  if (filledBars >= MAX_ARMOR_LEVEL && curArmor >= stats.maxArmor) {
     return { ok: false, save, reason: lang === 'en' ? 'Maximum armor reached' : 'Максимальная броня' };
   }
-  const cost = getArmorUpgradeCostFlys(planeId, lv);
+
+  // Every single bar of armor costs exactly 170 Flys (5 bars = 850 Flys full!)
+  const cost = ARMOR_BAR_COST_FLYS;
   if (save.flys < cost) {
     return { ok: false, save, reason: lang === 'en' ? 'Not enough Flys' : 'Недостаточно Flys' };
   }
+
+  const nextBars = Math.min(MAX_ARMOR_LEVEL, filledBars + 1);
+  const nextLv = Math.min(MAX_ARMOR_LEVEL, Math.max(lv, nextBars));
+  const nextSaveBase: PilotSave = {
+    ...save,
+    flys: save.flys - cost,
+    armorLevels: {
+      ...save.armorLevels,
+      [planeId]: nextLv,
+    },
+  };
+  const nextMaxArmor = computePlaneCombatStats(planeId, nextSaveBase).maxArmor;
+  const wasDamaged = curArmor < stats.maxArmor;
+  const nextCurrentArmor =
+    !wasDamaged || nextBars >= MAX_ARMOR_LEVEL
+      ? nextMaxArmor
+      : Math.min(
+          nextMaxArmor,
+          Math.max(curArmor + 1, Math.ceil((nextBars / MAX_ARMOR_LEVEL) * nextMaxArmor))
+        );
+
+  return {
+    ok: true,
+    repaired: wasDamaged,
+    save: {
+      ...nextSaveBase,
+      currentArmor: {
+        ...(save.currentArmor ?? {}),
+        [planeId]: nextCurrentArmor,
+      },
+    },
+  };
+}
+
+/**
+ * Defeat modal 850-Flys full armor purchase (5 bars × 170 Flys = 850 Flys):
+ * Upgrades armor level to MAX (5/5) AND restores consumable currentArmor to 100% full!
+ */
+export function buyFullArmorFromDefeat(
+  save: PilotSave,
+  planeId: PlaneId,
+  costFlys = FULL_ARMOR_COST_FLYS,
+  lang: AppLang = save.lang ?? 'ru'
+): { save: PilotSave; ok: boolean; reason?: string } {
+  const lv = save.armorLevels[planeId] || 0;
+  const maxArmor = computePlaneCombatStats(planeId, save).maxArmor;
+  const curArmor = getPlaneCurrentArmor(save, planeId);
+  if (lv >= MAX_ARMOR_LEVEL && curArmor >= maxArmor) {
+    return { ok: true, save };
+  }
+  if (save.flys < costFlys) {
+    return {
+      ok: false,
+      save,
+      reason:
+        lang === 'en'
+          ? `Need ${costFlys} Flys for armor`
+          : `Нужно ${costFlys} Flys для покупки брони`,
+    };
+  }
+  const upgradedSave: PilotSave = {
+    ...save,
+    flys: save.flys - costFlys,
+    armorLevels: {
+      ...save.armorLevels,
+      [planeId]: MAX_ARMOR_LEVEL,
+    },
+  };
+  const nextMaxArmor = computePlaneCombatStats(planeId, upgradedSave).maxArmor;
   return {
     ok: true,
     save: {
-      ...save,
-      flys: save.flys - cost,
-      armorLevels: {
-        ...save.armorLevels,
-        [planeId]: lv + 1,
+      ...upgradedSave,
+      currentArmor: {
+        ...(save.currentArmor ?? {}),
+        [planeId]: nextMaxArmor,
       },
     },
   };
@@ -1333,7 +1480,11 @@ export function evaluateRaceFinish(
     // Strictly cap missiles to the flown ship's physical bay (zero hidden stockpile/reserve!)
     const riskPlaneBayCap = getMaxMissileStockForPlane(input.planeId);
     const riskLoaded = Math.min(riskPlaneBayCap, Math.max(0, save.missileStock));
-    const baseMissilesAfter = Math.max(0, riskLoaded - Math.max(0, input.missilesUsed));
+    const baseMissilesAfter =
+      typeof input.remainingPurchasedMissiles === 'number' &&
+      Number.isFinite(input.remainingPurchasedMissiles)
+        ? Math.max(0, Math.min(riskPlaneBayCap, Math.round(input.remainingPurchasedMissiles)))
+        : Math.max(0, riskLoaded - Math.max(0, input.missilesUsed));
     const nextSave: PilotSave = {
       ...save,
       flys: save.flys + totalFlys,
@@ -1472,13 +1623,18 @@ export function evaluateRaceFinish(
     nearMisses: input.nearMisses ?? 0,
     obstacleHits: input.obstacleHits ?? 0,
     finalArmorPct: input.finalArmorPct ?? 0,
+    finalHpPct: input.finalHpPct ?? (input.survived ? 100 : 0),
     cargoDelivered: Boolean(input.cargoDelivered),
     generatorsDestroyed: input.generatorsDestroyed ?? 0,
     coresCollected: input.coresCollected ?? 0,
     reactorRemainingSec: input.reactorRemainingSec ?? (input.survived ? 8 : 0),
     bossDefeated: Boolean(input.bossDefeated),
     bossDamageDealt: input.bossDamageDealt ?? 0,
+    bossArmorBrokenCount: input.bossArmorBrokenCount,
     laserGatesCleared: input.laserGatesCleared ?? (input.stuntsPassed ?? 0),
+    markedTargetsDestroyed: input.markedTargetsDestroyed,
+    boostTimeSec: input.boostTimeSec ?? 0,
+    missionFlysCollected: input.missionFlysCollected ?? coinFlys,
   });
 
   const cargoMission = getCargoMissionByMapId(input.mapId);
@@ -1623,23 +1779,52 @@ export function evaluateRaceFinish(
   // Unlock aircraft #4..#10 STRICTLY via earned Stars ★ along the Star Road (zero ad abuse!)
   const nextOwnedPlanes = new Set<PlaneId>(save.ownedPlanes);
   const newlyUnlockedPlaneIds: PlaneId[] = [];
-  let bonusMissileReserve = 0;
 
   for (const p of PLANES) {
     if (nextOwnedPlanes.has(p.id)) continue;
     if (p.isFree || totalStarsAfter >= getRequiredStarsForPlane(p.id)) {
       nextOwnedPlanes.add(p.id);
       newlyUnlockedPlaneIds.push(p.id);
-      if (p.hasMissiles) {
-        bonusMissileReserve = Math.max(bonusMissileReserve, p.baseMissileCapacity);
-      }
     }
   }
 
-  // Strictly deduct spent missiles from the flown ship's physical bay (zero hidden stockpile!)
+  // Strictly deduct spent purchased missiles from the flown ship's physical bay (zero hidden stockpile,
+  // zero free refills on defeat/finish/unlock, and track pickups NEVER count toward hangar stock!)
   const planeBayCap = getMaxMissileStockForPlane(input.planeId);
   const loadedForSortie = Math.min(planeBayCap, Math.max(0, save.missileStock));
-  const baseMissilesAfter = Math.max(0, loadedForSortie - Math.max(0, input.missilesUsed));
+  const baseMissilesAfter = isFreeFlight
+    ? save.missileStock
+    : typeof input.remainingPurchasedMissiles === 'number' &&
+      Number.isFinite(input.remainingPurchasedMissiles)
+    ? Math.max(0, Math.min(planeBayCap, Math.round(input.remainingPurchasedMissiles)))
+    : Math.max(0, loadedForSortie - Math.max(0, input.missilesUsed));
+
+  // Persist consumable armor wear across races & maps (just like spent missiles!):
+  // If ship was destroyed -> 0 armor; otherwise keep whatever armor survived the race!
+  const nextCurrentArmor: Partial<Record<PlaneId, number>> = { ...(save.currentArmor ?? {}) };
+  if (!isFreeFlight) {
+    const planeMaxArmor = computePlaneCombatStats(input.planeId, save).maxArmor;
+    if (!input.survived) {
+      nextCurrentArmor[input.planeId] = 0;
+    } else if (
+      typeof input.remainingArmor === 'number' &&
+      Number.isFinite(input.remainingArmor)
+    ) {
+      nextCurrentArmor[input.planeId] = Math.max(
+        0,
+        Math.min(planeMaxArmor, Math.round(input.remainingArmor))
+      );
+    } else if (
+      typeof input.finalArmorPct === 'number' &&
+      Number.isFinite(input.finalArmorPct)
+    ) {
+      nextCurrentArmor[input.planeId] = Math.max(
+        0,
+        Math.min(planeMaxArmor, Math.round((input.finalArmorPct / 100) * planeMaxArmor))
+      );
+    }
+  }
+
   const nextSave: PilotSave = {
     ...save,
     flys: save.flys + totalFlysWithModuleBonus,
@@ -1647,7 +1832,8 @@ export function evaluateRaceFinish(
     ownedMaps: Array.from(nextOwnedMaps),
     collectedCards: cardRoll.nextCollected,
     synthesisShards: save.synthesisShards + cardRoll.totalShardsGained,
-    missileStock: Math.min(MAX_MISSILE_STOCK, Math.max(baseMissilesAfter, bonusMissileReserve)),
+    missileStock: Math.min(MAX_MISSILE_STOCK, Math.max(0, baseMissilesAfter)),
+    currentArmor: nextCurrentArmor,
     totalKills: save.totalKills + input.kills,
     racesCompleted: save.racesCompleted + 1,
     completedMissions: nextCompletedMissions,
@@ -1663,10 +1849,7 @@ export function evaluateRaceFinish(
       nextBest !== undefined ? { ...save.bestTimesSec, [input.mapId]: nextBest } : save.bestTimesSec,
   };
 
-  const canEmergencyRevive =
-    !input.survived &&
-    !isFreeFlight &&
-    (input.progressPct ?? 0) >= EMERGENCY_REVIVE_MIN_PROGRESS_PCT;
+  const canEmergencyRevive = !input.survived && !isFreeFlight;
 
   return {
     save: nextSave,
