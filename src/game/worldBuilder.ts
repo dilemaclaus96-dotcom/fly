@@ -84,6 +84,13 @@ export interface ObstacleNode {
   cloudRadius?: number;
   isElectricHazard?: boolean;
   electricRadius?: number;
+  solidMeshes?: Array<{
+    obj: THREE.Object3D;
+    radius: number;
+    isLava?: boolean;
+    isMine?: boolean;
+    isElectric?: boolean;
+  }>;
 }
 
 export interface AnimatedArrowNode {
@@ -1089,6 +1096,13 @@ function buildBiomeObstacle(
 
   let isElectricHazard = false;
   let electricRadius: number | undefined;
+  const solidMeshes: Array<{
+    obj: THREE.Object3D;
+    radius: number;
+    isLava?: boolean;
+    isMine?: boolean;
+    isElectric?: boolean;
+  }> = [];
 
   const makeMovingRock = (radius: number, seed: number, mat: THREE.Material = pickMeteorMat(seed)) => {
     if (map.index === 5 && mats.map5JellyShared) {
@@ -1108,6 +1122,7 @@ function buildBiomeObstacle(
         mine.rotation.set(seed * 0.5, seed * 0.8, seed * 0.3);
         spinPivots.push(mine);
       }
+      solidMeshes.push({ obj: mine, radius: radius * 1.05, isMine: true });
       return mine;
     }
     if (map.index === 7 && mats.map7ElectricShared) {
@@ -1120,6 +1135,7 @@ function buildBiomeObstacle(
       const orb = createElectricChargeOrb(mats.map7ElectricShared, seed, orbRadius);
       orb.rotation.set(seed * 0.4, seed * 0.7, seed * 0.3);
       spinPivots.push(orb);
+      solidMeshes.push({ obj: orb, radius: orbRadius * 0.94, isElectric: true });
       return orb;
     }
     if (map.index === 8 && mats.map8JunkShared) {
@@ -1129,6 +1145,7 @@ function buildBiomeObstacle(
       const junk = createSpaceJunkAssembly(mats.map8JunkShared, seed, radius * junkScale, 'satellite');
       junk.rotation.set(seed * 0.6, seed * 0.9, seed * 0.4);
       spinPivots.push(junk);
+      solidMeshes.push({ obj: junk, radius: radius * junkScale * 0.85 });
       return junk;
     }
     if (map.index === 9 && mats.map9IceShared) {
@@ -1138,20 +1155,25 @@ function buildBiomeObstacle(
       const iceRock = createIceMeteoriteAssembly(mats.map9IceShared, seed, radius * iceScale);
       iceRock.rotation.set(seed * 0.7, seed * 1.1, seed * 0.4);
       spinPivots.push(iceRock);
+      solidMeshes.push({ obj: iceRock, radius: radius * iceScale * 0.88 });
       return iceRock;
     }
     if (map.index === 10 && mats.map10LavaShared) {
       if (Math.abs(Math.floor(seed)) % 2 === 0) {
-        return createPureMoltenLavaMass(mats.map10LavaShared, seed, radius * 1.04);
+        const lava = createPureMoltenLavaMass(mats.map10LavaShared, seed, radius * 1.04);
+        solidMeshes.push({ obj: lava, radius: radius * 0.98, isLava: true });
+        return lava;
       }
       const cooled = createCooledMagmaStone(mats.map10LavaShared, seed, radius * 1.08);
       cooled.rotation.set(seed * 0.7, seed * 1.1, seed * 0.4);
       spinPivots.push(cooled);
+      solidMeshes.push({ obj: cooled, radius: radius * 0.98 });
       return cooled;
     }
     const rock = new THREE.Mesh(createHazardAsteroidGeo(seed, radius), mat);
     rock.rotation.set(seed * 0.7, seed * 1.1, seed * 0.4);
     spinPivots.push(rock);
+    solidMeshes.push({ obj: rock, radius: radius * 0.92 });
     return rock;
   };
   void rockMat;
@@ -1234,6 +1256,7 @@ function buildBiomeObstacle(
     cloudRadius,
     isElectricHazard,
     electricRadius,
+    solidMeshes,
   };
 }
 

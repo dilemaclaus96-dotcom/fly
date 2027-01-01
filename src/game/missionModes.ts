@@ -136,22 +136,22 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     contractId: 'shield_breach',
     finishKind: 'energy_barrier',
     accentHex: '#f43f5e',
-    badgeRu: 'ОХОТА НА ТУРЕЛИ',
-    badgeEn: 'TURRET HUNT',
-    titleRu: 'Зачистка турелей',
-    titleEn: 'Turret Takedown',
-    briefRu: 'Сбей ракетами [ЛКМ/E] 3 стреляющие турели на трассе и долети до финиша!',
-    briefEn: 'Destroy 3 firing laser turrets with missiles [LMB/E] and reach the finish!',
-    hudLabelRu: 'ТУРЕЛИ',
-    hudLabelEn: 'TURRETS',
-    star1Ru: 'Сбей 1 турель и долети до финиша',
-    star1En: 'Destroy 1 turret and reach the finish',
-    star2Ru: 'Уничтожь 3 турели и долети до финиша',
-    star2En: 'Destroy 3 turrets and reach the finish',
-    star3Ru: 'Уничтожь 3 турели и приди первым или вторым',
-    star3En: 'Destroy 3 turrets and finish 1st or 2nd',
+    badgeRu: 'ВОЗДУШНЫЙ БОЙ',
+    badgeEn: 'DOGFIGHT',
+    titleRu: 'Сбей 2 соперников',
+    titleEn: 'Down 2 Rivals',
+    briefRu: 'Соперники открывают плотный огонь! Сбей ракетами [ЛКМ/E] 2 вражеских корабля и приди на подиум (Топ-3)!',
+    briefEn: 'Rivals open heavy fire! Shoot down 2 enemy ships with missiles [LMB/E] and finish on the podium (Top-3)!',
+    hudLabelRu: 'СБИТО',
+    hudLabelEn: 'KILLS',
+    star1Ru: 'Сбей 1 соперника и долети до финиша',
+    star1En: 'Destroy 1 rival and reach the finish',
+    star2Ru: 'Сбей 2 соперников и приди в топ-3',
+    star2En: 'Destroy 2 rivals and finish Top-3',
+    star3Ru: 'Сбей 2 соперников и приди первым или вторым',
+    star3En: 'Destroy 2 rivals and finish 1st or 2nd',
     enableCargoHeist: false,
-    generatorsRequired: 3,
+    generatorsRequired: 2,
     coresRequired: 0,
     reactorStartSec: 0,
     reactorRingBonusSec: 0,
@@ -270,18 +270,18 @@ export const MISSION_CONTRACTS: MissionContractDef[] = [
     accentHex: '#a855f7',
     badgeRu: 'БОЕВОЙ ВЫЛЕТ',
     badgeEn: 'COMBAT STRIKE',
-    titleRu: 'Сбей 3 врагов',
-    titleEn: 'Destroy 3 Targets',
-    briefRu: 'Сбей ракетами [ЛКМ/E] 3 вражеских корабля или турели в грозовом секторе и долети до финиша!',
-    briefEn: 'Shoot down 3 enemy ships or turrets with missiles [LMB/E] across the storm sector and finish!',
+    titleRu: 'Сбей 3 соперников',
+    titleEn: 'Destroy 3 Rivals',
+    briefRu: 'Сбей ракетами [ЛКМ/E] 3 вражеских корабля в грозовом секторе и приди в топ-3!',
+    briefEn: 'Shoot down 3 rival ships with missiles [LMB/E] across the storm sector and finish Top-3!',
     hudLabelRu: 'СБИТО',
     hudLabelEn: 'KILLS',
-    star1Ru: 'Сбей 1 врага и долети до финиша',
-    star1En: 'Destroy 1 target and finish',
-    star2Ru: 'Сбей 3 врагов или турели и долети до финиша',
-    star2En: 'Destroy 3 ships or turrets and finish',
-    star3Ru: 'Сбей 3 врагов и приди первым или вторым',
-    star3En: 'Destroy 3 targets and finish 1st or 2nd',
+    star1Ru: 'Сбей 1 соперника и долети до финиша',
+    star1En: 'Destroy 1 rival and finish',
+    star2Ru: 'Сбей 3 соперников и приди в топ-3',
+    star2En: 'Destroy 3 rivals and finish Top-3',
+    star3Ru: 'Сбей 3 соперников и приди первым или вторым',
+    star3En: 'Destroy 3 rivals and finish 1st or 2nd',
     enableCargoHeist: false,
     generatorsRequired: 0,
     coresRequired: 3,
@@ -490,16 +490,17 @@ export function evaluateMissionContractStars(
       };
     }
     case 'shield_breach': {
-      const gens = Math.max(0, m.generatorsDestroyed);
-      const s1 = finished && gens >= 1;
-      const s2 = finished && gens >= c.generatorsRequired;
-      const s3 = s2 && m.placement <= 2;
+      const kills = Math.max(0, m.kills);
+      const req = Math.max(1, c.generatorsRequired);
+      const s1 = finished && kills >= 1;
+      const s2 = finished && kills >= req && m.placement <= 3;
+      const s3 = finished && kills >= req && m.placement <= 2;
       const stars: 0 | 1 | 2 | 3 = s3 ? 3 : s2 ? 2 : s1 ? 1 : 0;
       return {
         stars,
         primaryCompleted: stars >= 1,
-        objectiveCurrent: Math.min(c.generatorsRequired, gens),
-        objectiveTarget: c.generatorsRequired,
+        objectiveCurrent: Math.min(req, kills),
+        objectiveTarget: req,
       };
     }
     case 'meteor_storm': {
@@ -542,8 +543,8 @@ export function evaluateMissionContractStars(
     case 'core_evac': {
       const kills = Math.max(0, m.kills);
       const s1 = finished && kills >= 1;
-      const s2 = finished && kills >= c.coresRequired;
-      const s3 = s2 && m.placement <= 2;
+      const s2 = finished && kills >= c.coresRequired && m.placement <= 3;
+      const s3 = finished && kills >= c.coresRequired && m.placement <= 2;
       const stars: 0 | 1 | 2 | 3 = s3 ? 3 : s2 ? 2 : s1 ? 1 : 0;
       return {
         stars,

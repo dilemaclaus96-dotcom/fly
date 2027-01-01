@@ -38,6 +38,7 @@ import {
   getMissionContractByMapId,
   MISSION_CONTRACTS,
 } from './missionModes';
+import { resolveSolidAsteroidCollision } from './obstaclePhysics';
 
 test('Initial progression opens 3 starter ships (#1-#3) & League I (Maps 1-3) while locking League II+ & #4-#10 behind Stars', () => {
   const save = createDefaultSave();
@@ -229,43 +230,22 @@ test('All 10 maps have escalating durations (36s..108s), 10 unique 3D finishes, 
   assert.equal(isPlaneUnlockedByMissions(tdRes.save, 'yastreb_m'), false, 'Test Drive must NOT unlock ship');
   assert.equal(isMapUnlocked(tdRes.save, 'glacier'), false, 'Test Drive must NOT unlock League II');
 
-  // Map 3 Turret Takedown: zero "генератор" jargon — 3 turrets + Top-2 earns 3★
+  // Map 3 Dogfight: zero turret-hunting or generator jargon — strictly harder than Map 2 (2 rival kills + Top-3/Top-2!)
   const map3Contract = getMissionContractByMapId('alpine');
-  assert.equal(/генератор/i.test(map3Contract.titleRu + map3Contract.briefRu + map3Contract.hudLabelRu), false);
-  const s3 = evaluateMissionContractStars('alpine', {
+  assert.equal(/генератор|турел/i.test(map3Contract.titleRu + map3Contract.briefRu + map3Contract.hudLabelRu), false);
+  assert.equal(
+    MISSION_CONTRACTS.every((c) => !/турел/i.test(c.titleRu + c.briefRu + c.hudLabelRu)),
+    true,
+    'No mission should require hunting turrets'
+  );
+  const s3Base = {
     survived: true,
     reachedFinish: true,
-    placement: 2,
     finishTimeSec: 52,
-    kills: 3,
     stuntsPassed: 4,
     nearMisses: 2,
     obstacleHits: 0,
     finalArmorPct: 60,
-    cargoDelivered: false,
-    generatorsDestroyed: 3,
-    coresCollected: 0,
-    reactorRemainingSec: 0,
-    bossDefeated: false,
-    bossDamageDealt: 0,
-    laserGatesCleared: 0,
-  });
-  assert.equal(s3.stars, 3);
-  assert.equal(s3.primaryCompleted, true);
-
-  // Map 7 Combat Strike: zero fake crystals — 3 enemy/turret kills + Top-2 earns 3★
-  const map7Contract = getMissionContractByMapId('neon_city');
-  assert.equal(/энергоядр|эвакуация ядер/i.test(map7Contract.titleRu + map7Contract.briefRu + map7Contract.hudLabelRu), false);
-  const s7 = evaluateMissionContractStars('neon_city', {
-    survived: true,
-    reachedFinish: true,
-    placement: 2,
-    finishTimeSec: 70,
-    kills: 3,
-    stuntsPassed: 0,
-    nearMisses: 0,
-    obstacleHits: 0,
-    finalArmorPct: 50,
     cargoDelivered: false,
     generatorsDestroyed: 0,
     coresCollected: 0,
@@ -273,6 +253,24 @@ test('All 10 maps have escalating durations (36s..108s), 10 unique 3D finishes, 
     bossDefeated: false,
     bossDamageDealt: 0,
     laserGatesCleared: 0,
+  };
+  assert.equal(evaluateMissionContractStars('alpine', { ...s3Base, kills: 0, placement: 1 }).stars, 0);
+  assert.equal(evaluateMissionContractStars('alpine', { ...s3Base, kills: 1, placement: 4 }).stars, 1);
+  assert.equal(evaluateMissionContractStars('alpine', { ...s3Base, kills: 2, placement: 4 }).stars, 1);
+  assert.equal(evaluateMissionContractStars('alpine', { ...s3Base, kills: 2, placement: 3 }).stars, 2);
+  const s3 = evaluateMissionContractStars('alpine', { ...s3Base, kills: 2, placement: 2 });
+  assert.equal(s3.stars, 3);
+  assert.equal(s3.primaryCompleted, true);
+
+  // Map 7 Combat Strike: zero fake crystals & zero turrets — 3 rival kills + Top-3/Top-2
+  const map7Contract = getMissionContractByMapId('neon_city');
+  assert.equal(/энергоядр|эвакуация ядер|турел/i.test(map7Contract.titleRu + map7Contract.briefRu + map7Contract.hudLabelRu), false);
+  const s7 = evaluateMissionContractStars('neon_city', {
+    ...s3Base,
+    placement: 2,
+    finishTimeSec: 70,
+    kills: 3,
+    finalArmorPct: 50,
   });
   assert.equal(s7.stars, 3);
 
@@ -384,4 +382,38 @@ test('1,000-run virtual balance simulation confirms escalating difficulty, real 
 
   // Risk Run EV stays exciting
   assert.ok(report.riskRunAvgCashoutWave >= 1.8 && report.riskRunAvgFlysPerRun >= 300);
+});
+
+test('Solid 3D asteroid swept-sphere collision blocks pass-through at 1,010 km/h and cleanly deflects ship outside rock surface', () => {
+  // 1. Direct penetration pushes ship strictly outside rockRadius + shipRadius
+  const direct = resolveSolidAsteroidCollision(0, 0, 18, 0, 0, 4, 0, 0, 0, 10, 3.2);
+  assert.equal(direct.hit, true);
+  assert.ok(
+    Math.hypot(direct.outX, direct.outY, direct.outZ) >= 13.2 + 1.8,
+    'Ship must be pushed strictly outside combined radius'
+  );
+  assert.ok(direct.outZ > 0, 'Head-on entry from +Z must bounce off +Z front face, not teleport behind rock');
+
+  // 2. High-speed anti-tunneling sweep (1,010 km/h frame jumping 50m straight through a 10m asteroid)
+  const fastSweep = resolveSolidAsteroidCollision(0, 0, 25, 0, 0, -25, 0, 0, 0, 10, 3.2);
+  assert.equal(fastSweep.hit, true);
+  assert.ok(
+    Math.hypot(fastSweep.outX, fastSweep.outY, fastSweep.outZ) >= 13.2 + 1.8,
+    'Fast sweep must detect rock and push ship outside surface'
+  );
+  assert.ok(
+    fastSweep.outZ > 0,
+    'High-speed head-on impact must rebound off approaching front/shoulder face, never pop out far side'
+  );
+
+  // 3. Glancing shoulder swipe deflects sideways cleanly along +X
+  const glance = resolveSolidAsteroidCollision(11, 0, 20, 11, 0, -20, 0, 0, 0, 10, 3.2);
+  assert.equal(glance.hit, true);
+  assert.ok(glance.outX >= 14.5, 'Glancing swipe at +X shoulder must push cleanly out to +X');
+
+  // 4. Safe pass outside rockRadius + shipRadius returns hit=false and untouched coordinates
+  const miss = resolveSolidAsteroidCollision(18, 0, 20, 18, 0, -20, 0, 0, 0, 10, 3.2);
+  assert.equal(miss.hit, false);
+  assert.equal(miss.outX, 18);
+  assert.equal(miss.outZ, -20);
 });

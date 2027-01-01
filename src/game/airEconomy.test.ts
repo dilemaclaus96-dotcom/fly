@@ -271,37 +271,62 @@ test('first 3 aircraft start owned, planes #4-#10 cannot be bought with Flys and
   assert.equal(afterStats.missileCarryCap, 4);
 });
 
-test('missile stock caps at native bay on Plane #3 and unlocks buying up to 10 starting from Plane #4', () => {
-  assert.equal(MAX_MISSILE_STOCK, 10);
+test('missile stock strictly caps at each ship physical bay capacity (1, 2, or 4 — zero 10-missile reserve)', () => {
+  assert.equal(MAX_MISSILE_STOCK, 4);
+  for (const plane of PLANES) {
+    assert.equal(
+      getMaxMissileStockForPlane(plane.id),
+      plane.baseMissileCapacity,
+      `Ship ${plane.id} must cap purchasable missiles strictly at baseMissileCapacity (${plane.baseMissileCapacity})`
+    );
+  }
   assert.equal(getMaxMissileStockForPlane('strizh_1'), 1);
   assert.equal(getMaxMissileStockForPlane('korsar_2'), 2);
   assert.equal(getMaxMissileStockForPlane('typhoon_s'), 2);
-  assert.equal(getMaxMissileStockForPlane('yastreb_m'), 10);
+  assert.equal(getMaxMissileStockForPlane('yastreb_m'), 4);
+  assert.equal(getMaxMissileStockForPlane('thunder_s'), 2);
+  assert.equal(getMaxMissileStockForPlane('sokol_x_gold'), 4);
 
   let save = createDefaultSave();
   save.flys = 2000;
   save.missileStock = 0;
 
-  // Plane #3 (Typhoon) caps missile stock at its 2-missile bay
+  // Plane #1 (Vega) caps strictly at 1 missile
+  const cap1 = buyMissilePack(save, 'strizh_1');
+  assert.equal(cap1.ok, true);
+  assert.equal(cap1.save.missileStock, 1);
+  assert.equal(buyMissilePack(cap1.save, 'strizh_1').ok, false);
+
+  // Plane #3 (Kestrel) caps strictly at its 2-missile bay
   const cap3 = buyMissilePack(save, 'typhoon_s');
   assert.equal(cap3.ok, true);
   assert.equal(cap3.save.missileStock, 2);
   assert.equal(buyMissilePack(cap3.save, 'typhoon_s').ok, false);
 
-  // Starting from Plane #4 (Yastreb), missile stock can be stocked all the way up to 10!
+  // Plane #4 (Altair) caps strictly at its 4-missile bay (NEVER 10!)
   save = cap3.save;
-  while (save.missileStock < MAX_MISSILE_STOCK) {
-    const prev = save.missileStock;
-    const res = buyMissilePack(save, 'yastreb_m');
-    assert.equal(res.ok, true);
-    assert.equal(res.save.missileStock, Math.min(MAX_MISSILE_STOCK, prev + MISSILE_PACK_QTY));
-    save = res.save;
-  }
-  assert.equal(save.missileStock, 10);
+  const cap4 = buyMissilePack(save, 'yastreb_m');
+  assert.equal(cap4.ok, true);
+  assert.equal(cap4.save.missileStock, 4);
 
-  const overCap = buyMissilePack(save, 'yastreb_m');
+  const overCap = buyMissilePack(cap4.save, 'yastreb_m');
   assert.equal(overCap.ok, false);
-  assert.equal(overCap.save.missileStock, 10);
+  assert.equal(overCap.save.missileStock, 4);
+
+  // Spending all 4 missiles on Altair empties the bay to 0/4 (zero hidden reserve!)
+  const afterAllSpent = evaluateRaceFinish(cap4.save, {
+    mapId: 'canyon',
+    planeId: 'yastreb_m',
+    placement: 2,
+    finishTimeSec: 44.0,
+    survived: true,
+    reachedFinish: true,
+    kills: 2,
+    ringsPassed: 8,
+    ammoUsed: 0,
+    missilesUsed: 4,
+  });
+  assert.equal(afterAllSpent.save.missileStock, 0);
 });
 
 test('podium awards bonus Flys and collected Flys coins always reward players even on non-podium runs', () => {
@@ -970,9 +995,9 @@ test('CrazyGames multi-video rewarded packs remove flys_18000, enforce step prog
 
   const w3 = purchaseFlysPack(w2.save, 'flys_3500');
   assert.equal(w3.completed, true);
-  assert.equal(w3.flysGranted, 1150);
-  assert.equal(w3.missilesGranted, 6);
-  assert.equal(w3.save.flys, progSave.flys + 1150);
+  assert.equal(w3.flysGranted, 1250);
+  assert.equal(w3.missilesGranted, 3);
+  assert.equal(w3.save.flys, progSave.flys + 1250);
   assert.equal(w3.save.adPackProgress.flys_3500, undefined);
 
   const doubled = grantAdBonusFlys(w3.save, 140);
@@ -1476,7 +1501,7 @@ test('track missile pickups stay strictly <= 4 across all maps and never accumul
   const save = { ...createDefaultSave(), missileStock: 4 };
   const collectedOnly = evaluateRaceFinish(save, {
     mapId: 'canyon',
-    planeId: 'typhoon_s',
+    planeId: 'yastreb_m',
     placement: 1,
     finishTimeSec: 46.2,
     survived: true,
@@ -1496,7 +1521,7 @@ test('track missile pickups stay strictly <= 4 across all maps and never accumul
   // Firing Hangar stock and then picking up track missiles must still deduct used Hangar rockets (no refund!)
   const spentTwoHangar = evaluateRaceFinish(save, {
     mapId: 'canyon',
-    planeId: 'typhoon_s',
+    planeId: 'yastreb_m',
     placement: 2,
     finishTimeSec: 47.0,
     survived: true,

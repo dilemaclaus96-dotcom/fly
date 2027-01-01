@@ -1852,3 +1852,154 @@ export function selectPortalShapeKind(
   return SCULPTED_PORTALS[idx];
 }
 
+export interface SolidAsteroidCollisionResult {
+  hit: boolean;
+  outX: number;
+  outY: number;
+  outZ: number;
+  nx: number;
+  ny: number;
+  nz: number;
+  contactX: number;
+  contactY: number;
+  contactZ: number;
+}
+
+/**
+ * True 3D swept-segment vs sphere collision against solid space asteroids, mines,
+ * ice meteorites, and lava masses. Prevents high-speed tunneling and computes a
+ * clean outward surface push so spacecraft physically bounce off rocks instead of
+ * flying straight through them.
+ */
+export function resolveSolidAsteroidCollision(
+  prevX: number,
+  prevY: number,
+  prevZ: number,
+  currX: number,
+  currY: number,
+  currZ: number,
+  rockX: number,
+  rockY: number,
+  rockZ: number,
+  rockRadius: number,
+  shipRadius = 3.2
+): SolidAsteroidCollisionResult {
+  const combinedR = Math.max(1.5, rockRadius) + Math.max(1.0, shipRadius);
+  const segX = currX - prevX;
+  const segY = currY - prevY;
+  const segZ = currZ - prevZ;
+  const segLenSq = segX * segX + segY * segY + segZ * segZ;
+
+  // Closest point along the ship's motion segment [prev -> curr] to the rock center
+  let t = 1;
+  if (segLenSq > 1e-6) {
+    t =
+      ((rockX - prevX) * segX + (rockY - prevY) * segY + (rockZ - prevZ) * segZ) /
+      segLenSq;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+  }
+
+  const nearX = prevX + segX * t;
+  const nearY = prevY + segY * t;
+  const nearZ = prevZ + segZ * t;
+  const dx = nearX - rockX;
+  const dy = nearY - rockY;
+  const dz = nearZ - rockZ;
+  const distSq = dx * dx + dy * dy + dz * dz;
+
+  if (distSq > combinedR * combinedR) {
+    return {
+      hit: false,
+      outX: currX,
+      outY: currY,
+      outZ: currZ,
+      nx: 0,
+      ny: 1,
+      nz: 0,
+      contactX: rockX,
+      contactY: rockY,
+      contactZ: rockZ,
+    };
+  }
+
+  // Compute outward deflection normal so the ship ALWAYS rebounds off the front/grazed face
+  // and NEVER teleports through to the far side of an asteroid at high speed!
+  const nearDist = Math.sqrt(distSq);
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+
+  if (t < 1 && nearDist < combinedR * 0.28) {
+    // High-speed near-head-on sweep: deflect cleanly off the approaching front/shoulder face
+    let fnx = prevX - rockX;
+    let fny = prevY - rockY;
+    let fnz = prevZ - rockZ;
+    const fLen = Math.hypot(fnx, fny, fnz);
+    if (fLen > 1e-4) {
+      fnx /= fLen;
+      fny /= fLen;
+      fnz /= fLen;
+    } else {
+      fnx = 0;
+      fny = 1;
+      fnz = 0;
+    }
+
+    let snx = 0;
+    let sny = 0;
+    let snz = 0;
+    if (nearDist > 1e-3) {
+      snx = dx / nearDist;
+      sny = dy / nearDist;
+      snz = dz / nearDist;
+    } else {
+      const horizLen = Math.hypot(-segZ, segX);
+      if (horizLen > 1e-4) {
+        snx = -segZ / horizLen;
+        snz = segX / horizLen;
+      } else {
+        sny = 1;
+      }
+    }
+
+    nx = fnx + snx * 0.42;
+    ny = fny + sny * 0.42;
+    nz = fnz + snz * 0.42;
+  } else if (nearDist > 1e-4) {
+    // Glancing swipe or front-half penetration: push cleanly outward along closest-point normal
+    nx = dx / nearDist;
+    ny = dy / nearDist;
+    nz = dz / nearDist;
+  } else {
+    nx = prevX - rockX;
+    ny = prevY - rockY;
+    nz = prevZ - rockZ;
+  }
+
+  const nLen = Math.hypot(nx, ny, nz);
+  if (nLen < 1e-4) {
+    nx = 0;
+    ny = 1;
+    nz = 0;
+  } else {
+    nx /= nLen;
+    ny /= nLen;
+    nz /= nLen;
+  }
+
+  const pushDist = combinedR + 1.85;
+  return {
+    hit: true,
+    outX: rockX + nx * pushDist,
+    outY: rockY + ny * pushDist,
+    outZ: rockZ + nz * pushDist,
+    nx,
+    ny,
+    nz,
+    contactX: rockX + nx * rockRadius,
+    contactY: rockY + ny * rockRadius,
+    contactZ: rockZ + nz * rockRadius,
+  };
+}
+

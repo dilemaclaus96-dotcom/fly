@@ -29,7 +29,6 @@ import {
   isMapUnlocked,
   isPlaneUnlockedByMissions,
   MAX_ARMOR_LEVEL,
-  MAX_MISSILE_STOCK,
   MISSILE_PACK_COST_FLYS,
   MISSILE_PACK_QTY,
   PilotSave,
@@ -404,6 +403,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
   const clampedStock =
     stockCapForPlane > 0 ? Math.min(stockCapForPlane, Math.max(0, save.missileStock)) : 0;
   const stockFull = stockCapForPlane > 0 && clampedStock >= stockCapForPlane;
+  const missileBuyAddQty = Math.min(MISSILE_PACK_QTY, Math.max(0, stockCapForPlane - clampedStock));
 
   return (
     <div
@@ -1246,9 +1246,9 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                             </div>
                             <p className="text-[11px] text-zinc-400">
                               {ui.missileReserveSubtitle(
-                                stats.missileCarryCap,
+                                stockCapForPlane,
                                 stats.salvoSize,
-                                stockCapForPlane < MAX_MISSILE_STOCK
+                                false
                               )}
                             </p>
                           </div>
@@ -1266,7 +1266,7 @@ export const AirTitleScreen: React.FC<AirTitleScreenProps> = ({
                           ) : (
                             <>
                               <span>
-                                +{MISSILE_PACK_QTY} · {MISSILE_PACK_COST_FLYS}
+                                +{missileBuyAddQty} · {MISSILE_PACK_COST_FLYS}
                               </span>
                               <FlysCoin size="xs" />
                             </>

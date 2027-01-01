@@ -70,6 +70,7 @@ import {
   getDynamicObstacleOffsets,
   getMapDifficultyProfile,
   getTrackSurpriseEvents,
+  resolveSolidAsteroidCollision,
   selectDistinctRivalModelIndices,
 } from './obstaclePhysics';
 import {
@@ -808,6 +809,7 @@ export class AirRaceEngine {
 
   // True 3D Free-Flight State (unrestricted flight in any direction)
   private playerFreePos = new THREE.Vector3();
+  private prevPlayerFreePos = new THREE.Vector3();
   private playerYaw = 0;
   private playerPitch = 0;
   private playerYawVel = 0;
@@ -2387,12 +2389,14 @@ export class AirRaceEngine {
     this.hp = this.stats.maxHp;
     this.ammo = ammoReserve;
     this.startAmmo = ammoReserve;
+    const planeBayCap = Math.max(0, this.planeDef.baseMissileCapacity);
+    const hangarLoaded = Math.min(planeBayCap, Math.max(0, missileStock));
     const bonusModMissiles = isFreeFlight ? 0 : this.stats.moduleBonuses?.extraStartingMissiles ?? 0;
     this.raceMissiles =
       !isFreeFlight && this.stats.hasMissiles
-        ? Math.min(this.stats.missileCarryCap, missileStock + bonusModMissiles)
+        ? Math.min(this.stats.missileCarryCap, hangarLoaded + bonusModMissiles)
         : 0;
-    this.startMissiles = this.raceMissiles;
+    this.startMissiles = hangarLoaded;
     this.tempPickedMissiles = bonusModMissiles;
     this.hangarMissilesFired = 0;
     this.missileCooldown = 0;
@@ -2958,15 +2962,8 @@ export class AirRaceEngine {
       !primaryTarget && !fallbackTurret
         ? this.lockedDrone || this.findBestForwardDrone().drone
         : null;
-    const isShieldBreach =
-      this.gameMode === 'missions' &&
-      getMissionContractByMapId(this.mapDef.id).contractId === 'shield_breach';
-    // Strictly honor deliberate turret lock (aiming at a turret locks it!) or Map 3 shield_breach;
-    // otherwise default cleanly to the locked rival ship when one exists.
-    const prioritizeTurret =
-      Boolean(this.lockedTurret) ||
-      (isShieldBreach && Boolean(fallbackTurret)) ||
-      (Boolean(fallbackTurret) && !primaryTarget);
+    // Enemy rival ships ALWAYS take #1 priority; only fire at turrets when no rival target is locked/in range!
+    const prioritizeTurret = Boolean(this.lockedTurret) && !primaryTarget;
 
     const lateralOffsets = launchCount >= 2 ? [-1.95, 1.95] : [0];
 
@@ -3845,6 +3842,7 @@ export class AirRaceEngine {
     const startFwd = computeForwardFromYawPitch(this.playerYaw, this.playerPitch);
     this.playerForward.set(startFwd.x, startFwd.y, startFwd.z).normalize();
     this.camSmoothForward.copy(this.playerForward);
+    this.prevPlayerFreePos.copy(this.playerFreePos);
   }
 
   private syncPlayerFromCorridor(worldSpeedUnits = 150): void {
@@ -4744,7 +4742,8 @@ export class AirRaceEngine {
     if (this.world.finishLandmark) {
       const finContract = getMissionContractByMapId(this.mapDef.id);
       this.world.finishLandmark.update(this.hangarClock, this.playerT, {
-        generatorsDestroyed: this.generatorsDestroyed,
+        generatorsDestroyed:
+          finContract.contractId === 'shield_breach' ? this.kills : this.generatorsDestroyed,
         generatorsRequired: finContract.generatorsRequired,
       });
     }
@@ -5121,6 +5120,7 @@ export class AirRaceEngine {
       dt,
     });
 
+    this.prevPlayerFreePos.copy(this.playerFreePos);
     this.playerFreePos.set(nextFlight.x, nextFlight.y, nextFlight.z);
     if (stormAero) {
       this.playerFreePos.x += stormAero.gustVelX * dt * 0.12;
@@ -5183,6 +5183,11 @@ export class AirRaceEngine {
 
     // 3b. Active Mission Props, Holo-Card Capsules, Reactor/Elimination Timers & Risk Run Portals
     if (this.updateMissionMechanics(dt, rawDt)) {
+      return;
+    }
+
+    // 3c. Swept 3D Solid Asteroid & Rock Collision — physically deflects ship outside EVERY rock mesh!
+    if (this.checkSolidAsteroidCollisions()) {
       return;
     }
 
@@ -5587,24 +5592,10 @@ export class AirRaceEngine {
       ? `d:${this.lockedDrone.spec.id}`
       : null;
     const canLock = this.gameMode !== 'free_flight' && (this.stats.hasMissiles || this.raceMissiles > 0);
-    const isShieldBreach =
-      this.gameMode === 'missions' &&
-      getMissionContractByMapId(this.mapDef.id).contractId === 'shield_breach';
-    // Aiming your nose directly at a turret (dot >= 0.90) locks that turret intuitively without affecting steering!
-    const aimedTurretRes = canLock ? this.findBestForwardTurret(0.90, 540) : { turret: null, distM: 0 };
-    const turretRes = canLock ? this.findBestForwardTurret(0.78, 480) : { turret: null, distM: 0 };
+    // Enemy rival ships ALWAYS take #1 missile lock priority over static turrets!
     const lockRes = canLock ? this.findBestLockTarget() : { rival: null, distM: 0 };
-    if (aimedTurretRes.turret) {
-      this.lockedTurret = aimedTurretRes.turret;
-      this.lockedTarget = null;
-      this.lockedDrone = null;
-      this.lockedDistM = aimedTurretRes.distM;
-    } else if (isShieldBreach && turretRes.turret) {
-      this.lockedTurret = turretRes.turret;
-      this.lockedTarget = null;
-      this.lockedDrone = null;
-      this.lockedDistM = turretRes.distM;
-    } else if (lockRes.rival) {
+    const turretRes = canLock && !lockRes.rival ? this.findBestForwardTurret(0.84, 480) : { turret: null, distM: 0 };
+    if (lockRes.rival) {
       this.lockedTarget = lockRes.rival;
       this.lockedTurret = null;
       this.lockedDrone = null;
@@ -5805,6 +5796,235 @@ export class AirRaceEngine {
         }
       }
     }
+  }
+
+  private checkSolidAsteroidCollisions(): boolean {
+    if (!this.playerRig || this.mode !== 'playing') return false;
+    const shipRadius = 3.2;
+    const px0 = this.prevPlayerFreePos.x;
+    const py0 = this.prevPlayerFreePos.y;
+    const pz0 = this.prevPlayerFreePos.z;
+    let px1 = this.playerFreePos.x;
+    let py1 = this.playerFreePos.y;
+    let pz1 = this.playerFreePos.z;
+
+    let hitAny = false;
+    let hitIsLava = false;
+    let hitIsMine = false;
+    let hitIsElectric = false;
+    let hitNx = 0;
+    let hitNy = 1;
+    let hitNz = 0;
+    let hitContactX = px1;
+    let hitContactY = py1;
+    let hitContactZ = pz1;
+
+    // 1. Check all solid 3D encounter rock/mine/orb/ice/lava meshes built by worldBuilder
+    for (let i = 0; i < this.world.obstacles.length; i++) {
+      const obs = this.world.obstacles[i];
+      if (!obs.group.visible || !obs.solidMeshes || obs.solidMeshes.length === 0) continue;
+      if (obs.group.position.distanceToSquared(this.playerFreePos) > 240 * 240) continue;
+      obs.group.updateMatrixWorld(true);
+      for (let j = 0; j < obs.solidMeshes.length; j++) {
+        const entry = obs.solidMeshes[j];
+        if (!entry.obj.visible) continue;
+        entry.obj.getWorldPosition(_v1);
+        const col = resolveSolidAsteroidCollision(
+          px0,
+          py0,
+          pz0,
+          px1,
+          py1,
+          pz1,
+          _v1.x,
+          _v1.y,
+          _v1.z,
+          entry.radius,
+          shipRadius
+        );
+        if (col.hit) {
+          px1 = col.outX;
+          py1 = col.outY;
+          pz1 = col.outZ;
+          hitAny = true;
+          hitIsLava = hitIsLava || Boolean(entry.isLava);
+          hitIsMine = hitIsMine || Boolean(entry.isMine);
+          hitIsElectric = hitIsElectric || Boolean(entry.isElectric);
+          hitNx = col.nx;
+          hitNy = col.ny;
+          hitNz = col.nz;
+          hitContactX = col.contactX;
+          hitContactY = col.contactY;
+          hitContactZ = col.contactZ;
+        }
+      }
+    }
+
+    // 2. Check all solid 3D corridor & asteroid-belt rocks spawned by spaceEnvironment
+    const beltRocks = this.worldGroup.userData.solidAsteroids as
+      | Array<{ obj: THREE.Object3D; radius: number; isLava?: boolean; isMine?: boolean }>
+      | undefined;
+    if (beltRocks) {
+      for (let i = 0; i < beltRocks.length; i++) {
+        const entry = beltRocks[i];
+        if (!entry.obj.visible) continue;
+        const pos = entry.obj.position;
+        const cullR = entry.radius + 95;
+        const dxC = px1 - pos.x;
+        const dyC = py1 - pos.y;
+        const dzC = pz1 - pos.z;
+        if (dxC * dxC + dyC * dyC + dzC * dzC > cullR * cullR) continue;
+        const col = resolveSolidAsteroidCollision(
+          px0,
+          py0,
+          pz0,
+          px1,
+          py1,
+          pz1,
+          pos.x,
+          pos.y,
+          pos.z,
+          entry.radius,
+          shipRadius
+        );
+        if (col.hit) {
+          px1 = col.outX;
+          py1 = col.outY;
+          pz1 = col.outZ;
+          hitAny = true;
+          hitIsLava = hitIsLava || Boolean(entry.isLava);
+          hitIsMine = hitIsMine || Boolean(entry.isMine);
+          hitIsElectric = hitIsElectric || this.mapDef.index === 7;
+          hitNx = col.nx;
+          hitNy = col.ny;
+          hitNz = col.nz;
+          hitContactX = col.contactX;
+          hitContactY = col.contactY;
+          hitContactZ = col.contactZ;
+        }
+      }
+    }
+
+    if (!hitAny) return false;
+
+    // ALWAYS physically resolve ship outside the solid rock surface so zero pass-through is possible!
+    this.playerFreePos.set(px1, py1, pz1);
+    if (this.gameMode !== 'free_flight') {
+      this.projectFreePosToSpline();
+    } else {
+      const dxF = this.playerFreePos.x - this.freeFlightOrigin.x;
+      const dyF = this.playerFreePos.y - this.freeFlightOrigin.y;
+      const dzF = this.playerFreePos.z - this.freeFlightOrigin.z;
+      this.offsetX =
+        dxF * this.freeFlightRight.x + dyF * this.freeFlightRight.y + dzF * this.freeFlightRight.z;
+      this.offsetY =
+        dxF * this.freeFlightUp.x + dyF * this.freeFlightUp.y + dzF * this.freeFlightUp.z;
+    }
+
+    // Gentle outward deflection nudge so the ship visibly ricochets off the rock surface
+    _right.crossVectors(this.playerForward, WORLD_UP);
+    if (_right.lengthSq() < 1e-4) _right.set(1, 0, 0);
+    _right.normalize();
+    const sideDot = hitNx * _right.x + hitNy * _right.y + hitNz * _right.z;
+    this.playerYawVel = THREE.MathUtils.clamp(this.playerYawVel - sideDot * 0.95, -2.4, 2.4);
+    this.playerPitchVel = THREE.MathUtils.clamp(this.playerPitchVel + hitNy * 0.65, -1.8, 1.8);
+
+    // Impact sparks & wobble feedback
+    _v2.set(hitContactX, hitContactY, hitContactZ);
+    if (this.gameMode === 'free_flight') {
+      if (this.obstacleHitCooldown <= 0) {
+        this.obstacleHitCooldown = 0.55;
+        this.speedKmh = Math.max(this.stats.topSpeedKmh * 0.72, this.speedKmh * 0.84);
+        this.hitFlash = 'armor';
+        this.hitFlashTimer = 0.24;
+        this.cameraTrauma = Math.min(0.7, this.cameraTrauma + 0.45);
+        this.hitWobbleTime = 0;
+        this.hitWobbleStrength = 0.16;
+        this.hitWobbleDirection = sideDot >= 0 ? 1 : -1;
+        this.spawnExplosion(_v2, false);
+        this.audio.playExplosion(false);
+      }
+      return false;
+    }
+
+    // Respect brief post-hit / revive invulnerability window for damage while keeping 100% solid bounce above
+    if (this.obstacleHitCooldown > 0 || this.reviveInvulnTimer > 0) {
+      return false;
+    }
+
+    this.obstacleHitsCount++;
+    this.obstacleHitCooldown = 0.68;
+    this.flowBonusKmh *= 0.55;
+    this.speedKmh = Math.max(this.stats.topSpeedKmh * 0.78, this.speedKmh * 0.86);
+    this.hitWobbleTime = 0;
+    this.hitWobbleStrength = 0.185;
+    this.hitWobbleDirection = sideDot >= 0 ? 1 : -1;
+    this.spawnExplosion(_v2, hitIsMine || hitIsLava);
+
+    if (hitIsElectric) {
+      this.triggerElectricShock(_v2, 0.85, false);
+    }
+
+    const t = getEngineStrings(this.lang);
+    const pan = THREE.MathUtils.clamp(-sideDot * 0.7, -0.85, 0.85);
+
+    if (this.energyShieldReady) {
+      this.energyShieldReady = false;
+      this.hitFlash = 'armor';
+      this.hitFlashTimer = 0.26;
+      this.cameraTrauma = Math.min(0.8, this.cameraTrauma + 0.45);
+      this.audio.playArmorHit(true, pan, true);
+      this.showBanner(
+        this.lang === 'en' ? 'ENERGY SHIELD ABSORBED IMPACT!' : 'ЭНЕРГОЩИТ ПОГЛОТИЛ УДАР!',
+        'cyan',
+        1.35
+      );
+      this.emitHud();
+      return false;
+    }
+
+    const diffProfile = getMapDifficultyProfile(
+      this.mapDef.difficultyTier ?? Math.min(10, this.mapDef.index)
+    );
+    const rawDamage = hitIsLava
+      ? 34
+      : hitIsMine
+      ? 32
+      : Math.round(24 * diffProfile.damageScale);
+    const prevArmor = this.armor;
+    const dmgRes = applyIncomingDamage(this.armor, this.hp, rawDamage);
+    this.armor = dmgRes.nextArmor;
+    this.hp = dmgRes.nextHp;
+    if (dmgRes.hpLost > 0) {
+      this.fireSeed = (this.fireSeed * 1664525 + 1013904223) & 0xffff;
+    }
+    this.hitFlash = dmgRes.armorLost > 0 ? 'armor' : 'hull';
+    this.hitFlashTimer = 0.30;
+    this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.7);
+
+    if (dmgRes.destroyed) {
+      this.applyFreeFlightTransform();
+      this.spawnExplosion(this.playerFreePos, true);
+      this.audio.playExplosion(true);
+      this.showBanner(t.obstacleHit, 'rose', 1.8);
+      this.emitHud();
+      this.finishRace(false, false);
+      return true;
+    }
+
+    if (prevArmor > 0 && dmgRes.nextArmor === 0) {
+      this.audio.playArmorBreak(pan);
+      this.showBanner(t.armorBroken, 'rose', 1.5);
+    } else {
+      this.audio.playArmorHit(dmgRes.nextArmor > 0, pan, true);
+      this.showBanner(
+        this.lang === 'en' ? 'ASTEROID IMPACT!' : 'СТОЛКНОВЕНИЕ С АСТЕРОИДОМ!',
+        'rose',
+        1.25
+      );
+    }
+    this.emitHud();
+    return false;
   }
 
   private checkObstacles(): boolean {
@@ -7186,12 +7406,8 @@ export class AirRaceEngine {
       const currZ = m.mesh.position.z;
 
       const destroyTurret = (turret: BuiltWorld['turrets'][number]): void => {
-        const isShieldBreachMission =
-          this.gameMode === 'missions' &&
-          getMissionContractByMapId(this.mapDef.id).contractId === 'shield_breach';
-        // Standard missiles destroy turrets in 2 hits (1 hit on Shield Breach or with Heavy Warhead x1.65)!
-        const turretDmg =
-          isShieldBreachMission || (this.stats.moduleBonuses?.bossDamageMul ?? 1) >= 1.5 ? 2 : 1;
+        // Standard missiles destroy turrets in 2 hits (1 hit with Heavy Warhead x1.65)
+        const turretDmg = (this.stats.moduleBonuses?.bossDamageMul ?? 1) >= 1.5 ? 2 : 1;
         turret.hp = Math.max(0, turret.hp - turretDmg);
 
         if (turret.hp > 0) {
@@ -7211,7 +7427,6 @@ export class AirRaceEngine {
 
         turret.alive = false;
         turret.group.visible = false;
-        this.kills++;
         this.generatorsDestroyed++;
         this.encounterBonusFlys += 25;
         const killNitro = this.stats.moduleBonuses?.killNitroBonus ?? 0;
@@ -7231,14 +7446,7 @@ export class AirRaceEngine {
         }
         this.spawnExplosion(turret.pos, true);
         this.audio.playExplosion(true);
-        const contract = getMissionContractByMapId(this.mapDef.id);
-        const bannerMsg =
-          this.gameMode === 'missions' && contract.contractId === 'shield_breach'
-            ? this.lang === 'en'
-              ? `TURRET DESTROYED (${this.generatorsDestroyed}/${contract.generatorsRequired})!`
-              : `ТУРЕЛЬ УНИЧТОЖЕНА (${this.generatorsDestroyed}/${contract.generatorsRequired})!`
-            : getEngineStrings(this.lang).turretDestroyed;
-        this.showBanner(bannerMsg, 'gold', 1.6);
+        this.showBanner(getEngineStrings(this.lang).turretDestroyed, 'gold', 1.6);
         this.emitHud();
       };
 
@@ -7887,7 +8095,7 @@ export class AirRaceEngine {
               : 'ЗАХВАТИ ГРУЗ';
           break;
         case 'shield_breach':
-          missionObjectiveText = `${locContract.hudLabel}: ${this.generatorsDestroyed}/${contract.generatorsRequired}`;
+          missionObjectiveText = `${locContract.hudLabel}: ${this.kills}/${contract.generatorsRequired}`;
           break;
         case 'meteor_storm':
           missionObjectiveText = `${locContract.hudLabel}: ${this.obstacleHitsCount}`;

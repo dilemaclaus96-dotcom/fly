@@ -37,7 +37,7 @@ import {
 export const SAVE_KEY = 'sky_afterburner_v2_flys';
 export const MAX_ARMOR_LEVEL = 5;
 export const MAX_AMMO_CAP = 1500;
-export const MAX_MISSILE_STOCK = 10;
+export const MAX_MISSILE_STOCK = 4;
 export const AMMO_PACK_QTY = 150;
 export const AMMO_PACK_COST_FLYS = 65;
 export const MISSILE_PACK_QTY = 2;
@@ -295,7 +295,7 @@ export function createDefaultSave(): PilotSave {
     selectedMapId: 'canyon',
     selectedMode: 'missions',
     ammo: 999,
-    missileStock: 4,
+    missileStock: 1,
     armorLevels: {},
     missileRackBonus: {},
     mapWins: {},
@@ -463,7 +463,12 @@ export function loadPilotSave(): PilotSave {
       selectedMapId: selMap,
       selectedMode: selMode,
       ammo: safeInt(parsed.ammo, def.ammo, 0, MAX_AMMO_CAP),
-      missileStock: safeInt(parsed.missileStock, def.missileStock, 0, MAX_MISSILE_STOCK),
+      missileStock: safeInt(
+        parsed.missileStock,
+        def.missileStock,
+        0,
+        Math.max(1, getMaxMissileStockForPlane(selPlane))
+      ),
       armorLevels: safeObj(parsed.armorLevels),
       missileRackBonus: safeObj(parsed.missileRackBonus),
       mapWins: safeObj(parsed.mapWins),
@@ -575,7 +580,7 @@ export function savePilotSave(save: PilotSave): void {
 export function getMaxMissileStockForPlane(planeId: PlaneId): number {
   const p = getPlaneById(planeId);
   if (!p.hasMissiles) return 0;
-  return p.index >= 4 ? MAX_MISSILE_STOCK : p.baseMissileCapacity;
+  return p.baseMissileCapacity;
 }
 
 export function computePlaneCombatStats(planeId: PlaneId, save: PilotSave): ComputedCombatStats {
@@ -584,7 +589,7 @@ export function computePlaneCombatStats(planeId: PlaneId, save: PilotSave): Comp
   const moduleBonuses = computeModuleBonuses(save.equippedModules);
   const baseCarryCap = p.hasMissiles ? p.baseMissileCapacity : 0;
   const missileCarryCap =
-    baseCarryCap > 0 ? Math.min(MAX_MISSILE_STOCK, baseCarryCap + moduleBonuses.extraStartingMissiles) : 0;
+    baseCarryCap > 0 ? baseCarryCap + moduleBonuses.extraStartingMissiles : 0;
   const rawArmor = p.baseArmor + armorLv * 20;
   const maxArmor = Math.round(rawArmor * (1 + moduleBonuses.armorBonusPct));
   const topSpeedKmh = Math.round(p.baseSpeedKmh * (1 + moduleBonuses.speedBonusPct));
@@ -879,18 +884,15 @@ export function buyMissilePack(
           : 'Ракеты открываются с 3-го самолёта «Кречет»',
     };
   }
-  if (save.missileStock >= cap) {
+  const current = Math.min(cap, Math.max(0, save.missileStock));
+  if (current >= cap) {
     return {
       ok: false,
       save,
       reason:
-        cap < MAX_MISSILE_STOCK
-          ? lang === 'en'
-            ? `Stock full (${cap}/${cap}). Up to 10 missiles from 4th «Altair»`
-            : `Запас полон (${cap}/${cap}). До 10 ракет с 4-го «Альтаир»`
-          : lang === 'en'
-          ? `Missile stock full (${MAX_MISSILE_STOCK}/${MAX_MISSILE_STOCK})`
-          : `Запас ракет полон (${MAX_MISSILE_STOCK}/${MAX_MISSILE_STOCK})`,
+        lang === 'en'
+          ? `Missile bay full (${cap}/${cap})`
+          : `Отсек ракет полон (${cap}/${cap})`,
     };
   }
   if (save.flys < MISSILE_PACK_COST_FLYS) {
@@ -901,7 +903,7 @@ export function buyMissilePack(
     save: {
       ...save,
       flys: save.flys - MISSILE_PACK_COST_FLYS,
-      missileStock: Math.min(cap, save.missileStock + MISSILE_PACK_QTY),
+      missileStock: Math.min(cap, current + MISSILE_PACK_QTY),
     },
   };
 }
@@ -914,9 +916,10 @@ export function grantFreeMissileReloadAd(
   planeId: PlaneId = save.selectedPlaneId,
   nowMs = Date.now()
 ): { save: PilotSave; granted: number } {
-  const cap = Math.max(getMaxMissileStockForPlane(planeId), getPlaneById(planeId).baseMissileCapacity);
-  const nextStock = Math.max(save.missileStock, Math.min(MAX_MISSILE_STOCK, cap));
-  const granted = Math.max(0, nextStock - save.missileStock);
+  const cap = getMaxMissileStockForPlane(planeId);
+  const current = Math.min(cap, Math.max(0, save.missileStock));
+  const nextStock = cap;
+  const granted = Math.max(0, nextStock - current);
   return {
     granted,
     save: {
@@ -1248,6 +1251,8 @@ export function purchaseFlysPack(save: PilotSave, packId: string, nowMs = Date.n
   if (nextWatched >= required) {
     delete nextProgress[packId];
     const missilesGranted = pack.bonusMissiles || 0;
+    const planeCap = Math.max(1, getMaxMissileStockForPlane(save.selectedPlaneId));
+    const currentForPlane = Math.min(planeCap, Math.max(0, save.missileStock));
     return {
       ok: true,
       completed: true,
@@ -1259,7 +1264,7 @@ export function purchaseFlysPack(save: PilotSave, packId: string, nowMs = Date.n
         ...save,
         adPackProgress: nextProgress,
         flys: save.flys + pack.flysGrant,
-        missileStock: Math.min(MAX_MISSILE_STOCK, save.missileStock + missilesGranted),
+        missileStock: Math.min(planeCap, currentForPlane + missilesGranted),
         lastRewardedAdAtMs: nowMs,
       },
     };
@@ -1325,14 +1330,17 @@ export function evaluateRaceFinish(
     const totalFlys = outcome.keptFlys + moduleBonusFlys;
 
     // Combat modules are purchased strictly with Flys — zero free module drops in Risk Run!
-    const baseMissilesAfter = Math.max(0, save.missileStock - Math.max(0, input.missilesUsed));
+    // Strictly cap missiles to the flown ship's physical bay (zero hidden stockpile/reserve!)
+    const riskPlaneBayCap = getMaxMissileStockForPlane(input.planeId);
+    const riskLoaded = Math.min(riskPlaneBayCap, Math.max(0, save.missileStock));
+    const baseMissilesAfter = Math.max(0, riskLoaded - Math.max(0, input.missilesUsed));
     const nextSave: PilotSave = {
       ...save,
       flys: save.flys + totalFlys,
       ownedPlanes: save.ownedPlanes,
       collectedCards: save.collectedCards,
       synthesisShards: save.synthesisShards,
-      missileStock: Math.min(MAX_MISSILE_STOCK, baseMissilesAfter),
+      missileStock: Math.min(riskPlaneBayCap, baseMissilesAfter),
       totalKills: save.totalKills + input.kills,
       racesCompleted: save.racesCompleted + 1,
       riskRunBestWave: Math.max(save.riskRunBestWave ?? 0, cashedOut ? wave : Math.max(0, wave - 1)),
@@ -1628,7 +1636,10 @@ export function evaluateRaceFinish(
     }
   }
 
-  const baseMissilesAfter = Math.max(0, save.missileStock - Math.max(0, input.missilesUsed));
+  // Strictly deduct spent missiles from the flown ship's physical bay (zero hidden stockpile!)
+  const planeBayCap = getMaxMissileStockForPlane(input.planeId);
+  const loadedForSortie = Math.min(planeBayCap, Math.max(0, save.missileStock));
+  const baseMissilesAfter = Math.max(0, loadedForSortie - Math.max(0, input.missilesUsed));
   const nextSave: PilotSave = {
     ...save,
     flys: save.flys + totalFlysWithModuleBonus,
@@ -1854,7 +1865,7 @@ export function getCrashRecommendation(
             needsMissiles ? ' and reload your missile rack' : ''
           } to skyrocket survival.`
         : `Сильный огонь на трассе ${map.index}! Прокачайте броню${
-            needsMissiles ? ' и пополните запас ракет' : ''
+            needsMissiles ? ' и загрузите ракеты на борт' : ''
           } — это резко повысит шанс победы.`,
       ctaLabel: en ? 'ARMOR & MISSILES' : 'БРОНЯ И РАКЕТЫ',
       secondaryArmorLabel: en ? 'AIRCRAFT' : 'КОРАБЛИ',
@@ -1875,7 +1886,7 @@ export function getCrashRecommendation(
       message: needsMissiles
         ? en
           ? 'Armor Lv+1 and a full missile rack dramatically raise win odds! Upgrade both in Tuning.'
-          : 'Броня + полный запас ракет резко повышают шанс пройти карту! Прокачайте их в Тюнинге.'
+          : 'Броня + полный боезапас ракет резко повышают шанс пройти карту! Прокачайте их в Тюнинге.'
         : en
         ? 'Your armor broke before the portal. Upgrade armor in Tuning and equip Energy Shield!'
         : 'Броня не выдержала до портала. Прокачайте броню в Тюнинге и поставьте модуль «Энергощит»!',
@@ -1897,10 +1908,10 @@ export function getCrashRecommendation(
       suggestMissiles: true,
       targetHangarStep: 'tuning',
       estimatedWinBoostPct: 20,
-      title: en ? 'FULL MISSILES (+20% WIN CHANCE)' : 'ПОЛНЫЙ ЗАПАС РАКЕТ (+20% К ПОБЕДЕ)',
+      title: en ? 'FULL MISSILES (+20% WIN CHANCE)' : 'ПОЛНЫЙ БОЕЗАПАС РАКЕТ (+20% К ПОБЕДЕ)',
       message: en
-        ? 'Armor is maxed — reload full missiles in Tuning to blast turrets and bosses cleanly!'
-        : 'Броня максимальна — пополните ракеты в Тюнинге, чтобы сбивать турели и боссов!',
+        ? 'Armor is maxed — load full missiles in Tuning to take down rivals and bosses cleanly!'
+        : 'Броня максимальна — загрузите ракеты в Тюнинге, чтобы уверенно сбивать соперников и боссов!',
       ctaLabel: en ? 'RELOAD MISSILES' : 'ЗАРЯДИТЬ РАКЕТЫ',
     };
   }

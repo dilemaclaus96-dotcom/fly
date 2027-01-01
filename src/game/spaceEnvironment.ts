@@ -3024,6 +3024,7 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
   // Track placed asteroid centers AND keep a generous guaranteed clear zone around the cargo platform & crate!
   const cargoAnchor = computeCargoPlatformAnchor(map, spline);
   const placedAsteroids: Array<{ pos: THREE.Vector3; rad: number }> = [];
+  const solidAsteroids: Array<{ obj: THREE.Object3D; radius: number; isLava?: boolean; isMine?: boolean }> = [];
   const hasClearance = (pos: THREE.Vector3, rad: number, extraGap = 75) => {
     const cargoSafeDist = rad + 195 + 42; // platform half-diagonal (~68m) + approach margin + max orbital sway
     if (
@@ -3035,8 +3036,8 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
     return placedAsteroids.every((a) => a.pos.distanceTo(pos) > a.rad + rad + extraGap);
   };
 
-  // 1. Hero Near-Corridor Moving & Tumbling Asteroids (Map 8 gets 42 broken aerospace satellite modules + separate 160-piece 1:1 human-scale household stream!)
-  const nearCount = map.index === 8 ? 42 : 18;
+  // 1. Hero Near-Corridor Moving & Tumbling Asteroids (Map 4 gets extra asteroid storm rocks; Map 8 gets 42 broken aerospace satellite modules!)
+  const nearCount = map.index === 8 ? 42 : map.index === 4 ? 26 : 18;
   for (let i = 0; i < nearCount; i++) {
     const t =
       map.index === 8
@@ -3062,8 +3063,10 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
       const lateralDist =
         map.index === 8
           ? 34 + Math.min(28, radius * 0.85) + random() * 155
+          : map.index === 4 && i % 3 === 0
+          ? 24 + Math.min(24, radius * 0.85) + random() * 90
           : 92 + radius * 1.45 + random() * 260;
-      const verticalOff = map.index === 8 ? (random() - 0.48) * 118 : (random() - 0.48) * 195;
+      const verticalOff = map.index === 8 ? (random() - 0.48) * 118 : map.index === 4 && i % 3 === 0 ? (random() - 0.48) * 68 : (random() - 0.48) * 195;
       const cand = point
         .clone()
         .addScaledVector(right, side * lateralDist)
@@ -3081,6 +3084,7 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
     const sz = radius * (0.82 + random() * 0.42);
 
     let rock: THREE.Object3D;
+    let effectiveCollisionRadius = Math.max(sx, sy, sz) * 0.88;
     if (map.index === 3 && map3GasShared && i % 2 === 1) {
       // Map 3: Replace blue cryo-ice meteorites with AAA+ Pressurized Exploding Gas Meteorites!
       const periodSec = 5.4 + (i % 4) * 0.95;
@@ -3091,12 +3095,14 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
       const jellyRad = Math.min(34, Math.max(12, radius * 0.94));
       rock = createJellyfishAssembly(map5JellyShared, 500 + i * 3, jellyRad);
       map5JellyHazards.push({ obj: rock, radius: jellyRad });
+      effectiveCollisionRadius = 0;
     } else if (map.index === 6 && map6MineShared) {
       const mineRad = Math.min(26, Math.max(8, radius * 0.72));
       rock =
         i % 2 === 0
           ? createBlinkingFiveDotMine(map6MineShared, 600 + i, mineRad)
           : createSpikedNavalMine(map6MineShared, 600 + i, mineRad);
+      effectiveCollisionRadius = mineRad * 0.94;
     } else if (map.index === 7 && map7ElectricShared) {
       // Map 7: Wide 4-tier realistic size variety from nimble 4.2m shards up to huge 60m charged boulders!
       const orbRad =
@@ -3108,6 +3114,7 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
           ? 24.0 + random() * 13.0
           : 44.0 + random() * 20.0;
       rock = createElectricChargeOrb(map7ElectricShared, 700 + i, orbRad);
+      effectiveCollisionRadius = orbRad * 0.90;
       map7ElectricOrbs.push({
         obj: rock,
         node: {
@@ -3135,6 +3142,7 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
           : 23.0 + random() * 11.0;
       // Large orbital wreckage strictly uses realistic aerospace broken satellite/rocket components!
       rock = createSpaceJunkAssembly(map8JunkShared, 810 + i, junkRad, 'satellite');
+      effectiveCollisionRadius = junkRad * 0.88;
     } else if (map.index === 9 && map9IceShared) {
       // Map 9: Dramatic varied sharp ice crystal sizes from 5.5m shards up to GIANT 90m frozen monolith spires!
       const iceRad =
@@ -3146,12 +3154,14 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
           ? 34.0 + random() * 16.0
           : 62.0 + random() * 30.0;
       rock = createIceMeteoriteAssembly(map9IceShared, 900 + i * 5, iceRad);
+      effectiveCollisionRadius = iceRad * 0.86;
     } else if (map.index === 10 && map10LavaShared) {
       const lavaRad = Math.min(28, Math.max(9, radius * 0.72));
       rock =
         i % 2 === 0
           ? createPureMoltenLavaMass(map10LavaShared, 1000 + i, lavaRad)
           : createCooledMagmaStone(map10LavaShared, 1000 + i, lavaRad);
+      effectiveCollisionRadius = lavaRad * 0.90;
     } else {
       const mat = pickMaterial(i);
       const geo =
@@ -3161,6 +3171,14 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
       const mesh = new THREE.Mesh(geo, mat);
       mesh.scale.set(sx, sy, sz);
       rock = mesh;
+    }
+    if (effectiveCollisionRadius > 0) {
+      solidAsteroids.push({
+        obj: rock,
+        radius: effectiveCollisionRadius,
+        isLava: map.index === 10 && i % 2 === 0,
+        isMine: map.index === 6,
+      });
     }
     rock.position.copy(basePos);
     const isMap5Jelly = map.index === 5 && Boolean(map5JellyShared);
@@ -3283,6 +3301,7 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
     const sz = radius * (0.85 + random() * 0.38);
 
     let rock: THREE.Object3D;
+    let beltColRad = Math.max(sx, sy, sz) * 0.88;
     if (map.index === 3 && map3GasShared && (i + 1) % 2 === 1) {
       const periodSec = 6.2 + (i % 4) * 1.05;
       const phaseOffset = (i * 1.85 + 2.1) % periodSec;
@@ -3291,31 +3310,37 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
       const jellyRad = Math.min(48, Math.max(16, radius * 0.90));
       rock = createJellyfishAssembly(map5JellyShared, 600 + i * 5, jellyRad);
       map5JellyHazards.push({ obj: rock, radius: jellyRad });
+      beltColRad = 0;
     } else if (map.index === 6 && map6MineShared) {
       const mineRad = Math.min(34, Math.max(12, radius * 0.65));
       rock =
         (i + 1) % 2 === 0
           ? createBlinkingFiveDotMine(map6MineShared, 650 + i, mineRad)
           : createSpikedNavalMine(map6MineShared, 650 + i, mineRad);
+      beltColRad = mineRad * 0.94;
     } else if (map.index === 7 && map7ElectricShared) {
       const orbRad =
         i % 3 === 0 ? 44 + random() * 28 : i % 3 === 1 ? 18 + random() * 14 : 6.0 + random() * 6.5;
       rock = createElectricChargeOrb(map7ElectricShared, 780 + i, orbRad);
+      beltColRad = orbRad * 0.90;
     } else if (map.index === 8 && map8JunkShared) {
       const junkRad =
         i % 3 === 0 ? 34 + random() * 20 : i % 3 === 1 ? 14 + random() * 10 : 6.0 + random() * 5.5;
       rock = createSpaceJunkAssembly(map8JunkShared, 851 + i * 5, junkRad, 'satellite');
+      beltColRad = junkRad * 0.88;
     } else if (map.index === 9 && map9IceShared) {
       // Include GIANT towering distant ice crystal monoliths (up to 125m!) alongside small/medium crystals
       const iceRad =
         i % 3 === 0 ? 78 + random() * 44 : i % 3 === 1 ? 28 + random() * 18 : 10 + random() * 10;
       rock = createIceMeteoriteAssembly(map9IceShared, 950 + i * 7, iceRad);
+      beltColRad = iceRad * 0.86;
     } else if (map.index === 10 && map10LavaShared) {
       const lavaRad = Math.min(34, Math.max(12, radius * 0.66));
       rock =
         (i + 1) % 2 === 0
           ? createPureMoltenLavaMass(map10LavaShared, 1050 + i, lavaRad)
           : createCooledMagmaStone(map10LavaShared, 1050 + i, lavaRad);
+      beltColRad = lavaRad * 0.90;
     } else {
       const mat = pickMaterial(i + 1);
       const geo =
@@ -3325,6 +3350,14 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
       const mesh = new THREE.Mesh(geo, mat);
       mesh.scale.set(sx, sy, sz);
       rock = mesh;
+    }
+    if (beltColRad > 0) {
+      solidAsteroids.push({
+        obj: rock,
+        radius: beltColRad,
+        isLava: map.index === 10 && (i + 1) % 2 === 0,
+        isMine: map.index === 6,
+      });
     }
     rock.position.copy(basePos);
     const isMap5BeltJelly = map.index === 5 && Boolean(map5JellyShared);
@@ -3402,6 +3435,9 @@ function addAsteroidBelt(map: MapDef, spline: THREE.CatmullRomCurve3, worldGroup
   }
   if (map7ElectricOrbs.length > 0) {
     worldGroup.userData.electricOrbs = map7ElectricOrbs;
+  }
+  if (solidAsteroids.length > 0) {
+    worldGroup.userData.solidAsteroids = solidAsteroids;
   }
 }
 

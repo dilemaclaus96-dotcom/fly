@@ -307,7 +307,7 @@ export const MODULE_CARDS: CollectibleCardDef[] = MODULE_SEEDS.map((mod, idx) =>
     moduleId: mod.moduleId,
     accentHex: mod.accentHex,
     priceFlys: mod.priceFlys,
-    imageSrc: `/assets/cards/modules/${cardId}.png?v=10`,
+    imageSrc: `/assets/cards/modules/${cardId}.png?v=11`,
     shardValue: meta.shardValue,
     craftCost: meta.craftCost,
   };
