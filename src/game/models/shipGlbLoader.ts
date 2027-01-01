@@ -524,6 +524,78 @@ function normalizeShipTemplate(rawScene: THREE.Group, def: PlaneDef, spec: Stars
   });
 
   wrapper.add(orientPivot);
+  wrapper.updateMatrixWorld(true);
+
+  // Measure the true outermost trailing-edge wingtip coordinates of THIS specific starfighter GLB
+  let minX = Infinity;
+  let maxX = -Infinity;
+  const v = new THREE.Vector3();
+  const invWrapper = new THREE.Matrix4().copy(wrapper.matrixWorld).invert();
+  const meshToWrapper = new THREE.Matrix4();
+
+  orientPivot.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry?.attributes?.position) return;
+    const pos = mesh.geometry.attributes.position as THREE.BufferAttribute;
+    meshToWrapper.multiplyMatrices(invWrapper, mesh.matrixWorld);
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(meshToWrapper);
+      if (v.x < minX) minX = v.x;
+      if (v.x > maxX) maxX = v.x;
+    }
+  });
+
+  if (Number.isFinite(minX) && Number.isFinite(maxX) && maxX - minX > 0.5) {
+    const span = maxX - minX;
+    const band = Math.max(0.14, span * 0.055);
+    const leftPts: THREE.Vector3[] = [];
+    const rightPts: THREE.Vector3[] = [];
+    let leftMaxZ = -Infinity;
+    let rightMaxZ = -Infinity;
+
+    orientPivot.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.geometry?.attributes?.position) return;
+      const pos = mesh.geometry.attributes.position as THREE.BufferAttribute;
+      meshToWrapper.multiplyMatrices(invWrapper, mesh.matrixWorld);
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(meshToWrapper);
+        if (v.x <= minX + band) {
+          leftPts.push(v.clone());
+          if (v.z > leftMaxZ) leftMaxZ = v.z;
+        } else if (v.x >= maxX - band) {
+          rightPts.push(v.clone());
+          if (v.z > rightMaxZ) rightMaxZ = v.z;
+        }
+      }
+    });
+
+    const avgTrailing = (pts: THREE.Vector3[], maxZ: number) => {
+      const rear = pts.filter((p) => p.z >= maxZ - 0.35);
+      const list = rear.length > 0 ? rear : pts;
+      let sx = 0;
+      let sy = 0;
+      let sz = 0;
+      for (const p of list) {
+        sx += p.x;
+        sy += p.y;
+        sz += p.z;
+      }
+      const n = Math.max(1, list.length);
+      return { x: sx / n, y: sy / n, z: sz / n };
+    };
+
+    if (leftPts.length > 0 && rightPts.length > 0) {
+      const lt = avgTrailing(leftPts, leftMaxZ);
+      const rt = avgTrailing(rightPts, rightMaxZ);
+      const tipX = Math.max(0.6, (Math.abs(lt.x) + Math.abs(rt.x)) * 0.5);
+      const tipY = (lt.y + rt.y) * 0.5;
+      // Nudge +0.08 behind trailing edge so the vapor line strictly starts right off the tip and never pokes ahead
+      const tipZ = (lt.z + rt.z) * 0.5 + 0.08;
+      wrapper.userData.measuredWingtip = { x: tipX, y: tipY, z: tipZ };
+    }
+  }
+
   return wrapper;
 }
 
@@ -578,6 +650,29 @@ export function buildStarshipGlbRig(
   fallbackHull.scale.set(1.4, 1.0, 0.38);
   modelSlot.add(fallbackHull);
 
+  // Wingtip contrail anchors + crisp nav strobes (snapped to each ship's true measured GLB wingtips on load)
+  const fallbackTipZ = Math.max(1.85, spec.targetLength * 0.3);
+  const wingtipLeft = new THREE.Object3D();
+  wingtipLeft.position.set(-spec.spanHalf, spec.wingY, fallbackTipZ);
+  const wingtipRight = new THREE.Object3D();
+  wingtipRight.position.set(spec.spanHalf, spec.wingY, fallbackTipZ);
+  root.add(wingtipLeft, wingtipRight);
+
+  const strobeGeo = new THREE.SphereGeometry(0.06, 8, 8);
+  const strobeLightLeft = new THREE.Mesh(
+    strobeGeo,
+    new THREE.MeshBasicMaterial({ color: 0xff2d55, toneMapped: false })
+  );
+  strobeLightLeft.position.copy(wingtipLeft.position);
+  strobeLightLeft.visible = false;
+  const strobeLightRight = new THREE.Mesh(
+    strobeGeo,
+    new THREE.MeshBasicMaterial({ color: 0x38e8ff, toneMapped: false })
+  );
+  strobeLightRight.position.copy(wingtipRight.position);
+  strobeLightRight.visible = false;
+  root.add(strobeLightLeft, strobeLightRight);
+
   // Asynchronously attach the real 3D .glb starship in browser environments
   if (typeof window !== 'undefined' && typeof fetch === 'function') {
     void loadShipTemplate(def)
@@ -587,6 +682,15 @@ export function buildStarshipGlbRig(
         fallbackHull.geometry.dispose();
         fallbackMat.dispose();
         modelSlot.add(instance);
+        const tip = template.userData.measuredWingtip as
+          | { x: number; y: number; z: number }
+          | undefined;
+        if (tip) {
+          wingtipLeft.position.set(-tip.x, tip.y, tip.z);
+          wingtipRight.position.set(tip.x, tip.y, tip.z);
+          strobeLightLeft.position.copy(wingtipLeft.position);
+          strobeLightRight.position.copy(wingtipRight.position);
+        }
       })
       .catch(() => {
         // Keep fallback silhouette if offline
@@ -753,27 +857,7 @@ function createWideRoundedRectExhaust(
     missileMeshes.push(m);
   }
 
-  // Wingtip contrail anchors + crisp nav strobes
-  const wingtipLeft = new THREE.Object3D();
-  wingtipLeft.position.set(-spec.spanHalf, spec.wingY, 1.45);
-  const wingtipRight = new THREE.Object3D();
-  wingtipRight.position.set(spec.spanHalf, spec.wingY, 1.45);
-  root.add(wingtipLeft, wingtipRight);
-
-  const strobeGeo = new THREE.SphereGeometry(0.06, 8, 8);
-  const strobeLightLeft = new THREE.Mesh(
-    strobeGeo,
-    new THREE.MeshBasicMaterial({ color: 0xff2d55, toneMapped: false })
-  );
-  strobeLightLeft.position.copy(wingtipLeft.position);
-  strobeLightLeft.visible = false;
-  const strobeLightRight = new THREE.Mesh(
-    strobeGeo,
-    new THREE.MeshBasicMaterial({ color: 0x38e8ff, toneMapped: false })
-  );
-  strobeLightRight.position.copy(wingtipRight.position);
-  strobeLightRight.visible = false;
-  root.add(strobeLightLeft, strobeLightRight);
+  // Wingtip contrail anchors & strobes already created and wired to measured GLB wingtips above.
 
   const { cockpitFrame, cockpitAnchor } = makeDefaultCockpitFrame(def.hullColor);
   root.add(cockpitFrame, cockpitAnchor);

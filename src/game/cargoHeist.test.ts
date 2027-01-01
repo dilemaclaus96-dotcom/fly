@@ -520,20 +520,17 @@ test('Orbital Cargo Docking Port keeps cargo stationary, renders GTA arrow, flas
   scene.dispose();
 });
 
-test('Swirling Cosmic Warp Portal finish gate builds animated vortex rings with open aperture', async () => {
-  const { createFinishWarpPortal } = await import('./worldBuilder');
-  const dummyBump = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
-  const { group: portal, spinners } = createFinishWarpPortal(
+test('Unique Map Finish Landmark builds animated architectural finish gate with open aperture', async () => {
+  const { createUniqueMapFinishLandmark } = await import('./missionProps3d');
+  const finish = createUniqueMapFinishLandmark(
+    'stadium_arch',
     new THREE.Vector3(0, 0, -1000),
     new THREE.Vector3(0, 0, -1),
-    0x38bdf8,
-    null,
-    dummyBump
+    0x38bdf8
   );
-  assert.equal(portal.name, 'orbital-finish-gate');
-  assert.ok(spinners.length >= 4, `Expected >=4 counter-rotating warp portal rings/vortexes, got ${spinners.length}`);
-  assert.ok(portal.getObjectByName('warp-portal-vortex'), 'Expected swirling warp-portal-vortex disc');
-  dummyBump.dispose();
+  assert.equal(finish.group.name, 'unique-finish-stadium_arch');
+  assert.ok(finish.group.children.length >= 4, `Expected rich 3D finish landmark geometry, got ${finish.group.children.length}`);
+  assert.equal(typeof finish.update, 'function');
 });
 
 test('Distinct typed cargo containers show glowing ! on secret cargo and open contents on standard cargo', async () => {

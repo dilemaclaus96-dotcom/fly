@@ -199,7 +199,7 @@ export const CardAlbumModal: React.FC<CardAlbumModalProps> = ({
                       </span>
                     )}
 
-                    <span className="font-racing absolute top-2.5 right-2.5 rounded-lg border border-sky-200/75 bg-gradient-to-b from-[#0ea5e9]/95 via-[#0369a1]/95 to-[#0c2d48]/95 px-3 py-1 text-[11px] font-extrabold tracking-[0.03em] text-white shadow-[0_4px_16px_rgba(0,0,0,0.72),0_0_14px_rgba(56,189,248,0.35),inset_0_1px_0_rgba(255,255,255,0.55)]">
+                    <span className="font-mono-num absolute top-2.5 right-2.5 rounded-md border border-sky-400/45 bg-[#090d16]/88 px-2.5 py-0.5 text-[11px] font-bold tracking-[0.02em] text-sky-200 backdrop-blur-sm">
                       {txt.subtitle}
                     </span>
                   </div>

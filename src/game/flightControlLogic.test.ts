@@ -19,7 +19,9 @@ import {
   computeRelativeTargetDirection,
   CORRIDOR_LIMITS,
   stepCorridorManeuverState,
+  stepEndlessFreeFlightState,
   stepGuidedFreeFlightState,
+  wrapEndlessCoordinate,
 } from './flightControlLogic';
 
 test('losing armor never degrades handling; degradation triggers strictly below 20% hull HP', () => {
@@ -424,6 +426,58 @@ test('all 10 spaceships have unique cohesive sci-fi names and hull codes in both
   assert.equal(ruNames.size, 10);
   assert.equal(codes.size, 10);
 });
+
+test('endless Free Flight allows 360-degree unrestricted turning, 1-hour continuous flight without boundaries, and toroidal cosmic wrapping', () => {
+  const profile = getShipHandlingProfile(PLANES[0].id, PLANES[0].index, PLANES[0].handling);
+  let state = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, yawVel: 0, pitchVel: 0 };
+
+  // 1. Hold Right turn until aircraft completes a full 180+ degree turn (proving ZERO yaw clamp / ZERO spline pull!)
+  let totalTurn = 0;
+  let prevYaw = state.yaw;
+  for (let i = 0; i < 240; i++) {
+    const res = stepEndlessFreeFlightState({
+      state,
+      mouseActive: false,
+      mouseNormX: 0,
+      mouseNormY: 0,
+      keyRight: 1,
+      keyUp: 0,
+      forwardSpeedUnits: 180,
+      profile,
+      dt: 1 / 60,
+    });
+    let dy = res.next.yaw - prevYaw;
+    while (dy > Math.PI) dy -= Math.PI * 2;
+    while (dy < -Math.PI) dy += Math.PI * 2;
+    totalTurn += Math.abs(dy);
+    prevYaw = res.next.yaw;
+    state = res.next;
+  }
+  assert.ok(totalTurn > Math.PI * 1.5, `Expected unconstrained >270° turn in endless free flight, got ${totalTurn.toFixed(2)} rad`);
+
+  // 2. Fly straight for 1 full simulated hour (3600s) — must never stall, clamp, or NaN!
+  for (let s = 0; s < 3600; s++) {
+    const res = stepEndlessFreeFlightState({
+      state,
+      mouseActive: false,
+      mouseNormX: 0,
+      mouseNormY: 0,
+      keyRight: 0,
+      keyUp: 0,
+      forwardSpeedUnits: 200,
+      profile,
+      dt: 1.0,
+    });
+    state = res.next;
+  }
+  const distFromOrigin = Math.hypot(state.x, state.y, state.z);
+  assert.ok(Number.isFinite(distFromOrigin) && distFromOrigin > 500_000, `Expected >500km endless flight after 1h, got ${distFromOrigin}`);
+
+  // 3. Toroidal cosmic prop wrapping keeps every scenic asteroid within [-halfSpan, +halfSpan) of the ship
+  const wrapped = wrapEndlessCoordinate(120, state.x, 1550);
+  assert.ok(Math.abs(wrapped - state.x) <= 1550, `Wrapped coord must stay within 1550m of ship, delta=${wrapped - state.x}`);
+});
+
 
 
 

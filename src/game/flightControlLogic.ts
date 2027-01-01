@@ -751,3 +751,99 @@ export function applyJellyfishSlowSpeed(
   const speedMult = 1 - (1 - JELLYFISH_SLOW_SPEED_MULTIPLIER) * slowBlend;
   return baseSpeedKmh * speedMult;
 }
+
+// ============================================================================
+// TRUE ENDLESS 360° OPEN-SPACE FREE FLIGHT (ZERO BOUNDARIES, ZERO FINISH)
+// ============================================================================
+
+export interface EndlessFreeFlightInput {
+  state: FreeFlightState;
+  mouseActive: boolean;
+  mouseNormX: number; // -1..1
+  mouseNormY: number; // -1..1
+  keyRight: number; // -1..1
+  keyUp: number; // -1..1
+  forwardSpeedUnits: number;
+  profile: ShipHandlingProfile;
+  dt: number;
+}
+
+/**
+ * Unconstrained 360-degree open-cosmos free flight kinematics:
+ * - ZERO course guide pull, ZERO lateral/vertical walls, ZERO finish line.
+ * - Pilot can turn 360° continuously, climb/dive freely, and fly endlessly in any direction.
+ */
+export function stepEndlessFreeFlightState(input: EndlessFreeFlightInput): {
+  next: FreeFlightState;
+  forward: Vec3Like;
+  bankNorm: number;
+  pitchNorm: number;
+} {
+  const { state, profile, dt } = input;
+  const safeDt = Math.max(1e-4, dt);
+  const maxYawRate = profile.yawRate * 1.15;
+  const maxPitchRate = profile.pitchRate * 1.05;
+  const maxPitchRad = Math.min(1.18, Math.max(0.92, profile.maxPitchRad * 1.45));
+  const effDamp = clamp(profile.turnDamp * 0.9, 6.0, 12.5);
+
+  let steerX = clamp(input.keyRight, -1, 1);
+  let steerY = clamp(input.keyUp, -1, 1);
+  if (input.mouseActive && Math.abs(steerX) < 1e-3 && Math.abs(steerY) < 1e-3) {
+    const rawX = clamp(input.mouseNormX, -1, 1);
+    const rawY = clamp(input.mouseNormY, -1, 1);
+    const dz = 0.055;
+    const normDz = (v: number) =>
+      Math.abs(v) <= dz ? 0 : Math.sign(v) * ((Math.abs(v) - dz) / (1 - dz));
+    const sx = normDz(rawX);
+    const sy = normDz(rawY);
+    steerX = Math.sign(sx) * Math.pow(Math.abs(sx), 1.15);
+    steerY = Math.sign(sy) * Math.pow(Math.abs(sy), 1.15);
+  }
+
+  const targetYawVel = -steerX * maxYawRate;
+  const targetPitchVel = steerY * maxPitchRate;
+
+  const nextYawVel = damp(state.yawVel, targetYawVel, effDamp, safeDt);
+  const nextPitchVel = damp(state.pitchVel, targetPitchVel, effDamp, safeDt);
+
+  const nextYaw = normalizeAngle(state.yaw + nextYawVel * safeDt);
+  const nextPitch = clamp(state.pitch + nextPitchVel * safeDt, -maxPitchRad, maxPitchRad);
+
+  const cosPitch = Math.cos(nextPitch);
+  const forward: Vec3Like = {
+    x: -Math.sin(nextYaw) * cosPitch,
+    y: Math.sin(nextPitch),
+    z: -Math.cos(nextYaw) * cosPitch,
+  };
+
+  const next: FreeFlightState = {
+    x: state.x + forward.x * input.forwardSpeedUnits * safeDt,
+    y: state.y + forward.y * input.forwardSpeedUnits * safeDt,
+    z: state.z + forward.z * input.forwardSpeedUnits * safeDt,
+    yaw: nextYaw,
+    pitch: nextPitch,
+    yawVel: nextYawVel,
+    pitchVel: nextPitchVel,
+  };
+
+  const bankNorm = clamp(-nextYawVel / Math.max(0.4, maxYawRate), -1, 1);
+  const pitchNorm = clamp(nextPitchVel / Math.max(0.4, maxPitchRate), -1, 1);
+
+  return { next, forward, bankNorm, pitchNorm };
+}
+
+/**
+ * Wraps a world coordinate seamlessly inside [anchorCoord - halfSpan, anchorCoord + halfSpan)
+ * so scenic cosmic landmarks repeat infinitely in every direction around the flying ship.
+ */
+export function wrapEndlessCoordinate(
+  itemCoord: number,
+  anchorCoord: number,
+  halfSpan: number
+): number {
+  const span = Math.max(1, halfSpan * 2);
+  let delta = itemCoord - anchorCoord;
+  delta = ((((delta + halfSpan) % span) + span) % span) - halfSpan;
+  return anchorCoord + delta;
+}
+

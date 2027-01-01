@@ -148,12 +148,12 @@ const DIFFICULTY_PROFILES: MapDifficultyProfile[] = [
     beamHalfHeight: 2.9,
     stuntOffsetXMax: 12,
     stuntOffsetYMax: 5.0,
-    damageScale: 0.84,
-    turretCount: 2,
-    enemyFireIntervalMul: 1.15,
-    enemyBurstDamage: 7.2,
-    enemyRocketIntervalSec: 12.2,
-    enemyRocketDamage: 18,
+    damageScale: 0.86,
+    turretCount: 3,
+    enemyFireIntervalMul: 1.06,
+    enemyBurstDamage: 7.3,
+    enemyRocketIntervalSec: 11.4,
+    enemyRocketDamage: 21,
   },
   {
     mapIndex: 2,
@@ -164,12 +164,12 @@ const DIFFICULTY_PROFILES: MapDifficultyProfile[] = [
     beamHalfHeight: 3.0,
     stuntOffsetXMax: 13.5,
     stuntOffsetYMax: 5.6,
-    damageScale: 0.92,
+    damageScale: 0.93,
     turretCount: 3,
-    enemyFireIntervalMul: 1.08,
-    enemyBurstDamage: 8.2,
-    enemyRocketIntervalSec: 11.2,
-    enemyRocketDamage: 20,
+    enemyFireIntervalMul: 1.0,
+    enemyBurstDamage: 8.3,
+    enemyRocketIntervalSec: 10.6,
+    enemyRocketDamage: 23,
   },
   {
     mapIndex: 3,
@@ -181,11 +181,11 @@ const DIFFICULTY_PROFILES: MapDifficultyProfile[] = [
     stuntOffsetXMax: 14.5,
     stuntOffsetYMax: 6.2,
     damageScale: 1.0,
-    turretCount: 4,
-    enemyFireIntervalMul: 1.0,
-    enemyBurstDamage: 9.6,
-    enemyRocketIntervalSec: 10.0,
-    enemyRocketDamage: 23,
+    turretCount: 3,
+    enemyFireIntervalMul: 0.94,
+    enemyBurstDamage: 9.4,
+    enemyRocketIntervalSec: 9.8,
+    enemyRocketDamage: 25,
   },
   {
     mapIndex: 4,
@@ -198,10 +198,10 @@ const DIFFICULTY_PROFILES: MapDifficultyProfile[] = [
     stuntOffsetYMax: 6.8,
     damageScale: 1.06,
     turretCount: 4,
-    enemyFireIntervalMul: 0.95,
-    enemyBurstDamage: 10.4,
-    enemyRocketIntervalSec: 9.3,
-    enemyRocketDamage: 25,
+    enemyFireIntervalMul: 0.94,
+    enemyBurstDamage: 9.0,
+    enemyRocketIntervalSec: 9.5,
+    enemyRocketDamage: 25.2,
   },
   {
     mapIndex: 5,
@@ -215,9 +215,9 @@ const DIFFICULTY_PROFILES: MapDifficultyProfile[] = [
     damageScale: 1.12,
     turretCount: 4,
     enemyFireIntervalMul: 0.91,
-    enemyBurstDamage: 11.1,
-    enemyRocketIntervalSec: 8.8,
-    enemyRocketDamage: 26.5,
+    enemyBurstDamage: 9.3,
+    enemyRocketIntervalSec: 9.2,
+    enemyRocketDamage: 26.0,
   },
   {
     mapIndex: 6,
@@ -230,10 +230,10 @@ const DIFFICULTY_PROFILES: MapDifficultyProfile[] = [
     stuntOffsetYMax: 7.8,
     damageScale: 1.2,
     turretCount: 5,
-    enemyFireIntervalMul: 0.86,
-    enemyBurstDamage: 12.2,
-    enemyRocketIntervalSec: 8.2,
-    enemyRocketDamage: 30,
+    enemyFireIntervalMul: 0.87,
+    enemyBurstDamage: 9.9,
+    enemyRocketIntervalSec: 8.6,
+    enemyRocketDamage: 27.2,
   },
   {
     mapIndex: 7,
@@ -246,10 +246,10 @@ const DIFFICULTY_PROFILES: MapDifficultyProfile[] = [
     stuntOffsetYMax: 8.2,
     damageScale: 1.26,
     turretCount: 5,
-    enemyFireIntervalMul: 0.83,
-    enemyBurstDamage: 12.8,
-    enemyRocketIntervalSec: 7.8,
-    enemyRocketDamage: 32,
+    enemyFireIntervalMul: 0.85,
+    enemyBurstDamage: 10.2,
+    enemyRocketIntervalSec: 8.3,
+    enemyRocketDamage: 28.0,
   },
   {
     mapIndex: 8,
@@ -261,11 +261,11 @@ const DIFFICULTY_PROFILES: MapDifficultyProfile[] = [
     stuntOffsetXMax: 18.5,
     stuntOffsetYMax: 8.6,
     damageScale: 1.32,
-    turretCount: 5,
-    enemyFireIntervalMul: 0.8,
-    enemyBurstDamage: 13.4,
-    enemyRocketIntervalSec: 7.4,
-    enemyRocketDamage: 34,
+    turretCount: 6,
+    enemyFireIntervalMul: 0.76,
+    enemyBurstDamage: 13.2,
+    enemyRocketIntervalSec: 7.2,
+    enemyRocketDamage: 34.5,
   },
   {
     mapIndex: 9,
@@ -277,11 +277,11 @@ const DIFFICULTY_PROFILES: MapDifficultyProfile[] = [
     stuntOffsetXMax: 19,
     stuntOffsetYMax: 9.0,
     damageScale: 1.38,
-    turretCount: 5,
-    enemyFireIntervalMul: 0.77,
-    enemyBurstDamage: 12.2,
-    enemyRocketIntervalSec: 7.0,
-    enemyRocketDamage: 35.5,
+    turretCount: 6,
+    enemyFireIntervalMul: 0.73,
+    enemyBurstDamage: 12.4,
+    enemyRocketIntervalSec: 6.8,
+    enemyRocketDamage: 36,
   },
   {
     mapIndex: 10,
@@ -293,11 +293,11 @@ const DIFFICULTY_PROFILES: MapDifficultyProfile[] = [
     stuntOffsetXMax: 19.5,
     stuntOffsetYMax: 9.4,
     damageScale: 1.44,
-    turretCount: 6,
-    enemyFireIntervalMul: 0.74,
-    enemyBurstDamage: 12.8,
-    enemyRocketIntervalSec: 6.6,
-    enemyRocketDamage: 37,
+    turretCount: 7,
+    enemyFireIntervalMul: 0.7,
+    enemyBurstDamage: 12.5,
+    enemyRocketIntervalSec: 6.5,
+    enemyRocketDamage: 36.5,
   },
 ];
 
@@ -1464,37 +1464,37 @@ export function computeRivalRankRatios(
   const mIdx = Math.max(1, Math.min(10, mapIndex));
   const mapDiff = mIdx - pIdx;
   // Smooth tier-mismatch curve:
-  // - Under-leveled plane on tough maps (mapDiff > 0): rivals pull up to +32% faster, strongly rewarding plane upgrades
-  // - Upgraded jet on earlier maps (mapDiff < 0): rivals drop down to -12% slower, letting unlocked jets dominate cleanly
+  // - Under-leveled plane on tough maps (mapDiff > 0): rivals pull up to +36% faster, strongly rewarding ship upgrades
+  // - Upgraded jet on earlier maps (mapDiff < 0): rivals drop down to -16% slower, letting unlocked jets dominate cleanly
   const mismatch =
     mapDiff >= 0
-      ? Math.min(0.32, mapDiff * 0.038)
-      : Math.max(-0.12, mapDiff * 0.025);
+      ? Math.min(0.36, mapDiff * 0.044)
+      : Math.max(-0.16, mapDiff * 0.028);
 
   if (pIdx <= 2) {
     return [
-      Number((1.095 + mismatch).toFixed(4)),
-      Number((1.058 + mismatch * 0.90).toFixed(4)),
-      Number((1.012 + mismatch * 0.74).toFixed(4)),
-      Number((0.960 + mismatch * 0.56).toFixed(4)),
-      Number((0.908 + mismatch * 0.40).toFixed(4)),
+      Number((1.148 + mismatch).toFixed(4)),
+      Number((1.106 + mismatch * 0.90).toFixed(4)),
+      Number((1.058 + mismatch * 0.74).toFixed(4)),
+      Number((0.992 + mismatch * 0.56).toFixed(4)),
+      Number((0.935 + mismatch * 0.40).toFixed(4)),
     ];
   }
   if (pIdx <= 5) {
     return [
-      Number((1.124 + mismatch).toFixed(4)),
-      Number((1.084 + mismatch * 0.90).toFixed(4)),
-      Number((1.028 + mismatch * 0.74).toFixed(4)),
-      Number((0.972 + mismatch * 0.56).toFixed(4)),
-      Number((0.916 + mismatch * 0.40).toFixed(4)),
+      Number((1.158 + mismatch).toFixed(4)),
+      Number((1.114 + mismatch * 0.90).toFixed(4)),
+      Number((1.064 + mismatch * 0.74).toFixed(4)),
+      Number((0.994 + mismatch * 0.56).toFixed(4)),
+      Number((0.938 + mismatch * 0.40).toFixed(4)),
     ];
   }
   return [
-    Number((1.136 + mismatch).toFixed(4)),
-    Number((1.094 + mismatch * 0.90).toFixed(4)),
-    Number((1.036 + mismatch * 0.74).toFixed(4)),
-    Number((0.978 + mismatch * 0.56).toFixed(4)),
-    Number((0.922 + mismatch * 0.40).toFixed(4)),
+    Number((1.168 + mismatch).toFixed(4)),
+    Number((1.122 + mismatch * 0.90).toFixed(4)),
+    Number((1.068 + mismatch * 0.74).toFixed(4)),
+    Number((0.995 + mismatch * 0.56).toFixed(4)),
+    Number((0.940 + mismatch * 0.40).toFixed(4)),
   ];
 }
 
@@ -1535,43 +1535,44 @@ export function computeCombatIntensityProfile(
   const mIdx = Math.max(1, Math.min(10, mapIndex));
   const mapDiff = mIdx - pIdx;
 
-  // Under-tiered planes entering tougher tracks suffer real combat overmatch,
+  // Under-tiered planes entering tougher tracks suffer real lethal overmatch,
   // while matched/upgraded jets stay thrilling yet rewarding to armor up and master.
   const overmatch = Math.max(0, mapDiff);
   const advantage = Math.max(0, -mapDiff);
 
   const turretCooldownMul = Number(
-    Math.max(0.72, 1.12 - (mIdx - 1) * 0.02 - overmatch * 0.042 + advantage * 0.032).toFixed(3)
+    Math.max(0.68, 1.02 - (mIdx - 1) * 0.022 - overmatch * 0.044 + advantage * 0.032).toFixed(3)
   );
   const rivalCooldownMul = Number(
-    Math.max(0.74, 1.14 - (mIdx - 1) * 0.02 - overmatch * 0.042 + advantage * 0.032).toFixed(3)
+    Math.max(0.7, 1.04 - (mIdx - 1) * 0.022 - overmatch * 0.044 + advantage * 0.032).toFixed(3)
   );
   const rocketCooldownMul = Number(
-    Math.max(0.75, 1.16 - (mIdx - 1) * 0.02 - overmatch * 0.045 + advantage * 0.035).toFixed(3)
+    Math.max(0.7, 1.06 - (mIdx - 1) * 0.022 - overmatch * 0.045 + advantage * 0.035).toFixed(3)
   );
   const tierDamageMul = Number(
     Math.max(
-      0.76,
-      Math.min(1.72, 0.93 + (mIdx - 1) * 0.019 + overmatch * 0.078 - advantage * 0.03)
+      0.78,
+      Math.min(1.74, 0.92 + (mIdx - 1) * 0.016 + overmatch * 0.08 - advantage * 0.03)
     ).toFixed(3)
   );
 
   const aimSpread = Number(
-    Math.max(4.6, 7.6 - mIdx * 0.16 - overmatch * 0.16 + advantage * 0.22).toFixed(2)
+    Math.max(4.0, 6.4 - mIdx * 0.16 - overmatch * 0.18 + advantage * 0.22).toFixed(2)
   );
   const burstCount = mIdx >= 9 ? 2 : 1;
-  const boltSpeed = 390 + Math.min(68, mIdx * 4.6 + Math.round(overmatch * 4));
+  const boltSpeed = 410 + Math.min(72, mIdx * 4.8 + Math.round(overmatch * 4.5));
   const globalFireGapSec = Number(
-    Math.max(0.86, 1.46 - mIdx * 0.042 - overmatch * 0.035 + advantage * 0.04).toFixed(2)
+    Math.max(0.74, 1.24 - mIdx * 0.04 - overmatch * 0.035 + advantage * 0.04).toFixed(2)
   );
 
   // Calibrated damage envelope for unit & tuning checks (passive vs skilled full-track threat)
-  const expectedBurstHits = (11.5 + mIdx * 0.35) * (burstCount === 2 ? 1.55 : 1.0) * (1 + overmatch * 0.06 - advantage * 0.03);
-  const expectedRocketHits = (32 / Math.max(6.0, p.enemyRocketIntervalSec * rocketCooldownMul)) * 0.72;
+  const expectedBurstHits =
+    (11.8 + mIdx * 0.36) * (burstCount === 2 ? 1.55 : 1.0) * (1 + overmatch * 0.06 - advantage * 0.03);
+  const expectedRocketHits = (32 / Math.max(5.8, p.enemyRocketIntervalSec * rocketCooldownMul)) * 0.74;
   const baseRaceThreat =
     (expectedBurstHits * p.enemyBurstDamage + expectedRocketHits * p.enemyRocketDamage) * tierDamageMul;
   const maxRaw = Math.round(baseRaceThreat);
-  const minRaw = Math.round(maxRaw * 0.48);
+  const minRaw = Math.round(maxRaw * 0.46);
 
   return {
     boltSpeed,
@@ -1628,13 +1629,13 @@ export function computeRivalTargetSpeedKmh(input: RivalPaceInput): number {
   const isOverleveledPlane = speedRatio <= 1.04;
 
   // Far ahead of player:
-  // - On matched/easier tracks, keep top aces within exciting visual chase range
-  // - On much harder tracks with an under-leveled plane, faster rivals hold their real speed edge
+  // - Top aces hold real speed edge so passive cruising pilots do NOT effortlessly win P1
+  // - On much harder tracks with an under-leveled plane, faster rivals pull ahead cleanly
   if (leadT > 0.028) {
-    const pullFactor = isTopAce ? (isOvermatchedTrack ? 1.0 : 0.96) : isOvermatchedTrack ? 0.98 : 0.92;
+    const pullFactor = isTopAce ? (isOvermatchedTrack ? 1.02 : 0.985) : isOvermatchedTrack ? 0.99 : 0.95;
     const cap = isOvermatchedTrack
-      ? Math.min(playerBoostSpeedKmh * 0.99, packAnchorSpeed * pullFactor)
-      : Math.min(packAnchorSpeed * pullFactor, playerTopSpeedKmh * (isTopAce ? 1.08 : 0.99));
+      ? Math.min(playerBoostSpeedKmh * 1.0, packAnchorSpeed * pullFactor)
+      : Math.min(packAnchorSpeed * pullFactor, playerTopSpeedKmh * (isTopAce ? 1.14 : 1.04));
     return Math.round(cap);
   }
 
@@ -1735,8 +1736,8 @@ const DAMAGE_ZONES: readonly DamageFireZone[] = [
 
 /**
  * Pure deterministic hull damage smoke + intermittent randomized fire plan:
- * - As soon as armor reaches 0 (while alive), aircraft trails turbulent smoke.
- * - Strictly below 20% HP, aircraft intermittently catches variable multi-zone fire
+ * - As soon as hull HP drops to or below 80% (20%+ hull damage taken), aircraft trails turbulent smoke.
+ * - At or below 20% HP, aircraft intermittently catches variable multi-zone fire
  *   driven by randomized burst seeds so flare-ups & zones shift naturally per wave/hit.
  */
 export function computeHullDamageFxPlan(
@@ -1762,17 +1763,18 @@ export function computeHullDamageFxPlan(
   const safeMaxHp = Math.max(1, maxHp);
   const hpFrac = Math.max(0, Math.min(1, hp / safeMaxHp));
   const armorBroken = armor <= 0;
-  // Aircraft catches fire as soon as hull HP drops to or below 50%
-  const fireEligible = hp <= safeMaxHp * 0.5;
+  // Smoke starts after 20% hull damage (<= 80% HP remaining); fire starts at <= 20% HP remaining
+  const smokeEligible = hp <= safeMaxHp * 0.8;
+  const fireEligible = hp <= safeMaxHp * 0.2;
 
-  const smokeIntervalSec = armorBroken
-    ? Math.max(0.045, 0.115 - (1 - hpFrac) * 0.065)
+  const smokeIntervalSec = smokeEligible
+    ? Math.max(0.045, 0.12 - Math.max(0, 0.8 - hpFrac) * 0.085)
     : 999;
 
   if (!fireEligible) {
     return {
       armorBroken,
-      emitSmoke: armorBroken,
+      emitSmoke: smokeEligible,
       smokeIntervalSec,
       fireEligible: false,
       fireActive: false,
@@ -1782,8 +1784,8 @@ export function computeHullDamageFxPlan(
     };
   }
 
-  // Damage severity grows smoothly from 0 (at 50% HP) to 1 (near 0% HP)
-  const severity = Math.max(0.14, Math.min(1, (0.5 - hpFrac) / 0.5));
+  // Damage severity grows smoothly from 0 (at 20% HP) to 1 (near 0% HP)
+  const severity = Math.max(0.22, Math.min(1, (0.2 - hpFrac) / 0.2));
   const periodSec = 0.85 + ((fireSeed * 0.6180339) % 1) * 1.15;
   const waveIdx = Math.floor((elapsedSec + fireSeed * 0.37) / periodSec);
   const phaseFrac = ((elapsedSec + fireSeed * 0.37) / periodSec) - waveIdx;

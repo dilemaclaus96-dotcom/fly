@@ -210,6 +210,28 @@ export function createEnergyCoreMesh(): { group: THREE.Group; spinner: THREE.Obj
   ringB.rotation.y = Math.PI * 0.42;
   spinner.add(ringB);
 
+  // Single glowing downward chevron arrow above the core (clear pickup cue, less loud than twin arrows)
+  const arrowGroup = new THREE.Group();
+  const arrowMat = new THREE.MeshBasicMaterial({
+    color: 0xfde047,
+    transparent: true,
+    opacity: 0.92,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const armGeo = new THREE.BoxGeometry(2.6, 0.52, 0.45);
+  const leftArm = new THREE.Mesh(armGeo, arrowMat);
+  leftArm.position.set(-0.92, 0.68, 0);
+  leftArm.rotation.z = -Math.PI / 4;
+  const rightArm = new THREE.Mesh(armGeo, arrowMat);
+  rightArm.position.set(0.92, 0.68, 0);
+  rightArm.rotation.z = Math.PI / 4;
+  arrowGroup.add(leftArm, rightArm);
+  arrowGroup.position.set(0, 10.6, 0);
+  arrowGroup.scale.setScalar(1.35);
+  group.add(arrowGroup);
+
   return { group, spinner };
 }
 

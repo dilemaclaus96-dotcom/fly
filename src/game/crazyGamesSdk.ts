@@ -38,6 +38,17 @@ interface CrazyGamesSdkApi {
   ad?: {
     requestAd?: (type: 'midgame' | 'rewarded', callbacks: CrazyAdCallbacks) => unknown;
   };
+  banner?: {
+    requestBanner?: (cfg: { id: string; width: number; height: number }) => Promise<void> | void;
+    requestResponsiveBanner?: (id: string) => Promise<void> | void;
+    clearBanner?: (id: string) => void;
+    clearAllBanners?: () => void;
+  };
+  data?: {
+    getItem?: (key: string) => string | null;
+    setItem?: (key: string, value: string) => void;
+    removeItem?: (key: string) => void;
+  };
 }
 
 declare global {
@@ -56,6 +67,22 @@ let gameQueue: Promise<void> = Promise.resolve();
 let platformAudioMuted = false;
 let settingsListenerAttached = false;
 const muteSubscribers = new Set<(muted: boolean) => void>();
+const pendingDataItems = new Map<string, string>();
+
+function flushPendingDataItems(sdk: CrazyGamesSdkApi): void {
+  if (!sdkReady || sdk.environment === 'disabled') return;
+  const setItem = sdk.data?.setItem;
+  if (typeof setItem !== 'function' || pendingDataItems.size === 0) return;
+  const entries = Array.from(pendingDataItems.entries());
+  pendingDataItems.clear();
+  for (const [k, v] of entries) {
+    try {
+      setItem.call(sdk.data, k, v);
+    } catch {
+      // ignore storage quota / platform errors
+    }
+  }
+}
 
 function getSdk(): CrazyGamesSdkApi | null {
   if (typeof window === 'undefined') return null;
@@ -120,6 +147,28 @@ export function isCrazyGamesHosted(): boolean {
   return Boolean(sdk && sdkReady && sdk.environment !== 'disabled');
 }
 
+export function isCrazyGamesSdkInitialized(): boolean {
+  return sdkReady;
+}
+
+/**
+ * Safely mirrors key/value save data to CrazyGames SDK.data strictly after `sdk.init()` succeeds.
+ * Writes made before initialization are queued (keeping only the latest value per key) and flushed
+ * once `initCrazyGamesSdk()` completes, preventing "CrazySDK is not initialized yet" errors.
+ */
+export function setCrazyGamesDataItem(key: string, value: string): void {
+  const sdk = getSdk();
+  if (sdk && sdkReady && sdk.environment !== 'disabled' && typeof sdk.data?.setItem === 'function') {
+    try {
+      sdk.data.setItem(key, value);
+    } catch {
+      // ignore storage quota / platform errors
+    }
+    return;
+  }
+  pendingDataItems.set(key, value);
+}
+
 function canUseCrazyGamesAds(sdk: CrazyGamesSdkApi | null): sdk is CrazyGamesSdkApi {
   return Boolean(
     sdk &&
@@ -179,6 +228,10 @@ export async function initCrazyGamesSdk(): Promise<void> {
       const env = liveSdk.environment;
       // Ready on CrazyGames production, QA preview wrapper, and local SDK mode (anything except 'disabled')
       sdkReady = env !== 'disabled';
+
+      if (sdkReady) {
+        flushPendingDataItems(liveSdk);
+      }
 
       if (sdkReady && liveSdk.game) {
         try {
@@ -424,6 +477,47 @@ export async function requestMidgameAd(
 }
 
 /**
+ * Requests a responsive CrazyGames banner ad inside the given DOM container ID.
+ * Silently no-ops when the SDK is disabled, unavailable, or ad-blocked.
+ */
+export async function requestResponsiveBannerAd(containerId: string): Promise<boolean> {
+  if (typeof document === 'undefined' || !containerId) return false;
+  await initCrazyGamesSdk();
+  const sdk = getSdk();
+  if (!sdk || !sdkReady || sdk.environment === 'disabled') return false;
+  if (!document.getElementById(containerId)) return false;
+
+  try {
+    if (typeof sdk.banner?.requestResponsiveBanner === 'function') {
+      await Promise.resolve(sdk.banner.requestResponsiveBanner(containerId));
+      return true;
+    }
+    if (typeof sdk.banner?.requestBanner === 'function') {
+      await Promise.resolve(
+        sdk.banner.requestBanner({ id: containerId, width: 320, height: 50 })
+      );
+      return true;
+    }
+  } catch {
+    // ignore outside CrazyGames production or when banner slot is empty
+  }
+  return false;
+}
+
+/**
+ * Clears a previously requested CrazyGames banner ad cleanly on unmount.
+ */
+export function clearBannerAd(containerId: string): void {
+  const sdk = getSdk();
+  if (!sdk || !sdkReady || sdk.environment === 'disabled') return;
+  try {
+    sdk.banner?.clearBanner?.(containerId);
+  } catch {
+    // ignore
+  }
+}
+
+/**
  * Resets internal module state for isolated unit testing.
  */
 export function resetCrazyGamesSdkForTests(): void {
@@ -435,4 +529,5 @@ export function resetCrazyGamesSdkForTests(): void {
   platformAudioMuted = false;
   settingsListenerAttached = false;
   muteSubscribers.clear();
+  pendingDataItems.clear();
 }

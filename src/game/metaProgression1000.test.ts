@@ -57,9 +57,11 @@ test('Initial progression opens 3 starter ships (#1-#3) & League I (Maps 1-3) wh
   assert.equal(buyPlaneWithFlys(richSave, 'yastreb_m').ok, false);
   assert.equal(buyPlaneWithFlys(richSave, 'sokol_x_gold').ok, false);
 
-  // Test Drive hook is eligible on the next locked ship (#4 Altair, 3★ away)
+  // Test Drive hook is eligible on EVERY locked ship (#4 Altair through #10 Helios), never on owned ships
+  assert.equal(isTestDriveEligible(0, save.ownedPlanes, 'strizh_1'), false);
   assert.equal(isTestDriveEligible(0, save.ownedPlanes, 'yastreb_m'), true);
-  assert.equal(isTestDriveEligible(0, save.ownedPlanes, 'sokol_x_gold'), false);
+  assert.equal(isTestDriveEligible(0, save.ownedPlanes, 'valkyrie_gt'), true);
+  assert.equal(isTestDriveEligible(0, save.ownedPlanes, 'sokol_x_gold'), true);
 });
 
 test('6 high-impact Combat Modules with 1 active slot, zero free starters, serious Flys pricing, 2-missile boss kill math, and real Vega PNGs', () => {
@@ -130,7 +132,7 @@ test('6 high-impact Combat Modules with 1 active slot, zero free starters, serio
   assert.equal(repairBonuses.armorRegenPerSec, 2);
 });
 
-test('All 10 maps have escalating durations (36s..108s), 10 unique 3D finishes, and Star Road unlocks #4 Altair at 3★', () => {
+test('All 10 maps have escalating durations (36s..108s), 10 unique 3D finishes, and progressive Star Road unlocks #4 Altair at 7★', () => {
   assert.equal(MISSION_CONTRACTS.length, 10);
   const uniqueContractIds = new Set(MISSION_CONTRACTS.map((c) => c.contractId));
   const uniqueFinishKinds = new Set(MISSION_CONTRACTS.map((c) => c.finishKind));
@@ -146,10 +148,11 @@ test('All 10 maps have escalating durations (36s..108s), 10 unique 3D finishes, 
   }
   assert.ok(MAPS[9].courseLengthMeters >= MAPS[0].courseLengthMeters * 4);
 
-  // Earning 3★ on Map 1 immediately unlocks Ship #4 Altair (3★) and League II (Map 4)!
+  // Earning 3★ on Map 1 alone must NOT unlock Ship #4 Altair (7★) or League II (6★); mastering Maps 1-3 unlocks both!
   assert.equal(getRequiredStarsForPlane('yastreb_m'), SHIP_UNLOCK_STARS.yastreb_m);
+  assert.equal(SHIP_UNLOCK_STARS.yastreb_m, 7);
   const save = createDefaultSave();
-  const res = evaluateRaceFinish(save, {
+  const res1 = evaluateRaceFinish(save, {
     mapId: 'canyon',
     planeId: 'strizh_1',
     gameMode: 'missions',
@@ -164,10 +167,46 @@ test('All 10 maps have escalating durations (36s..108s), 10 unique 3D finishes, 
     ammoUsed: 0,
     missilesUsed: 0,
   });
-  assert.equal(res.payout.stars, 3);
-  assert.equal(isPlaneUnlockedByMissions(res.save, 'yastreb_m'), true);
-  assert.equal(isMapUnlocked(res.save, 'glacier'), true);
-  assert.equal(res.payout.cardDrops.length, 0, 'Zero free module drops in flight — modules are bought strictly with Flys');
+  assert.equal(res1.payout.stars, 3);
+  assert.equal(isPlaneUnlockedByMissions(res1.save, 'yastreb_m'), false);
+  assert.equal(isMapUnlocked(res1.save, 'glacier'), false);
+  assert.equal(res1.payout.cardDrops.length, 0, 'Zero free module drops in flight — modules are bought strictly with Flys');
+
+  const res2 = evaluateRaceFinish(res1.save, {
+    mapId: 'emerald_bay',
+    planeId: 'typhoon_s',
+    gameMode: 'missions',
+    placement: 1,
+    finishTimeSec: 44.0,
+    survived: true,
+    reachedFinish: true,
+    kills: 2,
+    ringsPassed: 10,
+    coinsCollected: 10,
+    cargoDelivered: true,
+    ammoUsed: 0,
+    missilesUsed: 0,
+  });
+  assert.equal(isMapUnlocked(res2.save, 'glacier'), true);
+  assert.equal(isPlaneUnlockedByMissions(res2.save, 'yastreb_m'), false);
+
+  const res3 = evaluateRaceFinish(res2.save, {
+    mapId: 'alpine',
+    planeId: 'typhoon_s',
+    gameMode: 'missions',
+    placement: 2,
+    finishTimeSec: 50.0,
+    survived: true,
+    reachedFinish: true,
+    kills: 3,
+    ringsPassed: 10,
+    coinsCollected: 10,
+    generatorsDestroyed: 3,
+    ammoUsed: 0,
+    missilesUsed: 0,
+  });
+  assert.equal(isPlaneUnlockedByMissions(res3.save, 'yastreb_m'), true);
+  assert.equal(isPlaneUnlockedByMissions(res3.save, 'valkyrie_gt'), false);
 
   // Test Drive trial flight NEVER skips a mission, NEVER awards stars, and NEVER unlocks ships/maps!
   const tdRes = evaluateRaceFinish(save, {
@@ -211,6 +250,30 @@ test('All 10 maps have escalating durations (36s..108s), 10 unique 3D finishes, 
   });
   assert.equal(s3.stars, 3);
   assert.equal(s3.primaryCompleted, true);
+
+  // Map 1 (Terra Prime): strict podium stars (1st=3★, 2nd=2★, 3rd=1★, 4th=0★)
+  const baseMetrics = {
+    survived: true,
+    reachedFinish: true,
+    finishTimeSec: 40,
+    kills: 1,
+    stuntsPassed: 2,
+    nearMisses: 1,
+    obstacleHits: 0,
+    finalArmorPct: 70,
+    cargoDelivered: false,
+    generatorsDestroyed: 0,
+    coresCollected: 0,
+    reactorRemainingSec: 0,
+    bossDefeated: false,
+    bossDamageDealt: 0,
+    laserGatesCleared: 0,
+  };
+  assert.equal(evaluateMissionContractStars('canyon', { ...baseMetrics, placement: 1 }).stars, 3);
+  assert.equal(evaluateMissionContractStars('canyon', { ...baseMetrics, placement: 2 }).stars, 2);
+  assert.equal(evaluateMissionContractStars('canyon', { ...baseMetrics, placement: 3 }).stars, 1);
+  assert.equal(evaluateMissionContractStars('canyon', { ...baseMetrics, placement: 4 }).stars, 0);
+  assert.equal(evaluateMissionContractStars('canyon', { ...baseMetrics, placement: 4 }).primaryCompleted, false);
 });
 
 test('Risk Run cash-out vs crash loss + voluntary Rewarded Ad hooks & Anti-Annoyance Guard', () => {

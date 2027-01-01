@@ -278,14 +278,122 @@
   }
 }
 
+@keyframes lockedStarPulse {
+  0%,
+  100% {
+    border-color: rgba(253, 224, 71, 0.52);
+    box-shadow:
+      0 4px 0 rgba(68, 42, 4, 0.92),
+      0 0 12px rgba(250, 204, 21, 0.28),
+      inset 0 1px 0 rgba(254, 240, 138, 0.48);
+  }
+  50% {
+    border-color: rgba(254, 240, 138, 0.96);
+    box-shadow:
+      0 4px 0 rgba(68, 42, 4, 0.95),
+      0 0 24px rgba(253, 224, 71, 0.68),
+      inset 0 1px 0 rgba(255, 251, 235, 0.78);
+  }
+}
+
+.locked-star-pulse {
+  background: linear-gradient(180deg, rgba(46, 34, 14, 0.96) 0%, rgba(25, 18, 9, 0.98) 100%);
+  animation: lockedStarPulse 1.85s ease-in-out infinite;
+}
+
+@keyframes starIconBlink {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 4px rgba(253, 224, 71, 0.55));
+  }
+  50% {
+    transform: scale(1.16);
+    filter: drop-shadow(0 0 11px rgba(254, 240, 138, 0.98));
+  }
+}
+
+.locked-star-icon {
+  animation: starIconBlink 1.85s ease-in-out infinite;
+}
+
+/* Missile Ordnance Gauge — Green "Ready / Fire" tactical signal */
+@keyframes missileReadyPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 8px rgba(16, 185, 129, 0.55));
+  }
+  50% {
+    transform: scale(1.045);
+    filter: drop-shadow(0 0 18px rgba(74, 222, 128, 0.96));
+  }
+}
+
+.missile-ready-blink {
+  animation: missileReadyPulse 1.05s ease-in-out infinite;
+}
+
+@keyframes missilePingGreen {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.85;
+  }
+  75%,
+  100% {
+    transform: scale(1.3);
+    opacity: 0;
+  }
+}
+
+.missile-ping-green {
+  animation: missilePingGreen 1.25s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* Missile Ordnance Gauge — Amber-Orange "Find Pickup Crate" beacon pulse */
+@keyframes missileEmptyAmber {
+  0%,
+  100% {
+    opacity: 0.96;
+    filter: drop-shadow(0 0 11px rgba(249, 115, 22, 0.78));
+  }
+  50% {
+    opacity: 0.68;
+    filter: drop-shadow(0 0 18px rgba(251, 191, 36, 0.98));
+  }
+}
+
+.missile-empty-sos {
+  animation: missileEmptyAmber 1.15s ease-in-out infinite;
+}
+
+@keyframes missilePingAmber {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.88;
+  }
+  75%,
+  100% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+}
+
+.missile-ping-red {
+  animation: missilePingAmber 1.3s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .holo-card-rare,
   .holo-card-epic,
   .holo-card-legendary,
-  .radar-glitch {
+  .radar-glitch,
+  .locked-star-pulse,
+  .locked-star-icon,
+  .missile-ready-blink,
+  .missile-ping-green,
+  .missile-empty-sos,
+  .missile-ping-red {
     animation: none;
   }
 }
-
-
-

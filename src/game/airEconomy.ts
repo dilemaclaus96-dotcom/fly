@@ -11,6 +11,7 @@ import { AppLang, detectDefaultLang } from './airI18n';
 import { ALIEN_CREATURES, ATLAS_MILESTONES, getAlienById } from './alienAtlas';
 import { CargoMedal, getCargoMissionByMapId } from './cargoCatalog';
 import { evaluateCargoDelivery, pickBetterMedal } from './cargoHeistLogic';
+import { setCrazyGamesDataItem } from './crazyGamesSdk';
 import {
   AD_CAPSULE_COOLDOWN_MS,
   CardDropItem,
@@ -28,6 +29,7 @@ import {
   computeRiskRunCrashOutcome,
   evaluateMissionContractStars,
   GameMode,
+  getCoinFarmConfigByMapId,
   getMissionContractByMapId,
   getRiskRunWaveConfig,
 } from './missionModes';
@@ -54,6 +56,8 @@ export const FREE_PLANE_IDS: PlaneId[] = PLANES.filter((p) => p.isFree).map((p) 
  * and Ships #4..#10 unlock strictly along the skill-based Star Road (3..26★ — zero ad abuse!).
  */
 export const UNLOCK_ALL_FOR_TESTING = false;
+/** Temporary test flag: kept false so maps 4-10 follow league progression. */
+export const UNLOCK_ALL_MAPS_FOR_TESTING = false;
 
 const ARMOR_UPGRADE_BASE_COSTS = [150, 275, 440, 680, 980];
 
@@ -111,9 +115,61 @@ export interface PilotSave {
   totalKills: number;
   racesCompleted: number;
   adPackProgress: Partial<Record<string, number>>;
+  missionBriefingSeen?: Partial<Record<MapId, number>>;
+  lastCoinFarmAtMs?: number;
+  lastCoinFarmMapId?: MapId;
   muted: boolean;
   musicMuted: boolean;
   lang: AppLang;
+}
+
+/** Global Coin Farm cooldown: strictly 1 Coin Farm run per 24 hours across ALL 10 maps. */
+export const COIN_FARM_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+export function getCoinFarmCooldownRemainingMs(save: PilotSave, nowMs = Date.now()): number {
+  const last = save.lastCoinFarmAtMs ?? 0;
+  if (!Number.isFinite(last) || last <= 0) return 0;
+  // Guard against clock skew moving into the future
+  if (last > nowMs) return COIN_FARM_COOLDOWN_MS;
+  return Math.max(0, last + COIN_FARM_COOLDOWN_MS - nowMs);
+}
+
+export function canStartCoinFarm(save: PilotSave, nowMs = Date.now()): boolean {
+  return getCoinFarmCooldownRemainingMs(save, nowMs) === 0;
+}
+
+export function formatCoinFarmCooldown(remainingMs: number, lang: AppLang): string {
+  const totalMin = Math.max(1, Math.ceil(Math.max(0, remainingMs) / 60000));
+  const hours = Math.floor(totalMin / 60);
+  const mins = totalMin % 60;
+  if (hours > 0) {
+    return lang === 'en' ? `${hours}h ${mins}m` : `${hours} ч ${mins} мин`;
+  }
+  return lang === 'en' ? `${mins}m` : `${mins} мин`;
+}
+
+export const MISSION_BRIEFING_MAX_SHOWS = 3;
+
+export function shouldShowMissionBriefing(
+  save: PilotSave,
+  mapId: MapId,
+  gameMode: GameMode
+): boolean {
+  if (gameMode !== 'missions') return false;
+  const seen = Math.max(0, Math.floor(save.missionBriefingSeen?.[mapId] ?? 0));
+  return seen < MISSION_BRIEFING_MAX_SHOWS;
+}
+
+export function recordMissionBriefingSeen(save: PilotSave, mapId: MapId): PilotSave {
+  const prev = Math.max(0, Math.floor(save.missionBriefingSeen?.[mapId] ?? 0));
+  const nextCount = Math.min(MISSION_BRIEFING_MAX_SHOWS, prev + 1);
+  return {
+    ...save,
+    missionBriefingSeen: {
+      ...(save.missionBriefingSeen ?? {}),
+      [mapId]: nextCount,
+    },
+  };
 }
 
 export interface ComputedCombatStats {
@@ -180,8 +236,12 @@ export interface RaceFinishInput {
   riskRunAccumulatedFlys?: number;
   riskRunAccumulatedCards?: number;
   riskRunRescuedByAd?: boolean;
+  /** Exact Flys harvested during timed Coin Farm mode (capped per map in COIN_FARM_CONFIGS) */
+  coinFarmEarnedFlys?: number;
   /** True during a 1-video Test Drive trial flight: never skips missions or awards stars/unlocks! */
   isTestDrive?: boolean;
+  /** Optional timestamp override for deterministic unit testing */
+  nowMs?: number;
 }
 
 export interface MissionEvaluation {
@@ -361,10 +421,11 @@ export function loadPilotSave(): PilotSave {
       const prev = i > 0 ? MAPS[i - 1] : null;
       const reqStars = getRequiredStarsForMapLeague(m.index);
       const reqMissions = getRequiredMissionsForMapLeague(m.index);
+      const isLeagueBoundary = m.index === 4 || m.index === 7 || m.index === 10;
       if (
         m.isFree ||
         completedMissions[m.id] ||
-        (prev && completedMissions[prev.id]) ||
+        (!isLeagueBoundary && prev && completedMissions[prev.id]) ||
         totalLoadedStars >= reqStars ||
         completedCount >= reqMissions
       ) {
@@ -381,9 +442,7 @@ export function loadPilotSave(): PilotSave {
         ? (parsed.selectedMapId as MapId)
         : def.selectedMapId;
     const selMode: GameMode =
-      parsed.selectedMode === 'missions' ||
-      parsed.selectedMode === 'free_flight' ||
-      parsed.selectedMode === 'risk_run'
+      parsed.selectedMode === 'missions' || parsed.selectedMode === 'free_flight'
         ? parsed.selectedMode
         : 'missions';
 
@@ -465,6 +524,34 @@ export function loadPilotSave(): PilotSave {
         }
         return clean;
       })(),
+      missionBriefingSeen: (() => {
+        const clean: Partial<Record<MapId, number>> = {};
+        if (
+          parsed.missionBriefingSeen &&
+          typeof parsed.missionBriefingSeen === 'object' &&
+          !Array.isArray(parsed.missionBriefingSeen)
+        ) {
+          for (const m of MAPS) {
+            const rawVal = (parsed.missionBriefingSeen as Record<string, unknown>)[m.id];
+            if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+              const clamped = Math.max(0, Math.min(MISSION_BRIEFING_MAX_SHOWS, Math.floor(rawVal)));
+              if (clamped > 0) clean[m.id] = clamped;
+            }
+          }
+        }
+        return clean;
+      })(),
+      lastCoinFarmAtMs:
+        typeof parsed.lastCoinFarmAtMs === 'number' &&
+        Number.isFinite(parsed.lastCoinFarmAtMs) &&
+        parsed.lastCoinFarmAtMs > 0
+          ? parsed.lastCoinFarmAtMs
+          : undefined,
+      lastCoinFarmMapId:
+        typeof parsed.lastCoinFarmMapId === 'string' &&
+        MAPS.some((m) => m.id === parsed.lastCoinFarmMapId)
+          ? (parsed.lastCoinFarmMapId as MapId)
+          : undefined,
       muted: Boolean(parsed.muted),
       musicMuted: Boolean(parsed.musicMuted),
       lang: parsed.lang === 'en' || parsed.lang === 'ru' ? parsed.lang : def.lang,
@@ -477,7 +564,9 @@ export function loadPilotSave(): PilotSave {
 export function savePilotSave(save: PilotSave): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+    const serialized = JSON.stringify(save);
+    window.localStorage.setItem(SAVE_KEY, serialized);
+    setCrazyGamesDataItem(SAVE_KEY, serialized);
   } catch {
     // ignore storage quota errors
   }
@@ -581,16 +670,16 @@ export function getTotalMissionStars(save: Pick<PilotSave, 'mapStars'>): number 
 
 export function getRequiredStarsForMapLeague(mapIndex: number): number {
   if (mapIndex <= 3) return 0;
-  if (mapIndex <= 6) return 3;
-  if (mapIndex <= 9) return 10;
-  return 18;
+  if (mapIndex <= 6) return 6;
+  if (mapIndex <= 9) return 14;
+  return 22;
 }
 
 export function getRequiredMissionsForMapLeague(mapIndex: number): number {
   if (mapIndex <= 3) return 0;
-  if (mapIndex <= 6) return 2;
-  if (mapIndex <= 9) return 5;
-  return 7;
+  if (mapIndex <= 6) return 3;
+  if (mapIndex <= 9) return 6;
+  return 9;
 }
 
 export function isMapUnlocked(
@@ -599,13 +688,14 @@ export function isMapUnlocked(
 ): boolean {
   const idx = MAPS.findIndex((m) => m.id === mapId);
   if (idx < 0) return false;
-  if (UNLOCK_ALL_FOR_TESTING) return true;
+  if (UNLOCK_ALL_FOR_TESTING || UNLOCK_ALL_MAPS_FOR_TESTING) return true;
   const map = MAPS[idx];
   if (map.isFree || map.index <= 3) return true;
   if (save.completedMissions?.[mapId]) return true;
   if (save.ownedMaps?.includes(mapId)) return true;
   const prev = MAPS[idx - 1];
-  if (prev && save.completedMissions?.[prev.id]) return true;
+  const isLeagueBoundary = map.index === 4 || map.index === 7 || map.index === 10;
+  if (!isLeagueBoundary && prev && save.completedMissions?.[prev.id]) return true;
   const totalStars = getTotalMissionStars({ mapStars: save.mapStars ?? {} });
   const doneCount = getCompletedMissionCount(save);
   return (
@@ -1283,9 +1373,63 @@ export function evaluateRaceFinish(
   }
 
   // =========================================================================
-  // FREE FLIGHT, TEST DRIVE & CAMPAIGN MISSIONS PAYOUT
+  // COIN FARM MODE (Timed Flys Harvest — exact per-map cap, 1x / 24h globally)
   // =========================================================================
-  const isFreeFlight = gameMode === 'free_flight';
+  const isCoinFarm = gameMode === 'free_flight';
+  if (isCoinFarm) {
+    const farmCfg = getCoinFarmConfigByMapId(input.mapId);
+    const nowMs = typeof input.nowMs === 'number' && Number.isFinite(input.nowMs) ? input.nowMs : Date.now();
+    const allowedToday = canStartCoinFarm(save, nowMs);
+    const coins = Math.max(0, input.coinsCollected ?? input.ringsPassed ?? 0);
+    const rawFarmFlys =
+      typeof input.coinFarmEarnedFlys === 'number'
+        ? Math.max(0, Math.round(input.coinFarmEarnedFlys))
+        : coins * farmCfg.coinValueFlys;
+    const completedRun = input.survived && input.reachedFinish;
+    const totalFarmFlys =
+      allowedToday && completedRun ? Math.min(farmCfg.maxFlys, rawFarmFlys) : 0;
+
+    const nextSave: PilotSave = {
+      ...save,
+      flys: save.flys + totalFarmFlys,
+      racesCompleted: save.racesCompleted + 1,
+      ...(allowedToday && completedRun
+        ? { lastCoinFarmAtMs: nowMs, lastCoinFarmMapId: input.mapId }
+        : {}),
+    };
+
+    return {
+      save: nextSave,
+      payout: {
+        podiumFlys: 0,
+        finishFlys: 0,
+        killFlys: 0,
+        coinFlys: totalFarmFlys,
+        ringFlys: totalFarmFlys,
+        missionBonusFlys: 0,
+        starBonusFlys: 0,
+        moduleBonusFlys: 0,
+        missionCompleted: false,
+        missionNewlyCompleted: false,
+        missionCurrent: totalFarmFlys,
+        missionTarget: farmCfg.maxFlys,
+        stars: 0,
+        prevBestStars: (save.mapStars?.[input.mapId] ?? 0) as 0 | 1 | 2 | 3,
+        newlyUnlockedMapId: null,
+        newlyUnlockedPlaneIds: [],
+        cardDrops: [],
+        shardsGained: 0,
+        totalFlys: totalFarmFlys,
+        isNewRecord: false,
+        gameMode: 'free_flight',
+      },
+    };
+  }
+
+  // =========================================================================
+  // TEST DRIVE & CAMPAIGN MISSIONS PAYOUT
+  // =========================================================================
+  const isFreeFlight = false;
   const isTestDrive = Boolean(input.isTestDrive);
   const podiumFlys =
     !isFreeFlight &&
@@ -1295,8 +1439,6 @@ export function evaluateRaceFinish(
     input.placement >= 1 &&
     input.placement <= 3
       ? map.podiumFlys[input.placement - 1]
-      : isFreeFlight && input.survived && input.reachedFinish
-      ? Math.round(map.podiumFlys[2] * 0.85)
       : 0;
 
   const finishRatio =
@@ -1458,9 +1600,10 @@ export function evaluateRaceFinish(
     const m = MAPS[i];
     if (nextOwnedMaps.has(m.id)) continue;
     const prev = i > 0 ? MAPS[i - 1] : null;
+    const isLeagueBoundary = m.index === 4 || m.index === 7 || m.index === 10;
     if (
       m.isFree ||
-      (prev && nextCompletedMissions[prev.id]) ||
+      (!isLeagueBoundary && prev && nextCompletedMissions[prev.id]) ||
       totalStarsAfter >= getRequiredStarsForMapLeague(m.index) ||
       doneCountAfter >= getRequiredMissionsForMapLeague(m.index)
     ) {
@@ -1708,10 +1851,10 @@ export function getCrashRecommendation(
         : `УСИЛЬТЕ БРОНЮ (+${Math.max(32, estBoost)}% К ПОБЕДЕ)`,
       message: en
         ? `Heavy fire on Track ${map.index}! Upgrade armor${
-            needsMissiles ? ' and reload full missiles (free for 1 video)' : ''
+            needsMissiles ? ' and reload your missile rack' : ''
           } to skyrocket survival.`
         : `Сильный огонь на трассе ${map.index}! Прокачайте броню${
-            needsMissiles ? ' и пополните ракеты (можно за 1 видео)' : ''
+            needsMissiles ? ' и пополните запас ракет' : ''
           } — это резко повысит шанс победы.`,
       ctaLabel: en ? 'ARMOR & MISSILES' : 'БРОНЯ И РАКЕТЫ',
       secondaryArmorLabel: en ? 'AIRCRAFT' : 'КОРАБЛИ',
@@ -1731,8 +1874,8 @@ export function getCrashRecommendation(
         : `КУПИТЕ БРОНЮ (+${Math.max(25, estBoost)}% К ШАНСУ ПОБЕДЫ)`,
       message: needsMissiles
         ? en
-          ? 'Armor Lv+1 and a full missile rack dramatically raise win odds! Reload missiles free for 1 video or grab Flys.'
-          : 'Броня + полный запас ракет резко повышают шанс пройти карту! Ракеты можно зарядить бесплатно за 1 видео.'
+          ? 'Armor Lv+1 and a full missile rack dramatically raise win odds! Upgrade both in Tuning.'
+          : 'Броня + полный запас ракет резко повышают шанс пройти карту! Прокачайте их в Тюнинге.'
         : en
         ? 'Your armor broke before the portal. Upgrade armor in Tuning and equip Energy Shield!'
         : 'Броня не выдержала до портала. Прокачайте броню в Тюнинге и поставьте модуль «Энергощит»!',
@@ -1756,8 +1899,8 @@ export function getCrashRecommendation(
       estimatedWinBoostPct: 20,
       title: en ? 'FULL MISSILES (+20% WIN CHANCE)' : 'ПОЛНЫЙ ЗАПАС РАКЕТ (+20% К ПОБЕДЕ)',
       message: en
-        ? 'Armor is maxed — reload full missiles in Tuning (free for 1 video) to blast turrets and bosses cleanly!'
-        : 'Броня максимальна — пополните ракеты в Тюнинге (можно бесплатно за 1 видео), чтобы сбивать турели и боссов!',
+        ? 'Armor is maxed — reload full missiles in Tuning to blast turrets and bosses cleanly!'
+        : 'Броня максимальна — пополните ракеты в Тюнинге, чтобы сбивать турели и боссов!',
       ctaLabel: en ? 'RELOAD MISSILES' : 'ЗАРЯДИТЬ РАКЕТЫ',
     };
   }

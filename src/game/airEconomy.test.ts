@@ -9,6 +9,8 @@ import {
   buyMapWithFlys,
   buyMissilePack,
   buyPlaneWithFlys,
+  canStartCoinFarm,
+  COIN_FARM_COOLDOWN_MS,
   computeMapMissilePickupCount,
   computePlaneCombatStats,
   createDefaultSave,
@@ -17,6 +19,7 @@ import {
   FLYS_PER_COIN,
   FREE_MAP_IDS,
   FREE_PLANE_IDS,
+  getCoinFarmCooldownRemainingMs,
   getCompletedMissionCount,
   getCrashRecommendation,
   getMaxMissileStockForPlane,
@@ -29,11 +32,21 @@ import {
   MAX_MISSILE_STOCK,
   MISSILE_PACK_COST_FLYS,
   MISSILE_PACK_QTY,
+  MISSION_BRIEFING_MAX_SHOWS,
   purchaseFlysPack,
+  recordMissionBriefingSeen,
   SAVE_KEY,
+  savePilotSave,
+  shouldShowMissionBriefing,
   tryCollectTrackMissile,
   upgradePlaneArmor,
 } from './airEconomy';
+import {
+  COIN_FARM_CONFIGS,
+  computeCoinFarmPlacement,
+  GAME_MODE_META,
+  getCoinFarmConfigByMapId,
+} from './missionModes';
 import {
   detectDefaultLang,
   getEngineStrings,
@@ -98,6 +111,7 @@ import {
   buildPodiumLineup,
   computeAirshowCameraShot,
   getPodiumSlotLayout,
+  resolveResultModalKind,
   sampleAirshowJetPose,
   shouldShowPodiumCeremony,
 } from './podiumCeremony';
@@ -213,23 +227,25 @@ test('first 3 aircraft start owned, planes #4-#10 cannot be bought with Flys and
   assert.equal(buyPlaneWithFlys(save, 'yastreb_m').ok, false);
   assert.equal(buyPlaneWithFlys(save, 'sokol_x_gold').ok, false);
 
-  // Completing 3 missions auto-unlocks Yastreb (Plane #4)
+  // Mastering the 3 Starter League maps (7+★ total) unlocks Yastreb (#4 Altair) while keeping #5 Nova (11★) locked
   let progressed = createDefaultSave();
   for (const map of MAPS.slice(0, 3)) {
     progressed = evaluateRaceFinish(progressed, {
       mapId: map.id,
       planeId: 'typhoon_s',
       placement: 1,
-      finishTimeSec: 52,
+      finishTimeSec: 46,
       survived: true,
       reachedFinish: true,
-      kills: 2,
+      kills: 3,
       ringsPassed: 12,
       coinsCollected: 12,
       stuntsPassed: 8,
       nearMisses: 5,
       barrelRolls: 5,
       finalArmorPct: 80,
+      cargoDelivered: true,
+      generatorsDestroyed: 3,
       ammoUsed: 0,
       missilesUsed: 0,
     }).save;
@@ -637,9 +653,9 @@ test('first 3 tracks (League I) open immediately and League II+ tracks unlock vi
   assert.equal(isMapUnlocked(save, 'glacier'), false);
   assert.equal(buyMapWithFlys(save, 'glacier').ok, false);
 
-  // Earning 3★ on Track 1 unlocks League II (glacier, sunset_city, sahara)
+  // Earning 3★ on Track 1 alone does NOT bypass League I; earning 6★ across Tracks 1-2 unlocks League II!
   const firstMap = MAPS[0];
-  const res = evaluateRaceFinish(save, {
+  const res1 = evaluateRaceFinish(save, {
     mapId: firstMap.id,
     planeId: 'typhoon_s',
     placement: 1,
@@ -656,9 +672,25 @@ test('first 3 tracks (League I) open immediately and League II+ tracks unlock vi
     ammoUsed: 0,
     missilesUsed: 0,
   });
-  assert.equal(res.payout.missionNewlyCompleted, true);
-  assert.equal(isMapUnlocked(res.save, 'glacier'), true);
-  const selected = buyMapWithFlys(res.save, 'glacier');
+  assert.equal(res1.payout.missionNewlyCompleted, true);
+  assert.equal(isMapUnlocked(res1.save, 'glacier'), false);
+
+  const res2 = evaluateRaceFinish(res1.save, {
+    mapId: MAPS[1].id,
+    planeId: 'typhoon_s',
+    placement: 1,
+    finishTimeSec: 44,
+    survived: true,
+    reachedFinish: true,
+    kills: 2,
+    ringsPassed: 12,
+    coinsCollected: 12,
+    cargoDelivered: true,
+    ammoUsed: 0,
+    missilesUsed: 0,
+  });
+  assert.equal(isMapUnlocked(res2.save, 'glacier'), true);
+  const selected = buyMapWithFlys(res2.save, 'glacier');
   assert.equal(selected.ok, true);
   assert.equal(selected.save.selectedMapId, 'glacier');
 });
@@ -1489,29 +1521,35 @@ test('all 10 maps keep three distinct challenge mechanics', () => {
   }
 });
 
-test('hull damage FX trails smoke when armor breaks and triggers fire at or below 50% HP', () => {
+test('hull damage FX trails smoke at or below 80% HP and triggers fire at or below 20% HP', () => {
   const intact = computeHullDamageFxPlan(40, 100, 100, 12.0, 17);
   assert.equal(intact.armorBroken, false);
   assert.equal(intact.emitSmoke, false);
   assert.equal(intact.fireEligible, false);
   assert.equal(intact.fireActive, false);
 
-  const damagedAt50 = computeHullDamageFxPlan(0, 50, 100, 12.0, 17);
-  assert.equal(damagedAt50.emitSmoke, true, 'Broken armor should trail smoke while the aircraft is alive');
-  assert.equal(damagedAt50.fireEligible, true, 'Fire must begin at 50% HP');
+  const armorBrokenAbove80 = computeHullDamageFxPlan(0, 90, 100, 12.0, 17);
+  assert.equal(armorBrokenAbove80.armorBroken, true);
+  assert.equal(armorBrokenAbove80.emitSmoke, false, 'Smoke must not start until 20% hull damage (<=80% HP)');
+  assert.equal(armorBrokenAbove80.fireEligible, false);
 
-  const justAboveFireThreshold = computeHullDamageFxPlan(0, 52, 100, 12.0, 17);
-  assert.equal(justAboveFireThreshold.fireEligible, false, 'Fire must not begin above 50% HP');
+  const smokeAt80 = computeHullDamageFxPlan(0, 80, 100, 12.0, 17);
+  assert.equal(smokeAt80.emitSmoke, true, 'Smoke must begin at 80% HP remaining');
+  assert.ok(smokeAt80.smokeIntervalSec < 0.2);
+  assert.equal(smokeAt80.fireEligible, false);
+  assert.equal(smokeAt80.fireActive, false);
 
-  const wellBelowFireThreshold = computeHullDamageFxPlan(0, 19, 100, 12.0, 17);
-  assert.equal(wellBelowFireThreshold.fireEligible, true, 'Fire should remain active below 50% HP');
+  const midDamage50 = computeHullDamageFxPlan(0, 50, 100, 12.0, 17);
+  assert.equal(midDamage50.emitSmoke, true);
+  assert.equal(midDamage50.fireEligible, false, 'Fire must not begin above 20% HP');
 
-  const armorBrokenOnly = computeHullDamageFxPlan(0, 72, 100, 12.0, 17);
-  assert.equal(armorBrokenOnly.armorBroken, true);
-  assert.equal(armorBrokenOnly.emitSmoke, true);
-  assert.ok(armorBrokenOnly.smokeIntervalSec < 0.2);
-  assert.equal(armorBrokenOnly.fireEligible, false);
-  assert.equal(armorBrokenOnly.fireActive, false);
+  const justAboveFireThreshold = computeHullDamageFxPlan(0, 21, 100, 12.0, 17);
+  assert.equal(justAboveFireThreshold.emitSmoke, true);
+  assert.equal(justAboveFireThreshold.fireEligible, false, 'Fire must not begin above 20% HP');
+
+  const atFireThreshold = computeHullDamageFxPlan(0, 20, 100, 12.0, 17);
+  assert.equal(atFireThreshold.emitSmoke, true);
+  assert.equal(atFireThreshold.fireEligible, true, 'Fire must begin at 20% HP');
 
   const onSamples = new Set<string>();
   let onCount = 0;
@@ -1529,7 +1567,7 @@ test('hull damage FX trails smoke when armor breaks and triggers fire at or belo
       offCount++;
     }
   }
-  assert.ok(onCount > 8 && offCount > 4, `Fire below 20% HP should burn in variable bursts (on=${onCount}, off=${offCount})`);
+  assert.ok(onCount > 8 && offCount > 4, `Fire at or below 20% HP should burn in variable bursts (on=${onCount}, off=${offCount})`);
   assert.ok(onSamples.size >= 3, `Expected fire to shift across >= 3 aircraft zones, got ${Array.from(onSamples).join(',')}`);
 
   const dead = computeHullDamageFxPlan(0, 0, 100, 15.0, 42);
@@ -2299,3 +2337,269 @@ test('Settings Sound and Music toggles persist independently and respect CrazyGa
     }
   }
 });
+
+test('pre-flight Mission Briefing shows strictly three times per map in Missions mode, never in Free Flight, and persists per map', async () => {
+  assert.equal(MISSION_BRIEFING_MAX_SHOWS, 3);
+  let save = createDefaultSave();
+
+  // First, second & third plays on Canyon show briefing; Free Flight never shows briefing
+  assert.equal(shouldShowMissionBriefing(save, 'canyon', 'missions'), true);
+  assert.equal(shouldShowMissionBriefing(save, 'canyon', 'free_flight'), false);
+
+  save = recordMissionBriefingSeen(save, 'canyon');
+  assert.equal(save.missionBriefingSeen?.canyon, 1);
+  assert.equal(shouldShowMissionBriefing(save, 'canyon', 'missions'), true);
+
+  save = recordMissionBriefingSeen(save, 'canyon');
+  assert.equal(save.missionBriefingSeen?.canyon, 2);
+  assert.equal(shouldShowMissionBriefing(save, 'canyon', 'missions'), true);
+
+  save = recordMissionBriefingSeen(save, 'canyon');
+  assert.equal(save.missionBriefingSeen?.canyon, 3);
+  assert.equal(shouldShowMissionBriefing(save, 'canyon', 'missions'), false);
+
+  // Additional calls clamp cleanly and never re-open briefing
+  save = recordMissionBriefingSeen(save, 'canyon');
+  assert.equal(save.missionBriefingSeen?.canyon, 3);
+  assert.equal(shouldShowMissionBriefing(save, 'canyon', 'missions'), false);
+
+  // Other maps are tracked independently
+  assert.equal(shouldShowMissionBriefing(save, 'emerald_bay', 'missions'), true);
+  save = recordMissionBriefingSeen(save, 'emerald_bay');
+  assert.equal(shouldShowMissionBriefing(save, 'emerald_bay', 'missions'), true);
+
+  // Persistence round-trip through localStorage + CrazyGames SDK.data mirror (never calls data.setItem pre-init!)
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  try {
+    resetCrazyGamesSdkForTests();
+    const store = new Map<string, string>();
+    const cgStore = new Map<string, string>();
+    let sdkInitialized = false;
+    (globalThis as { window: unknown }).window = {
+      location: { hostname: 'localhost', search: '' },
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+      },
+      CrazyGames: {
+        SDK: {
+          environment: 'crazygames',
+          init: async () => {
+            sdkInitialized = true;
+          },
+          data: {
+            setItem: (k: string, v: string) => {
+              if (!sdkInitialized) {
+                throw new Error('CrazySDK is not initialized yet. Check docs.crazygames.com for more info.');
+              }
+              cgStore.set(k, v);
+            },
+          },
+        },
+      },
+    };
+    savePilotSave(save);
+    assert.equal(cgStore.has(SAVE_KEY), false, 'savePilotSave must NOT call SDK.data.setItem before init()');
+    await initCrazyGamesSdk();
+    assert.ok(cgStore.has(SAVE_KEY), 'savePilotSave must flush queued progress to CrazyGames SDK.data after init()');
+    const reloaded = loadPilotSave();
+    assert.equal(reloaded.missionBriefingSeen?.canyon, 3);
+    assert.equal(reloaded.missionBriefingSeen?.emerald_bay, 1);
+    assert.equal(shouldShowMissionBriefing(reloaded, 'canyon', 'missions'), false);
+    assert.equal(shouldShowMissionBriefing(reloaded, 'emerald_bay', 'missions'), true);
+  } finally {
+    resetCrazyGamesSdkForTests();
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
+  }
+});
+
+test('Coin Farm replaces Free Flight with exact 10-map durations (2..60 min), 1 coin = 2 Flys, exact Flys caps (500..40,000), and global 24h single-map daily lock', () => {
+  assert.equal(GAME_MODE_META.free_flight.titleRu, 'Фарм монет');
+  assert.equal(GAME_MODE_META.free_flight.titleEn, 'Coin Farm');
+
+  const expected: Array<[(typeof MAPS)[number]['id'], number, number]> = [
+    ['canyon', 2, 500],
+    ['emerald_bay', 4, 700],
+    ['alpine', 6, 1000],
+    ['glacier', 8, 1500],
+    ['sunset_city', 10, 3000],
+    ['sahara', 20, 6000],
+    ['neon_city', 30, 9000],
+    ['storm_sea', 40, 15000],
+    ['volcano', 50, 27000],
+    ['stratosphere', 60, 40000],
+  ];
+
+  assert.equal(Object.keys(COIN_FARM_CONFIGS).length, 10);
+  for (const [mapId, mins, maxFlys] of expected) {
+    const cfg = getCoinFarmConfigByMapId(mapId);
+    assert.equal(cfg.durationMin, mins, `${mapId} durationMin`);
+    assert.equal(cfg.durationSec, mins * 60, `${mapId} durationSec`);
+    assert.equal(cfg.maxFlys, maxFlys, `${mapId} maxFlys`);
+    assert.equal(cfg.coinValueFlys, 2, `${mapId} coinValueFlys must be exactly 2`);
+  }
+
+  const t0 = 1_750_000_000_000;
+  // Payout awards exact collected Flys up to maxFlys, never awards Stars or completes Missions,
+  // and locks ALL 10 maps for 24h after completing any single map!
+  const base = createDefaultSave();
+  assert.equal(canStartCoinFarm(base, t0), true);
+  const partial = evaluateRaceFinish(base, {
+    mapId: 'canyon',
+    planeId: 'strizh_1',
+    gameMode: 'free_flight',
+    placement: 1,
+    finishTimeSec: 120,
+    survived: true,
+    reachedFinish: true,
+    kills: 0,
+    ringsPassed: 124,
+    coinsCollected: 124,
+    coinFarmEarnedFlys: 248,
+    ammoUsed: 0,
+    missilesUsed: 0,
+    nowMs: t0,
+  });
+  assert.equal(partial.payout.totalFlys, 248);
+  assert.equal(partial.payout.stars, 0);
+  assert.equal(partial.payout.missionCompleted, false);
+  assert.equal(partial.save.flys, base.flys + 248);
+  assert.equal(partial.save.mapStars?.canyon, undefined);
+  assert.equal(partial.save.lastCoinFarmMapId, 'canyon');
+  assert.equal(partial.save.lastCoinFarmAtMs, t0);
+
+  // Immediately blocked on Map 1 AND all other 9 maps during the next 24h
+  assert.equal(canStartCoinFarm(partial.save, t0 + 60_000), false);
+  assert.ok(getCoinFarmCooldownRemainingMs(partial.save, t0 + 60_000) > COIN_FARM_COOLDOWN_MS - 120_000);
+  const blockedSecond = evaluateRaceFinish(partial.save, {
+    mapId: 'stratosphere',
+    planeId: 'sokol_x_gold',
+    gameMode: 'free_flight',
+    placement: 1,
+    finishTimeSec: 3600,
+    survived: true,
+    reachedFinish: true,
+    kills: 0,
+    ringsPassed: 999,
+    coinsCollected: 999,
+    coinFarmEarnedFlys: 40000,
+    ammoUsed: 0,
+    missilesUsed: 0,
+    nowMs: t0 + 60 * 60 * 1000,
+  });
+  assert.equal(blockedSecond.payout.totalFlys, 0, 'Cannot farm a second map within 24h');
+  assert.equal(blockedSecond.save.flys, partial.save.flys);
+
+  // After full 24h elapses, Coin Farm unlocks globally and clamps cleanly at per-map cap
+  const tNextDay = t0 + COIN_FARM_COOLDOWN_MS + 1000;
+  assert.equal(canStartCoinFarm(partial.save, tNextDay), true);
+  const capped = evaluateRaceFinish(partial.save, {
+    mapId: 'stratosphere',
+    planeId: 'sokol_x_gold',
+    gameMode: 'free_flight',
+    placement: 1,
+    finishTimeSec: 3600,
+    survived: true,
+    reachedFinish: true,
+    kills: 0,
+    ringsPassed: 999,
+    coinsCollected: 999,
+    coinFarmEarnedFlys: 45000,
+    ammoUsed: 0,
+    missilesUsed: 0,
+    nowMs: tNextDay,
+  });
+  assert.equal(capped.payout.totalFlys, 40000);
+  assert.equal(capped.save.flys, partial.save.flys + 40000);
+  assert.equal(capped.save.lastCoinFarmMapId, 'stratosphere');
+});
+
+test('resolveResultModalKind shows finish screen whenever pilot survived and reached finish (never "НЕ УСПЕЛ ДО ФИНИША")', () => {
+  // Missions: even with 0 stars / 4th-6th place, crossing the finish alive is a finish screen
+  assert.equal(
+    resolveResultModalKind({ survived: true, reachedFinish: true, gameMode: 'missions' }),
+    'finish'
+  );
+  // Test drive & Coin farm
+  assert.equal(
+    resolveResultModalKind({ survived: true, reachedFinish: true, gameMode: 'test_drive' }),
+    'finish'
+  );
+  assert.equal(
+    resolveResultModalKind({ survived: true, reachedFinish: true, gameMode: 'free_flight' }),
+    'finish'
+  );
+  // Destroyed or did not reach finish -> defeat screen
+  assert.equal(
+    resolveResultModalKind({ survived: false, reachedFinish: false, gameMode: 'missions' }),
+    'defeat'
+  );
+  assert.equal(
+    resolveResultModalKind({ survived: true, reachedFinish: false, gameMode: 'missions' }),
+    'defeat'
+  );
+  // Risk run respects cash-out flag
+  assert.equal(
+    resolveResultModalKind({ survived: true, reachedFinish: true, gameMode: 'risk_run', riskRunCashedOut: true }),
+    'finish'
+  );
+  assert.equal(
+    resolveResultModalKind({ survived: true, reachedFinish: true, gameMode: 'risk_run', riskRunCashedOut: false }),
+    'defeat'
+  );
+  // Ensure misleading "НЕ УСПЕЛ ДО ФИНИША" text is gone from RaceResultModal
+  const modalSrc = fs.readFileSync(
+    path.join(process.cwd(), 'src/components/RaceResultModal.tsx'),
+    'utf8'
+  );
+  assert.ok(!modalSrc.includes('НЕ УСПЕЛ ДО ФИНИША'), 'Misleading "НЕ УСПЕЛ ДО ФИНИША" text must be removed');
+});
+
+test('computeCoinFarmPlacement generates engaging, maneuverable 3D arcs across all 10 maps without impossible teleports', () => {
+  for (let mapIndex = 1; mapIndex <= 10; mapIndex++) {
+    let prevLat = 0;
+    let prevVert = 0;
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+    let minVert = Infinity;
+    let maxVert = -Infinity;
+    const isEarly = mapIndex <= 4;
+    const maxAllowedStepLat = isEarly ? 12.1 : 14.1;
+    const maxAllowedStepVert = isEarly ? 5.1 : 6.5;
+
+    for (let i = 0; i < 60; i++) {
+      const p = computeCoinFarmPlacement({ mapIndex, coinIndex: i, prevLat, prevVert });
+      assert.ok(Math.abs(p.lat) <= 44.1, `Map ${mapIndex} coin ${i} lat ${p.lat} out of fair corridor`);
+      assert.ok(Math.abs(p.vert) <= 15.1, `Map ${mapIndex} coin ${i} vert ${p.vert} out of fair corridor`);
+      if (i > 0) {
+        const dLat = Math.abs(p.lat - prevLat);
+        const dVert = Math.abs(p.vert - prevVert);
+        assert.ok(
+          dLat <= maxAllowedStepLat,
+          `Map ${mapIndex} coin ${i} dLat ${dLat.toFixed(1)} too wide to steer`
+        );
+        assert.ok(
+          dVert <= maxAllowedStepVert,
+          `Map ${mapIndex} coin ${i} dVert ${dVert.toFixed(1)} too tall to steer`
+        );
+      }
+      prevLat = p.nextAnchorLat;
+      prevVert = p.nextAnchorVert;
+      minLat = Math.min(minLat, p.lat);
+      maxLat = Math.max(maxLat, p.lat);
+      minVert = Math.min(minVert, p.vert);
+      maxVert = Math.max(maxVert, p.vert);
+    }
+    // Must still sweep engagingly in 3D (not a boring flat straight line!)
+    assert.ok(maxLat - minLat >= 32, `Map ${mapIndex} should still weave laterally`);
+    assert.ok(maxVert - minVert >= 10, `Map ${mapIndex} should still weave vertically`);
+  }
+});
+
+
+
+

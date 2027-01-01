@@ -4,6 +4,7 @@ import { AirTitleScreen, MenuStep } from './components/AirTitleScreen';
 import { CardAlbumModal } from './components/CardAlbumModal';
 import { GalacticAtlasModal } from './components/GalacticAtlasModal';
 import { HangarDrawer } from './components/HangarDrawer';
+import { MissionBriefingModal } from './components/MissionBriefingModal';
 import { RaceResultModal } from './components/RaceResultModal';
 import { AirAudioEngine } from './game/airAudio';
 import {
@@ -15,25 +16,31 @@ import {
 import {
   buyMissilePack,
   buyPlaneWithFlys,
+  canStartCoinFarm,
   computePlaneCombatStats,
   craftCollectibleCard,
   decryptAlienCard,
   equipAtlasCosmetic,
   evaluateRaceFinish,
+  formatCoinFarmCooldown,
+  getCoinFarmCooldownRemainingMs,
   getCrashRecommendation,
   grantDoubleRewardAndBonusCard,
   grantFreeMissileReloadAd,
   isMapUnlocked,
   isPlaneUnlockedByMissions,
   loadPilotSave,
+  MAX_ARMOR_LEVEL,
   openAdBlueprintCapsule,
   PilotSave,
   purchaseFlysPack,
   RaceFinishInput,
   RacePayout,
+  recordMissionBriefingSeen,
   rescueRiskRunHaulAd,
   savePilotSave,
   shouldShowMidgameAd,
+  shouldShowMissionBriefing,
   toggleEquipModuleCard,
   upgradePlaneArmor,
 } from './game/airEconomy';
@@ -126,6 +133,10 @@ const INITIAL_HUD: AirHudSnapshot = {
   riskRunBankFlys: 0,
   riskRunBankCards: 0,
   riskRunForkActive: false,
+  coinFarmRemainingSec: 60,
+  coinFarmDurationSec: 60,
+  coinFarmEarnedFlys: 0,
+  coinFarmMaxFlys: 500,
 };
 
 export function App() {
@@ -142,6 +153,7 @@ export function App() {
   const [cardAlbumOpen, setCardAlbumOpen] = useState(false);
   const [cardAlbumTab, setCardAlbumTab] = useState<'blueprints' | 'modules'>('blueprints');
   const [atlasOpen, setAtlasOpen] = useState(false);
+  const [briefingMapId, setBriefingMapId] = useState<MapId | null>(null);
   const [modalKind, setModalKind] = useState<ModalKind>('none');
   const [lastFinish, setLastFinish] = useState<RaceFinishInput | null>(null);
   const [lastPayout, setLastPayout] = useState<RacePayout | null>(null);
@@ -323,7 +335,7 @@ export function App() {
           missionNewlyCompleted: true,
           missionCurrent: initMap.mission.target,
           missionTarget: initMap.mission.target,
-          stars: 3,
+          stars: previewPodiumRank === 1 ? 3 : previewPodiumRank === 2 ? 2 : 1,
           prevBestStars: 0,
           newlyUnlockedMapId: null,
           newlyUnlockedPlaneIds: [],
@@ -382,6 +394,7 @@ export function App() {
           finishTimeSec: 34.2,
           survived: false,
           reachedFinish: false,
+          progressPct: 84,
           kills: 0,
           ringsPassed: 8,
           coinsCollected: 8,
@@ -410,6 +423,7 @@ export function App() {
           totalFlys: 80,
           isNewRecord: false,
           gameMode: 'missions',
+          canEmergencyRevive: true,
         });
         hasFinishedRaceRef.current = true;
         setModalKind('result');
@@ -490,8 +504,10 @@ export function App() {
     (id: MapId) => {
       const cur = saveRef.current;
       if (!isMapUnlocked(cur, id)) {
-        const prevIdx = Math.max(1, getMapById(id).index - 1);
-        showToast(getUiStrings(cur.lang).missionLockedTrack(prevIdx));
+        if ((cur.selectedMode ?? 'missions') !== 'free_flight') {
+          const prevIdx = Math.max(1, getMapById(id).index - 1);
+          showToast(getUiStrings(cur.lang).missionLockedTrack(prevIdx));
+        }
         return;
       }
       setPreviewMapId(id);
@@ -506,13 +522,14 @@ export function App() {
     const strings = getUiStrings(curLang);
     const res = buyMissilePack(saveRef.current, previewPlaneId, curLang);
     if (!res.ok) {
-      showToast(`${res.reason ?? strings.notEnoughFlys}`);
-      if (res.reason?.includes('Flys')) setStoreOpen(true);
+      if (res.reason?.includes('Flys')) {
+        setStoreOpen(true);
+      } else if (res.reason) {
+        showToast(`${res.reason ?? strings.notEnoughFlys}`);
+      }
       return;
     }
     commitSave(res.save);
-    audioRef.current?.playPurchaseFanfare();
-    showToast(strings.missilesBoughtToast);
   }, [commitSave, previewPlaneId, showToast]);
 
   const handleUpgradeArmor = useCallback(() => {
@@ -520,13 +537,14 @@ export function App() {
     const strings = getUiStrings(curLang);
     const res = upgradePlaneArmor(saveRef.current, previewPlaneId, curLang);
     if (!res.ok) {
-      showToast(`${res.reason ?? strings.notEnoughFlys}`);
-      if (res.reason?.includes('Flys')) setStoreOpen(true);
+      if (res.reason?.includes('Flys')) {
+        setStoreOpen(true);
+      } else if (res.reason) {
+        showToast(`${res.reason ?? strings.notEnoughFlys}`);
+      }
       return;
     }
     commitSave(res.save);
-    audioRef.current?.playPurchaseFanfare();
-    showToast(strings.armorUpgradedToast);
   }, [commitSave, previewPlaneId, showToast]);
 
   const handleBuyFlysPack = useCallback(
@@ -583,7 +601,6 @@ export function App() {
         return;
       }
       commitSave(res.save);
-      audioRef.current?.playPurchaseFanfare();
     },
     [commitSave, showToast]
   );
@@ -597,12 +614,9 @@ export function App() {
         return;
       }
       commitSave(res.save);
-      audioRef.current?.playPurchaseFanfare();
       if (res.unlockedPlaneId) {
         const pn = getLocalizedPlane(getPlaneById(res.unlockedPlaneId), curLang).name;
         showToast(getUiStrings(curLang).unlockedPlaneBanner(pn));
-      } else {
-        showToast(curLang === 'en' ? 'Module unlocked & equipped!' : 'Модуль открыт и установлен!');
       }
     },
     [commitSave, showToast]
@@ -730,29 +744,48 @@ export function App() {
 
   const handleEmergencyReviveAd = useCallback(async () => {
     if (adBusyRef.current) return;
-    adBusyRef.current = true;
-    setAdRewardPending(true);
-    const curLang = saveRef.current.lang;
-    const strings = getUiStrings(curLang);
-    try {
-      const adRes = await requestRewardedAd(
-        () => audioRef.current?.setAdMuted(true),
-        () => audioRef.current?.setAdMuted(false),
-        curLang
+    const armorCost = 300;
+    const cur = saveRef.current;
+    if (cur.flys < armorCost) {
+      showToast(
+        cur.lang === 'en'
+          ? `Need ${armorCost} Flys for armor`
+          : `Нужно ${armorCost} Flys для покупки брони`
       );
-      if (!adRes.rewarded) {
-        showToast(adRes.reason ?? strings.adInterrupted);
-        return;
-      }
-      commitSave({ ...saveRef.current, lastRewardedAdAtMs: Date.now() });
-      setModalKind('none');
-      engineRef.current?.reviveWithEmergencyShield();
-      notifyGameplayStart();
-    } finally {
-      adBusyRef.current = false;
-      setAdRewardPending(false);
+      return;
     }
-  }, [commitSave, showToast]);
+    const targetPlaneId =
+      testDrivePlaneRef.current && !isPlaneUnlockedByMissions(cur, testDrivePlaneRef.current)
+        ? cur.selectedPlaneId
+        : previewPlaneId;
+    const alreadyMax = (cur.armorLevels[targetPlaneId] ?? 0) >= MAX_ARMOR_LEVEL;
+    const nextSave: PilotSave = alreadyMax
+      ? cur
+      : {
+          ...cur,
+          flys: cur.flys - armorCost,
+          armorLevels: {
+            ...cur.armorLevels,
+            [targetPlaneId]: MAX_ARMOR_LEVEL,
+          },
+        };
+    if (!alreadyMax) {
+      commitSave(nextSave);
+      audioRef.current?.playPurchaseFanfare();
+      showToast(
+        cur.lang === 'en' ? 'Armor upgraded to MAX!' : 'Броня прокачана до максимума!'
+      );
+    }
+    notifyGameplayStop();
+    hasFinishedRaceRef.current = false;
+    setPreviewPlaneId(targetPlaneId);
+    setTestDrivePlaneId(null);
+    testDrivePlaneRef.current = null;
+    setStoreOpen(false);
+    setModalKind('none');
+    setHangarStep('tuning');
+    engineRef.current?.setMode('hangar');
+  }, [commitSave, previewPlaneId, showToast]);
 
   const handleRescueRiskHaulAd = useCallback(async () => {
     if (adBusyRef.current || riskRescued || !lastPayout) return;
@@ -792,7 +825,15 @@ export function App() {
   }, [activeMap.index, commitSave, lastPayout, riskRescued, showToast]);
 
   const handleDoubleRewardAd = useCallback(async () => {
-    if (adBusyRef.current || rewardDoubled || !lastPayout || lastPayout.totalFlys <= 0) return;
+    if (
+      adBusyRef.current ||
+      rewardDoubled ||
+      !lastPayout ||
+      lastPayout.gameMode === 'free_flight' ||
+      lastPayout.totalFlys <= 0
+    ) {
+      return;
+    }
     adBusyRef.current = true;
     setAdRewardPending(true);
     const curLang = saveRef.current.lang;
@@ -851,8 +892,19 @@ export function App() {
     }
   }, [previewMapId]);
 
-  const handleStartRace = useCallback(async () => {
+  const launchRaceDirect = useCallback(async () => {
     if (adBusyRef.current) return;
+    const preCur = saveRef.current;
+    if ((preCur.selectedMode ?? 'missions') === 'free_flight' && !canStartCoinFarm(preCur)) {
+      const rem = getCoinFarmCooldownRemainingMs(preCur);
+      const waitStr = formatCoinFarmCooldown(rem, preCur.lang);
+      showToast(
+        preCur.lang === 'en'
+          ? `Coin Farm is once per 24h · ready in ${waitStr}`
+          : `Фарм монет доступен 1 раз в сутки · через ${waitStr}`
+      );
+      return;
+    }
     const shouldShowMidgame = modalKind !== 'none' || hasFinishedRaceRef.current;
     await runMidgameBreakIfNeeded(shouldShowMidgame);
     hasFinishedRaceRef.current = false;
@@ -874,6 +926,7 @@ export function App() {
     setRewardDoubled(false);
     setExtraBonusCard(null);
     setRiskRescued(false);
+    setBriefingMapId(null);
     engineRef.current?.configurePreview(map, plane, stats, cur.ammo, cur.missileStock);
     setStoreOpen(false);
     setCardAlbumOpen(false);
@@ -881,7 +934,27 @@ export function App() {
     setModalKind('none');
     engineRef.current?.startRace(cur.ammo, cur.missileStock, cur.selectedMode ?? 'missions');
     notifyGameplayStart();
-  }, [modalKind, previewMapId, previewPlaneId, runMidgameBreakIfNeeded]);
+  }, [modalKind, previewMapId, previewPlaneId, runMidgameBreakIfNeeded, showToast]);
+
+  const handleStartRace = useCallback(async () => {
+    if (adBusyRef.current) return;
+    const cur = saveRef.current;
+    const launchMapId = isMapUnlocked(cur, previewMapId) ? previewMapId : cur.selectedMapId;
+    const curMode = cur.selectedMode ?? 'missions';
+    if (modalKind === 'none' && shouldShowMissionBriefing(cur, launchMapId, curMode)) {
+      setBriefingMapId(launchMapId);
+      return;
+    }
+    await launchRaceDirect();
+  }, [launchRaceDirect, modalKind, previewMapId]);
+
+  const handleConfirmBriefingLaunch = useCallback(async () => {
+    if (!briefingMapId) return;
+    const updated = recordMissionBriefingSeen(saveRef.current, briefingMapId);
+    commitSave(updated);
+    setBriefingMapId(null);
+    await launchRaceDirect();
+  }, [briefingMapId, commitSave, launchRaceDirect]);
 
   const handlePause = useCallback(() => {
     if (hud.mode === 'playing' || hud.mode === 'countdown') {
@@ -999,6 +1072,7 @@ export function App() {
       if (e.repeat) return;
       if (e.code === 'Space' || e.code === 'Escape' || e.code === 'Tab') {
         if (
+          briefingMapId ||
           cardAlbumOpen ||
           atlasOpen ||
           storeOpen ||
@@ -1010,7 +1084,8 @@ export function App() {
           if (document.activeElement instanceof HTMLElement) {
             document.activeElement.blur();
           }
-          if (cardAlbumOpen) setCardAlbumOpen(false);
+          if (briefingMapId) setBriefingMapId(null);
+          else if (cardAlbumOpen) setCardAlbumOpen(false);
           else if (atlasOpen) setAtlasOpen(false);
           else if (storeOpen) setStoreOpen(false);
           else if (modalKind === 'paused') handleResume();
@@ -1021,6 +1096,7 @@ export function App() {
       if (
         e.code === 'Enter' &&
         hud.mode === 'hangar' &&
+        !briefingMapId &&
         !storeOpen &&
         !cardAlbumOpen &&
         !atlasOpen &&
@@ -1036,6 +1112,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     atlasOpen,
+    briefingMapId,
     cardAlbumOpen,
     handlePause,
     handleResume,
@@ -1047,7 +1124,7 @@ export function App() {
   ]);
 
   const showFlightHud =
-    (hud.mode === 'playing' || hud.mode === 'countdown' || hud.mode === 'paused') && !storeOpen;
+    modalKind === 'none' && (hud.mode === 'playing' || hud.mode === 'countdown') && !storeOpen;
 
   const activePlaneLocName = useMemo(
     () => getLocalizedPlane(activePlane, lang).name,
@@ -1173,6 +1250,17 @@ export function App() {
         />
       )}
 
+      {/* Pre-Flight Mission Briefing Modal (shown first 3 plays per map in Missions) */}
+      {briefingMapId && (
+        <MissionBriefingModal
+          map={getMapById(briefingMapId)}
+          lang={lang}
+          seenCount={save.missionBriefingSeen?.[briefingMapId] ?? 0}
+          onConfirmLaunch={handleConfirmBriefingLaunch}
+          onCancel={() => setBriefingMapId(null)}
+        />
+      )}
+
       {/* Pause & Post-Race Finish/Destroyed Modal */}
       {modalKind !== 'none' && !storeOpen && (
         <RaceResultModal
@@ -1198,8 +1286,6 @@ export function App() {
           onDoubleRewardAd={handleDoubleRewardAd}
           onEmergencyReviveAd={handleEmergencyReviveAd}
           onRescueRiskHaulAd={handleRescueRiskHaulAd}
-          onFreeMissileReloadAd={handleFreeMissileReloadAd}
-          adMissilePending={adMissilePending}
           onTestDrivePlane={handleTestDrivePlane}
           onOpenStore={() => setStoreOpen(true)}
           onOpenCardAlbum={() => {
@@ -1209,7 +1295,7 @@ export function App() {
           }}
           onOpenHangarStep={handleOpenHangarStep}
           onResume={handleResume}
-          onRetry={handleStartRace}
+          onRetry={launchRaceDirect}
           onReturnHangar={handleReturnHangar}
         />
       )}

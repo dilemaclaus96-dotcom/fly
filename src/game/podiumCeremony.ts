@@ -40,6 +40,25 @@ export function shouldShowPodiumCeremony(
   return survived && reachedFinish && placement >= 1 && placement <= 3;
 }
 
+export type ResultModalKind = 'finish' | 'defeat';
+
+/**
+ * Any run where the pilot survived AND crossed the finish portal must display the
+ * honest finish/placement screen (even in 4th-6th place or 0 stars) — never the
+ * "did not reach finish" defeat screen.
+ */
+export function resolveResultModalKind(opts: {
+  survived: boolean;
+  reachedFinish: boolean;
+  gameMode: string;
+  riskRunCashedOut?: boolean;
+}): ResultModalKind {
+  if (opts.gameMode === 'risk_run') {
+    return opts.riskRunCashedOut ? 'finish' : 'defeat';
+  }
+  return opts.survived && opts.reachedFinish ? 'finish' : 'defeat';
+}
+
 export interface AirshowCameraShot {
   camX: number;
   camY: number;
